@@ -79,7 +79,7 @@ export default function DateInput({
   style,
   placeholder = 'DD/MM/YYYY',
   onBlur,
-  calendar = false,
+  calendar = true,
   ...rest
 }) {
   const [display, setDisplay] = useState(() => isoToDisplay(value));
@@ -165,13 +165,23 @@ export default function DateInput({
       required={required}
       disabled={disabled}
       className={className}
-      style={calendar ? { ...style, paddingRight: 36 } : style}
+      style={calendar ? { ...style, width: fixedWidth ? style?.width : '100%', boxSizing: 'border-box', paddingRight: 36 } : style}
       {...rest}
     />
   );
 
+  // The calendar icon is positioned against the wrapper, so the wrapper has to be
+  // as wide as the input. Fixed-width inputs (e.g. `w-32`, style.width) shrink the
+  // wrapper to fit; `flex: 1` inputs pass their flex to the wrapper, which is the
+  // real flex item.
+  const fixedWidth = /(^|\s)w-(?!full(\s|$))\S+/.test(className || '')
+    || (style?.width != null && style.width !== '100%');
+  const wrapperStyle = fixedWidth
+    ? { display: 'inline-block', verticalAlign: 'middle' }
+    : style?.flex != null ? { flex: style.flex, minWidth: 0 } : undefined;
+
   return (
-    <div>
+    <div style={wrapperStyle}>
       {calendar ? (
         <div style={{ position: 'relative' }}>
           {input}

@@ -20,7 +20,8 @@ export default function MarkAbsentModal({ staffName, minDate, onClose, onSubmit 
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
-  const addPicked = (value) => {
+  const addPicked = (e) => {
+    const value = e.target.value;
     setPickInput(value);
     if (value && !pickedDates.includes(value)) {
       setPickedDates([...pickedDates, value].sort());
@@ -78,8 +79,8 @@ export default function MarkAbsentModal({ staffName, minDate, onClose, onSubmit 
 
             {mode === 'range' ? (
               <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
-                <div style={{ flex: 1 }}><span style={label}>From</span><DateInput value={from} onChange={setFrom} min={minDate} style={field} /></div>
-                <div style={{ flex: 1 }}><span style={label}>To</span><DateInput value={to} onChange={setTo} min={from || minDate} style={field} /></div>
+                <div style={{ flex: 1 }}><span style={label}>From</span><DateInput value={from} onChange={e => setFrom(e.target.value)} min={minDate} style={field} /></div>
+                <div style={{ flex: 1 }}><span style={label}>To</span><DateInput value={to} onChange={e => setTo(e.target.value)} min={from || minDate} style={field} /></div>
               </div>
             ) : (
               <div style={{ marginBottom: 14 }}>

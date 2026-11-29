@@ -980,10 +980,17 @@ exports.getAttendanceCalendar = async (req, res) => {
                 ORDER BY service_date ASC
             `, [staff_profile_id]),
             db.query(`
-                SELECT r.reschedule_id, r.booking_id, r.shift_slot_id, r.original_date::text, r.new_date::text, r.new_start_time::text
+                -- EXISTS (not JOIN) so a staff member with several assignments on the same
+                -- booking doesn't get each reschedule once per assignment. assignment_id is
+                -- the makeup's assignment — the calendar needs it to place the makeup shift.
+                SELECT r.reschedule_id, r.booking_id, r.shift_slot_id, r.assignment_id,
+                       r.original_date::text AS original_date, r.new_date::text AS new_date, r.new_start_time::text AS new_start_time
                 FROM shift_reschedules r
-                JOIN booking_staff_assignments bsa ON bsa.booking_id = r.booking_id
-                WHERE bsa.staff_profile_id = $1 AND r.status = 'ACTIVE'
+                WHERE r.status = 'ACTIVE'
+                  AND EXISTS (
+                    SELECT 1 FROM booking_staff_assignments bsa
+                    WHERE bsa.booking_id = r.booking_id AND bsa.staff_profile_id = $1
+                  )
             `, [staff_profile_id]),
             // Bookings currently PAUSED (not yet resumed) with a fixed target resume date,
             // where this staff member was the one whose assignment closed exactly on the
@@ -993,7 +1000,14 @@ exports.getAttendanceCalendar = async (req, res) => {
             db.query(`
                 SELECT
                     bp.booking_id, bp.resume_date::text as resume_date, bp.paused_date::text as paused_date,
-                    b.daily_rate, NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
+                    b.booking_code, NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
+                    -- Staff pay rate from the assignment that closed on the pause date —
+                    -- NOT bookings.daily_rate, which is the client billing rate.
+                    (SELECT bsa.daily_rate FROM booking_staff_assignments bsa
+                     WHERE bsa.booking_id = bp.booking_id AND bsa.staff_profile_id = $1
+                       AND bsa.service_end_date::date = bp.paused_date::date
+                     ORDER BY bsa.service_start_date DESC LIMIT 1
+                    ) as daily_rate,
                     (SELECT MIN(sa.effective_date)::text FROM scheduled_actions sa
                      WHERE sa.booking_id = bp.booking_id AND sa.action_type IN ('COMPLETION', 'TERMINATION') AND sa.status = 'SCHEDULED'
                     ) as scheduled_end_date
