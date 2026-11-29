@@ -32,7 +32,7 @@ function Toggle({ on, label, onClick, title }) {
   );
 }
 
-export default function ResumePastDaysCalendar({ days, decisions, onChange, staffName, staffRate, clientRate }) {
+export default function ResumePastDaysCalendar({ days, decisions, onChange, staffName, staffRate, clientRate, footerNote = 'From tomorrow the nightly run pays and invoices as usual.' }) {
   const [selected, setSelected] = useState(days[0] || null);
   const inRange = useMemo(() => new Set(days), [days]);
 
@@ -140,7 +140,7 @@ export default function ResumePastDaysCalendar({ days, decisions, onChange, staf
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
         <p><span className="font-semibold">{staffName}:</span> paid for {totals.paidDays} of {days.length} day{days.length === 1 ? '' : 's'} ({money(totals.pay)}).</p>
         <p><span className="font-semibold">Client:</span> invoiced for {totals.invoicedDays} day{totals.invoicedDays === 1 ? '' : 's'} ({money(totals.invoice)}), drawn from their wallet.</p>
-        <p className="text-slate-500">Today onwards is handled by the nightly run as usual.</p>
+        <p className="text-slate-500">{footerNote}</p>
       </div>
     </div>
   );

@@ -2986,14 +2986,15 @@ const BookingDetailPageV2 = () => {
   };
   const closeResumeAssignModal = () => { setShowResumeAssignModal(false); setResumeAssignError(''); setResumeWithStaffMode(false); setResumeStep('details'); setResumePastPay({}); };
 
-  // LIVE_IN resume: the days from a past start date up to yesterday, which the
-  // nightly run skipped because the booking was paused. Empty for today/future.
+  // LIVE_IN resume: the days from a past start date up to and including today,
+  // which the nightly run skipped (paused days, and today's run has usually
+  // already happened by the time anyone resumes). Empty for a future start.
   const resumePausedFrom = (bookingPauses.find(p => !p.resumed_at)?.paused_date || '').slice(0, 10) || null;
   const resumePastDays = (() => {
     const start = resumeAssignForm.service_start_date;
-    if (!resumeWithStaffMode || !start || start >= todayISO()) return [];
+    if (!resumeWithStaffMode || !start || start > todayISO()) return [];
     const out = [];
-    for (let d = new Date(`${start}T00:00:00`); toLocalDateStr(d) < todayISO(); d.setDate(d.getDate() + 1)) out.push(toLocalDateStr(d));
+    for (let d = new Date(`${start}T00:00:00`); toLocalDateStr(d) <= todayISO(); d.setDate(d.getDate() + 1)) out.push(toLocalDateStr(d));
     return out;
   })();
 

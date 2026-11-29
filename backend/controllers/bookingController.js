@@ -812,7 +812,10 @@ exports.resumeWithStaff = async (req, res) => {
             }
 
             if (pastDays.length > 0) {
-                const yesterday = (await client.query(`SELECT ($1::date - 1)::text AS d`, [businessDate])).rows[0].d;
+                // Up to and including today: the nightly run for today has usually already
+                // happened (it runs at the start of the day), and it skips any day that
+                // already has a decision, so deciding today here can't double-pay.
+                const yesterday = businessDate;
                 const deciderName = await getAttendanceDeciderName(req.user?.user_id);
                 const seen = new Set();
                 for (const d of pastDays) {

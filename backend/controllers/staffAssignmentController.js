@@ -42,6 +42,55 @@ function formatTimeLabel(time) {
 }
 
 /**
+ * Applies the per-day pay/invoice decisions for a LIVE_IN assignment whose start
+ * date is today or earlier. Runs on the caller's open transaction.
+ *
+ * pastDays: [{ service_date, pay, amount?, invoice, invoice_amount? }] — blank
+ * amounts fall back to the staff member's daily rate / the booking's client rate.
+ * Staff pay goes through applyBackdatedSwapPay (creates the attendance row, then
+ * PAID or SKIPPED); client invoices through applyInvoiceDecision (INVOICED or
+ * SKIPPED, drawn from the wallet). A day whose invoice was already decided (e.g. a
+ * reassignment mid-booking) is left as it is and reported as skipped.
+ */
+async function applyAssignmentPastDays(client, { booking_id, assignment_id, startDateStr, businessDate, pastDays, notes, deciderUserId }) {
+  // Lazy: bookingController pulls in a lot, and loading it at module load
+  // risks a require cycle.
+  const { applyBackdatedSwapPay, getDeciderName } = require('./dailyAttendanceController')._internal;
+  const { applyInvoiceDecision } = require('./bookingController')._internal;
+  const deciderName = await getDeciderName(deciderUserId);
+
+  const pay = await applyBackdatedSwapPay(client, {
+    booking_id, outgoing_staff_id: null, new_assignment_id: assignment_id,
+    swap_date: startDateStr, business_date: businessDate,
+    newStaffDays: pastDays.map((d) => ({ service_date: d.service_date, pay: d.pay, amount: d.pay ? d.amount : undefined })),
+    reason: notes || null, deciderUserId, deciderName,
+    label: 'Staff assigned with a past start date',
+  });
+
+  const invoices = [];
+  for (const d of pastDays) {
+    const decided = await client.query(
+      `SELECT status FROM booking_daily_invoices
+       WHERE booking_id = $1 AND service_date = $2
+         AND shift_slot_id IS NULL AND assignment_id IS NULL AND reschedule_id IS NULL`,
+      [booking_id, d.service_date]
+    );
+    if (decided.rows[0] && decided.rows[0].status !== 'PENDING') {
+      invoices.push({ service_date: d.service_date, skipped: `already ${decided.rows[0].status.toLowerCase()}` });
+      continue;
+    }
+    const { finalAmount } = await applyInvoiceDecision(client, {
+      booking_id, service_date: d.service_date, approve: d.invoice,
+      amount: d.invoice ? d.invoice_amount : undefined,
+      deciderUserId, deciderName,
+    });
+    invoices.push({ service_date: d.service_date, action: d.invoice ? 'INVOICED' : 'SKIPPED', amount: finalAmount });
+  }
+
+  return { staff_pay: pay.new_staff, invoices };
+}
+
+/**
  * STAFF ASSIGNMENT CONTROLLER
  * Handles staff assignment to bookings after payment is recorded
  * Part of 3-step workflow: Record Payment → Convert to Booking → Assign Staff
@@ -425,6 +474,43 @@ exports.assignStaffToBooking = async (req, res) => {
     const startDateStr = toDateStr(service_start_date);
     const isFuture = isFutureDate(startDateStr, businessDate);
 
+    // LIVE_IN started in the past (or today): the nightly run has already gone past
+    // these days without this assignment, and it never goes back for them. The person
+    // assigning decides each day here instead — pay the staff member? invoice the
+    // client? — from the start date up to and including today (the cron skips any
+    // day that already has a decision, so deciding today early is safe).
+    let pastDays = [];
+    if (req.body.past_days !== undefined && req.body.past_days !== null) {
+      if (booking.service_model !== 'LIVE_IN' || isFuture) {
+        return res.status(400).json({ status: 'error', message: 'past_days only applies to a LIVE_IN assignment starting today or earlier' });
+      }
+      if (!Array.isArray(req.body.past_days)) {
+        return res.status(400).json({ status: 'error', message: 'past_days must be a list' });
+      }
+      const ISO = /^\d{4}-\d{2}-\d{2}$/;
+      const seen = new Set();
+      for (const d of req.body.past_days) {
+        const date = String(d?.service_date || '').slice(0, 10);
+        if (!ISO.test(date) || date < startDateStr || date > businessDate) {
+          return res.status(400).json({ status: 'error', message: `${date || 'A day'} is outside the days being decided (${startDateStr} to ${businessDate}).` });
+        }
+        if (seen.has(date)) return res.status(400).json({ status: 'error', message: `${date} was sent twice` });
+        if (typeof d.pay !== 'boolean' || typeof d.invoice !== 'boolean') {
+          return res.status(400).json({ status: 'error', message: `${date} needs a yes/no for both staff pay and client invoice` });
+        }
+        seen.add(date);
+        pastDays.push({ ...d, service_date: date });
+      }
+      // Same permissions as deciding these days one by one on the booking page.
+      if (pastDays.length > 0) {
+        for (const permissionKey of ['ATTENDANCE_CONFIRM_SALARY', 'BOOKING_CONFIRM_DAILY_INVOICE']) {
+          if (!(await userHasPermission(req.user, permissionKey))) {
+            return res.status(403).json({ status: 'error', message: `You need the ${permissionKey} permission to decide the past days.` });
+          }
+        }
+      }
+    }
+
     if (isFuture) {
       const alreadyScheduled = await hasOpenAction(db, booking_id, 'ASSIGNMENT_START');
       if (alreadyScheduled) {
@@ -492,6 +578,7 @@ exports.assignStaffToBooking = async (req, res) => {
     // and re-checks against what the first one just committed, instead of racing it.
     const assignClient = await db.pool.connect();
     let assignment;
+    let pastDaysResult = null;
     try {
       await assignClient.query('BEGIN');
 
@@ -568,9 +655,19 @@ exports.assignStaffToBooking = async (req, res) => {
         [staff_profile_id]
       );
 
+      // Past-day decisions go in the same transaction: the assignment and the money
+      // for its past days land together or not at all.
+      if (pastDays.length > 0) {
+        pastDaysResult = await applyAssignmentPastDays(assignClient, {
+          booking_id, assignment_id: assignment.assignment_id, startDateStr, businessDate,
+          pastDays, notes, deciderUserId: assigned_by,
+        });
+      }
+
       await assignClient.query('COMMIT');
     } catch (e) {
       await assignClient.query('ROLLBACK');
+      if (e.statusCode) return res.status(e.statusCode).json({ status: 'error', message: e.message });
       throw e;
     } finally {
       assignClient.release();
@@ -724,6 +821,7 @@ exports.assignStaffToBooking = async (req, res) => {
             service_end_date: assignment.service_end_date,
             amount_allocated: parseFloat(assignment.amount_allocated),
             scheduled: isFuture,
+            ...(pastDaysResult ? { past_days: pastDaysResult } : {}),
           },
         });
       } catch (e) {
@@ -734,6 +832,7 @@ exports.assignStaffToBooking = async (req, res) => {
     return res.status(201).json({
       status: 'success',
       scheduled: isFuture,
+      past_days: pastDaysResult,
       message: isFuture
         ? `${staff.full_name} reserved. Assignment starts on ${startDateStr}.`
         : `${staff.full_name} assigned successfully`,

@@ -13,6 +13,9 @@ import StaffScheduleTimeline from '../components/StaffScheduleTimeline';
 import RequestPipelineStepper from '../components/RequestPipelineStepper';
 import RepeatDaysPicker from '../components/RepeatDaysPicker';
 import { describeRepeatDays } from '../../../utils/repeatDays';
+import ResumePastDaysCalendar from '../bookings/ResumePastDaysCalendar';
+
+const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const money = (value) =>
   `LKR ${parseFloat(value || 0).toLocaleString('en-LK', {
@@ -151,6 +154,36 @@ const BookingStaffAssignmentPage = () => {
 
   const isShiftBased = formData?.booking?.service_model === 'SHIFT_BASED';
   const isLiveIn     = formData?.booking?.service_model === 'LIVE_IN';
+
+  // LIVE_IN with a start date of today or earlier: the nightly run has already gone
+  // past these days without this staff member and never goes back for them, so the
+  // person assigning decides each one here (pay the staff? invoice the client?).
+  // Off days of a weekly repeat pattern aren't service days, so they're left out.
+  const pastDays = useMemo(() => {
+    if (!isLiveIn) return [];
+    const start = formatDateForBackend(assignment.service_start_date);
+    const today = localISO(new Date());
+    if (!start || start > today) return [];
+    const repeat = Array.isArray(assignment.repeat_days) ? assignment.repeat_days : null;
+    const out = [];
+    for (let d = new Date(`${start}T00:00:00`); localISO(d) <= today; d.setDate(d.getDate() + 1)) {
+      if (!repeat || repeat.includes(d.getDay())) out.push(localISO(d));
+    }
+    return out;
+  }, [isLiveIn, assignment.service_start_date, assignment.repeat_days]);
+
+  // { [dateISO]: { pay, amount, invoice, invoiceAmount } } — every day starts as
+  // "pay and invoice"; the person changes the days that differ.
+  const [pastDecisions, setPastDecisions] = useState({});
+  useEffect(() => {
+    setPastDecisions((prev) => {
+      const missing = pastDays.filter((d) => !prev[d]);
+      if (missing.length === 0) return prev;
+      const next = { ...prev };
+      missing.forEach((d) => { next[d] = { pay: true, amount: '', invoice: true, invoiceAmount: '' }; });
+      return next;
+    });
+  }, [pastDays]);
 
   // Which shift's repeat days the calendar is currently editing (SHIFT_BASED).
   const [repeatShiftIdx, setRepeatShiftIdx] = useState(0);
@@ -354,6 +387,20 @@ const BookingStaffAssignmentPage = () => {
         notes:              assignment.notes       || null,
         salesperson_id:     assignment.salesperson_id || null,
         ...(isLiveIn ? { repeat_days: assignment.repeat_days } : {}),
+        // Blank amounts go up as undefined: the server then uses the staff
+        // member's daily rate / the booking's client rate.
+        ...(pastDays.length > 0 ? {
+          past_days: pastDays.map((d) => {
+            const dec = pastDecisions[d] || {};
+            return {
+              service_date:   d,
+              pay:            Boolean(dec.pay),
+              amount:         dec.pay && dec.amount !== '' && dec.amount != null ? Number(dec.amount) : undefined,
+              invoice:        Boolean(dec.invoice),
+              invoice_amount: dec.invoice && dec.invoiceAmount !== '' && dec.invoiceAmount != null ? Number(dec.invoiceAmount) : undefined,
+            };
+          }),
+        } : {}),
       });
       try {
         await apiClient.updateBookingHospitalization(bookingId, {
@@ -634,6 +681,31 @@ const BookingStaffAssignmentPage = () => {
                       value={assignment.repeat_days}
                       onChange={(days) => setAssignment((prev) => ({ ...prev, repeat_days: days }))}
                       startDate={formatDateForBackend(assignment.service_start_date)}
+                    />
+                  </div>
+                )}
+
+                {/* Days already passed (LIVE_IN, start date today or earlier) */}
+                {isLiveIn && pastDays.length > 0 && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50/40 p-4">
+                    <div className="mb-1 flex items-center gap-2">
+                      <CalendarDays className="h-4 w-4 text-amber-600" />
+                      <h4 className="text-sm font-semibold text-gray-800">
+                        Days already passed — decide pay &amp; invoice ({pastDays.length} day{pastDays.length === 1 ? '' : 's'})
+                      </h4>
+                    </div>
+                    <p className="mb-3 text-xs text-gray-500">
+                      This booking starts on or before today, so the automatic daily run has already gone past these days and
+                      won't come back for them. For each day, choose whether to pay {selectedStaff?.staff_name || 'the staff member'} and
+                      whether to invoice the client. Click a date to change the amount for a part day, such as the day they arrived.
+                    </p>
+                    <ResumePastDaysCalendar
+                      days={pastDays}
+                      decisions={pastDecisions}
+                      onChange={setPastDecisions}
+                      staffName={selectedStaff?.staff_name || 'Staff member'}
+                      staffRate={assignment.daily_rate || 0}
+                      clientRate={formData.booking.quote_daily_rate || 0}
                     />
                   </div>
                 )}
