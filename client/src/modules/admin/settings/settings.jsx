@@ -1,6 +1,7 @@
 import React from 'react';
 import { Save, Lock, Bell, User, Globe, Moon } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
+import ComplaintSettingsCard from '../complaints/ComplaintSettingsCard';
 
 const Settings = () => {
   return (
@@ -9,6 +10,8 @@ const Settings = () => {
       subtitle="Manage system configurations and admin preferences."
     >
       <div className="max-w-3xl space-y-6">
+
+        <ComplaintSettingsCard />
 
         {/* Profile Settings */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

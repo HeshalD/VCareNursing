@@ -1142,6 +1142,72 @@ Thank you for choosing VCare Nursing.
 
 ---
 
+## Complaint Templates
+
+Sent by `backend/services/complaintNotify.js`. **Not sent until** these are approved by Meta **and** `COMPLAINT_WA_TEMPLATES_APPROVED=true` is set in the backend `.env` — until then only email goes out. All three are signed "VCare Support" and link nothing (the client opens the portal themselves).
+
+### 30a. `vcare_complaint_received`
+
+| Field | Value |
+|---|---|
+| Category | **Utility** |
+| Template Name | `vcare_complaint_received` |
+| Language | English (`en`) |
+
+**Body:**
+```
+Hi {{1}},
+
+We have received your complaint. Your reference number is *{{2}}*.
+
+Our team will reply by *{{3}}*. You can follow the progress under "Complaints" in your VCare client portal.
+
+– VCare Support
+```
+
+**At send time, pass:** `{{1}}` = client name, `{{2}}` = complaint code, `{{3}}` = reply-by date/time
+**Sample values:** `{{1}}` = `Sarah`, `{{2}}` = `CP-000123`, `{{3}}` = `Mon, 1 Dec, 10:00`
+
+### 30b. `vcare_complaint_reply`
+
+| Field | Value |
+|---|---|
+| Category | **Utility** |
+| Template Name | `vcare_complaint_reply` |
+| Language | English (`en`) |
+
+**Body:**
+```
+Hi {{1}},
+
+VCare Support has replied to your complaint *{{2}}*. Please open "Complaints" in your VCare client portal to read the reply.
+
+– VCare Support
+```
+
+**Sample values:** `{{1}}` = `Sarah`, `{{2}}` = `CP-000123`
+
+### 30c. `vcare_complaint_outcome`
+
+| Field | Value |
+|---|---|
+| Category | **Utility** |
+| Template Name | `vcare_complaint_outcome` |
+| Language | English (`en`) |
+
+**Body:**
+```
+Hi {{1}},
+
+Your complaint *{{2}}* has been {{3}}. Please open "Complaints" in your VCare client portal to see the details and let us know if it is resolved for you.
+
+– VCare Support
+```
+
+**Sample values:** `{{1}}` = `Sarah`, `{{2}}` = `CP-000123`, `{{3}}` = `resolved` (or `closed` when not upheld)
+
+---
+
 ## Template Naming Rules (Meta Requirements)
 
 - Lowercase letters, numbers, and underscores only

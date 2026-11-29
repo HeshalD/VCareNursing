@@ -16,12 +16,7 @@ import {
 import Navbar from '../../components/layout/Navbar';
 import Footer from '../../components/layout/Footer';
 
-const CONTACT_NUMBERS = [
-  { label: '+94 (77) 393 9112', href: 'tel:+94773939112' },
-  { label: '+94 76 799 7796', href: 'tel:+94767997796' },
-  { label: '+94 777 00 4068', href: 'tel:+94777004068' },
-  { label: '(011) 317 6545', href: 'tel:0113176545' },
-];
+import { CONTACT_NUMBERS } from '../../constants/company';
 
 const CONTACT_EMAIL = 'info@vcarenursing.com';
 

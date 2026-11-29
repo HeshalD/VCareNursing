@@ -4436,6 +4436,145 @@ async function runMigration() {
   await db.query(`CREATE INDEX IF NOT EXISTS idx_ledger_health_findings_open ON ledger_health_findings(severity, last_seen_at DESC) WHERE resolved_at IS NULL`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_ledger_health_findings_check ON ledger_health_findings(check_key)`);
 
+  // =========================================================
+  // CLIENT COMPLAINTS (see PLAN_complaints.md)
+  // =========================================================
+  // complaints ............ one row per complaint; status + SLA + outcome live here
+  // complaint_messages .... the timeline: client replies, admin replies, internal notes, system events
+  // complaint_attachments . S3 files on a complaint (internal ones never reach the client)
+  // complaint_actions ..... corrective actions taken for a complaint (swap, revoke, credit, ...)
+  // staff_disciplinary_records . warnings for care staff OR internal staff, optionally from a complaint
+  await db.query(`CREATE SEQUENCE IF NOT EXISTS complaint_code_seq`);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS complaints (
+      complaint_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      complaint_code       VARCHAR(15) UNIQUE NOT NULL
+                           DEFAULT 'CP-' || LPAD(nextval('complaint_code_seq')::text, 6, '0'),
+      client_profile_id    UUID NOT NULL REFERENCES client_profiles(client_profile_id) ON DELETE CASCADE,
+      category             VARCHAR(30) NOT NULL,
+      subcategory          VARCHAR(40),
+      subject              VARCHAR(200) NOT NULL,
+      description          TEXT NOT NULL,
+      priority             VARCHAR(10) NOT NULL DEFAULT 'NORMAL'
+                           CHECK (priority IN ('LOW','NORMAL','HIGH','URGENT')),
+      status               VARCHAR(15) NOT NULL DEFAULT 'OPEN'
+                           CHECK (status IN ('OPEN','IN_REVIEW','ESCALATED','RESOLVED','REJECTED','CLOSED')),
+      source               VARCHAR(20) NOT NULL DEFAULT 'CLIENT_PORTAL'
+                           CHECK (source IN ('CLIENT_PORTAL','ADMIN_ON_BEHALF')),
+      received_via         VARCHAR(15),
+      preferred_contact    VARCHAR(10) CHECK (preferred_contact IN ('PHONE','WHATSAPP','EMAIL')),
+
+      booking_id           UUID REFERENCES bookings(booking_id) ON DELETE SET NULL,
+      staff_profile_id     UUID REFERENCES staff_profiles(staff_profile_id) ON DELETE SET NULL,
+      internal_staff_id    UUID REFERENCES internal_staff(id) ON DELETE SET NULL,
+      invoice_kind         VARCHAR(20) CHECK (invoice_kind IN ('DAILY','INVOICE','REG_FEE')),
+      invoice_ref_id       UUID,
+      quote_id             UUID REFERENCES quotations(quote_id) ON DELETE SET NULL,
+      product_id           UUID REFERENCES products(product_id) ON DELETE SET NULL,
+      rental_agreement_id  UUID REFERENCES rental_agreements(rental_agreement_id) ON DELETE SET NULL,
+
+      assigned_to_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      escalated_to_user_id UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      sla_due_at           TIMESTAMP WITH TIME ZONE NOT NULL,
+      first_response_at    TIMESTAMP WITH TIME ZONE,
+      overdue_notified_at  TIMESTAMP WITH TIME ZONE,
+
+      resolution_outcome   VARCHAR(20) CHECK (resolution_outcome IN ('UPHELD','PARTIALLY_UPHELD','NOT_UPHELD')),
+      resolution_summary   TEXT,
+      rejection_reason     TEXT,
+      resolved_at          TIMESTAMP WITH TIME ZONE,
+      resolved_by_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      client_satisfied     BOOLEAN,
+      reopen_count         INTEGER NOT NULL DEFAULT 0,
+      closed_at            TIMESTAMP WITH TIME ZONE,
+
+      created_by_user_id   UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      created_at           TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at           TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_status_sla ON complaints(status, sla_due_at)`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_client ON complaints(client_profile_id, created_at DESC)`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_staff ON complaints(staff_profile_id) WHERE staff_profile_id IS NOT NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_internal_staff ON complaints(internal_staff_id) WHERE internal_staff_id IS NOT NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_booking ON complaints(booking_id) WHERE booking_id IS NOT NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaints_assignee ON complaints(assigned_to_user_id) WHERE assigned_to_user_id IS NOT NULL`);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS complaint_messages (
+      message_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      complaint_id    UUID NOT NULL REFERENCES complaints(complaint_id) ON DELETE CASCADE,
+      kind            VARCHAR(15) NOT NULL
+                      CHECK (kind IN ('CLIENT_REPLY','ADMIN_REPLY','INTERNAL_NOTE','SYSTEM')),
+      body            TEXT NOT NULL,
+      client_body     TEXT,          -- SYSTEM rows: softened wording shown to the client (NULL = hidden from client)
+      author_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      author_name     VARCHAR(255),
+      created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaint_messages_complaint ON complaint_messages(complaint_id, created_at)`);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS complaint_attachments (
+      attachment_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      complaint_id        UUID NOT NULL REFERENCES complaints(complaint_id) ON DELETE CASCADE,
+      message_id          UUID REFERENCES complaint_messages(message_id) ON DELETE CASCADE,
+      file_url            TEXT NOT NULL,
+      file_name           VARCHAR(255),
+      mime_type           VARCHAR(100),
+      is_internal         BOOLEAN NOT NULL DEFAULT FALSE,
+      uploaded_by_user_id UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      created_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaint_attachments_complaint ON complaint_attachments(complaint_id)`);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS complaint_actions (
+      action_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      complaint_id         UUID NOT NULL REFERENCES complaints(complaint_id) ON DELETE CASCADE,
+      action_type          VARCHAR(40) NOT NULL,
+      entity_type          VARCHAR(40),
+      entity_id            VARCHAR(64),
+      summary              TEXT NOT NULL,
+      amount               NUMERIC(12,2),
+      performed_by_user_id UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      performed_by_name    VARCHAR(255),
+      created_at           TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_complaint_actions_complaint ON complaint_actions(complaint_id, created_at)`);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS staff_disciplinary_records (
+      record_id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      staff_profile_id   UUID REFERENCES staff_profiles(staff_profile_id) ON DELETE CASCADE,
+      internal_staff_id  UUID REFERENCES internal_staff(id) ON DELETE CASCADE,
+      complaint_id       UUID REFERENCES complaints(complaint_id) ON DELETE SET NULL,
+      level              VARCHAR(10) NOT NULL CHECK (level IN ('NOTE','VERBAL','WRITTEN','FINAL')),
+      reason             TEXT NOT NULL,
+      issued_by_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      issued_by_name     VARCHAR(255),
+      created_at         TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK (staff_profile_id IS NOT NULL OR internal_staff_id IS NOT NULL)
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_disciplinary_staff ON staff_disciplinary_records(staff_profile_id) WHERE staff_profile_id IS NOT NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_disciplinary_internal ON staff_disciplinary_records(internal_staff_id) WHERE internal_staff_id IS NOT NULL`);
+
+  // Complaint timing settings — only inserted when missing, so admin edits survive re-runs.
+  await db.query(`
+    INSERT INTO system_settings (setting_key, setting_value) VALUES
+      ('complaint_sla_hours_urgent', '4'::jsonb),
+      ('complaint_sla_hours_high', '24'::jsonb),
+      ('complaint_sla_hours_normal', '72'::jsonb),
+      ('complaint_sla_hours_low', '120'::jsonb),
+      ('complaint_reopen_window_days', '7'::jsonb),
+      ('complaint_auto_close_days', '7'::jsonb)
+    ON CONFLICT (setting_key) DO NOTHING
+  `);
+
   console.log('Migration completed successfully!');
 }
 

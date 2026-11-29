@@ -150,6 +150,13 @@ export default function DateInput({
     el.click();
   };
 
+  // The calendar icon is positioned against the wrapper, so the wrapper has to be
+  // as wide as the input. Fixed-width inputs (e.g. `w-32`, style.width) shrink the
+  // wrapper to fit; `flex: 1` inputs pass their flex to the wrapper, which is the
+  // real flex item. Declared before `input`, which reads it.
+  const fixedWidth = /(^|\s)w-(?!full(\s|$))\S+/.test(className || '')
+    || (style?.width != null && style.width !== '100%');
+
   const input = (
     <input
       type="text"
@@ -170,12 +177,6 @@ export default function DateInput({
     />
   );
 
-  // The calendar icon is positioned against the wrapper, so the wrapper has to be
-  // as wide as the input. Fixed-width inputs (e.g. `w-32`, style.width) shrink the
-  // wrapper to fit; `flex: 1` inputs pass their flex to the wrapper, which is the
-  // real flex item.
-  const fixedWidth = /(^|\s)w-(?!full(\s|$))\S+/.test(className || '')
-    || (style?.width != null && style.width !== '100%');
   const wrapperStyle = fixedWidth
     ? { display: 'inline-block', verticalAlign: 'middle' }
     : style?.flex != null ? { flex: style.flex, minWidth: 0 } : undefined;

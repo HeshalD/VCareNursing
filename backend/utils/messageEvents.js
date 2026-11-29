@@ -63,6 +63,11 @@ const EVENTS = [
   // ── Staff leave ──
   { key: 'staff_leave_approved', group: 'Staff leave', label: 'Leave approved', desc: 'Leave request approved.', whatsapp: true, sms: true, templates: ['vcare_leave_approved'] },
   { key: 'staff_leave_rejected', group: 'Staff leave', label: 'Leave rejected', desc: 'Leave request rejected with the reason.', whatsapp: true, sms: true, templates: ['vcare_leave_rejected'] },
+
+  // ── Complaints ── (WhatsApp also needs COMPLAINT_WA_TEMPLATES_APPROVED=true once Meta approves the templates)
+  { key: 'complaint_received', group: 'Complaints', label: 'Complaint received (client)', desc: 'Confirms a complaint was received, with its reference and reply-by time.', whatsapp: true, sms: false, templates: ['vcare_complaint_received'] },
+  { key: 'complaint_reply', group: 'Complaints', label: 'New reply on complaint (client)', desc: 'Tells the client VCare Support replied to their complaint.', whatsapp: true, sms: false, templates: ['vcare_complaint_reply'] },
+  { key: 'complaint_outcome', group: 'Complaints', label: 'Complaint resolved / closed (client)', desc: 'Tells the client their complaint was resolved or not upheld, and asks them to confirm.', whatsapp: true, sms: false, templates: ['vcare_complaint_outcome'] },
 ];
 
 const EVENT_BY_KEY = Object.fromEntries(EVENTS.map((e) => [e.key, e]));

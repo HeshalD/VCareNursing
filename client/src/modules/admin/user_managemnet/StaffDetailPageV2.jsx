@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MessageSquareWarning } from 'lucide-react';
+import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffComplaintsPanel';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
@@ -715,6 +717,7 @@ const StaffDetailPageV2 = () => {
     { id: 'future-bookings', label: 'Future Bookings', icon: CalendarClock },
     { id: 'booking-history', label: 'Booking History', icon: History },
     { id: 'reviews',         label: 'Reviews',         icon: Star },
+    { id: 'complaints',      label: 'Complaints',      icon: MessageSquareWarning },
     { id: 'payouts',         label: 'Payouts',         icon: Wallet },
     { id: 'deductions',      label: 'Deductions',      icon: MinusCircle },
     { id: 'bonuses',         label: 'Bonuses',         icon: PlusCircle },
@@ -3503,6 +3506,7 @@ const StaffDetailPageV2 = () => {
                   Dual booking
                 </span>
               )}
+              <StaffComplaintChip kind="care" staffId={staffProfileId} onClick={() => setActiveSection('complaints')} />
             </div>
             <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-slate-500">
               <span className="flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5" />{profile.designation || 'Staff member'}</span>
@@ -3560,6 +3564,7 @@ const StaffDetailPageV2 = () => {
       {activeSection === 'future-bookings' && renderFutureBookings()}
       {activeSection === 'booking-history' && renderBookingHistory()}
       {activeSection === 'reviews'         && renderReviews()}
+      {activeSection === 'complaints'      && <StaffComplaintsPanel kind="care" staffId={staffProfileId} staffName={profile?.full_name} />}
       {activeSection === 'payouts'         && renderPayouts()}
       {activeSection === 'deductions'      && renderDeductions()}
       {activeSection === 'bonuses'         && renderBonuses()}

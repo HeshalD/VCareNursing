@@ -49,6 +49,8 @@ const clientReceiptUploadRoutes = require('./routes/clientReceiptUploadRoutes');
 const walkInCustomerRoutes = require('./routes/walkInCustomerRoutes');
 const invoiceRoutes = require('./routes/invoiceRoutes');
 const rentalRoutes = require('./routes/rentalRoutes');
+const complaintRoutes = require('./routes/complaintRoutes');
+const startComplaintSla = require('./cron/complaintSla');
 const whatsappWebhookRoutes = require('./routes/whatsappWebhookRoutes');
 const whatsappInboxRoutes = require('./routes/whatsappInboxRoutes');
 const { initWhatsappSocket } = require('./realtime/whatsappSocket');
@@ -94,6 +96,9 @@ startStaffLeaveStatus();
 
 // Start the nightly ledger health check (read-only audit of invoices, ledger and client totals)
 startLedgerHealth();
+
+// Hourly complaint check: overdue reminders + auto-close of resolved complaints (complaint rows only)
+startComplaintSla();
 
 // Middleware
 // CORS setup – only permit origins configured via env or development host.
@@ -194,6 +199,7 @@ app.use('/api/client-receipt-upload', clientReceiptUploadRoutes);
 app.use('/api/walk-in-customers', walkInCustomerRoutes);
 app.use('/api/product-invoices', invoiceRoutes);
 app.use('/api/rentals', rentalRoutes);
+app.use('/api/complaints', complaintRoutes);
 app.use('/api/admin-search', require('./routes/searchRoutes'));
 
 // Health check endpoint for Render

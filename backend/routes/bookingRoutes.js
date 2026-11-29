@@ -9,6 +9,7 @@ const dailyDraftController = require('../controllers/dailyDraftController');
 const shiftPatternController = require('../controllers/shiftPatternController');
 const { protect, restrictTo, attachSalesScope, requireOwnSalesRecord, requireOwnCoordinatorRecord, requirePermission } = require('../middleware/authMiddleware');
 const coordinatorLock = requireOwnCoordinatorRecord('booking_id', 'bookings');
+const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const { upload } = require('../config/cloudinaryConfig');
 
 router.post(
@@ -81,6 +82,7 @@ router.post(
     '/:booking_id/admin-terminate',
     protect,
     requirePermission('BOOKING_TERMINATE'),
+    complaintLink('BOOKING_TERMINATE', cl.terminate),
     bookingController.adminTerminateBooking
 );
 
@@ -88,6 +90,7 @@ router.post(
     '/:booking_id/pause',
     protect,
     requirePermission('BOOKING_PAUSE'),
+    complaintLink('BOOKING_PAUSE', cl.pause),
     bookingController.pauseBooking
 );
 
@@ -95,6 +98,7 @@ router.post(
     '/:booking_id/resume',
     protect,
     requirePermission('BOOKING_RESUME'),
+    complaintLink('BOOKING_RESUME', cl.resume),
     bookingController.resumeBooking
 );
 
@@ -104,6 +108,7 @@ router.post(
     '/:booking_id/resume-with-staff',
     protect,
     requirePermission('BOOKING_RESUME'),
+    complaintLink('BOOKING_RESUME', cl.resume),
     bookingController.resumeWithStaff
 );
 
@@ -194,7 +199,7 @@ router.post('/:booking_id/resolve-overdue', protect, requirePermission('BOOKING_
 
 // Deliberately NOT coordinator-locked: any holder of BOOKING_SWAP_STAFF may swap on
 // any booking, since cover often has to be arranged when the coordinator isn't around.
-router.post('/:booking_id/swap-staff', protect, requirePermission('BOOKING_SWAP_STAFF'), bookingController.swapStaff);
+router.post('/:booking_id/swap-staff', protect, requirePermission('BOOKING_SWAP_STAFF'), complaintLink('STAFF_SWAP', cl.swap), bookingController.swapStaff);
 router.get('/:booking_id/swap-history', protect, requirePermission('VIEW_BOOKINGS'), bookingController.getSwapHistory);
 // Closes the outgoing side of a swap once they've actually left — the only thing
 // that ever ends an assignment left open by swapStaff. See its header comment.
@@ -218,18 +223,18 @@ router.post('/:booking_id/attendance/present', protect, requirePermission('ATTEN
 router.post('/:booking_id/attendance/exception', protect, requirePermission('ATTENDANCE_MARK_ABSENT'), dailyAttendanceController.markException);
 // Set/edit just the in_time and/or out_time on one assignment's day (used by the
 // staff-swap out/in time capture and by editing a past swap's recorded times).
-router.patch('/:booking_id/attendance/time', protect, requirePermission('ATTENDANCE_RECORD'), dailyAttendanceController.setAttendanceTime);
+router.patch('/:booking_id/attendance/time', protect, requirePermission('ATTENDANCE_RECORD'), complaintLink('ATTENDANCE_EDIT', cl.attendanceTime), dailyAttendanceController.setAttendanceTime);
 router.post('/attendance/:attendance_id/confirm-salary', protect, requirePermission('ATTENDANCE_CONFIRM_SALARY'), dailyAttendanceController.confirmSalary);
 // Revoke a wrongly auto-paid/invoiced LIVE_IN day.
-router.post('/:booking_id/attendance/revoke', protect, requirePermission('ATTENDANCE_REVOKE'), dailyAttendanceController.revokeDays);
+router.post('/:booking_id/attendance/revoke', protect, requirePermission('ATTENDANCE_REVOKE'), complaintLink('DAY_REVOKE', cl.revoke), dailyAttendanceController.revokeDays);
 
 // Correct the AMOUNT on a day that was already decided — distinct from revoking
 // it (the day stays paid/invoiced; only the difference moves). See
 // services/amountCorrections.js.
 router.get('/:booking_id/corrections', protect, requirePermission('VIEW_BOOKINGS'), dailyAttendanceController.getBookingCorrections);
-router.patch('/:booking_id/invoices/:service_date/amount', protect, requirePermission('BOOKING_CORRECT_AMOUNT'), dailyAttendanceController.correctInvoiceAmountForDay);
+router.patch('/:booking_id/invoices/:service_date/amount', protect, requirePermission('BOOKING_CORRECT_AMOUNT'), complaintLink('AMOUNT_CORRECTION', cl.invoiceDayAmount), dailyAttendanceController.correctInvoiceAmountForDay);
 router.patch('/:booking_id/attendance/:attendance_id/amount', protect, requirePermission('BOOKING_CORRECT_AMOUNT'), dailyAttendanceController.correctSalaryAmountForDay);
-router.post('/:booking_id/corrections/bulk', protect, requirePermission('BOOKING_CORRECT_AMOUNT'), dailyAttendanceController.correctAmountsBulk);
+router.post('/:booking_id/corrections/bulk', protect, requirePermission('BOOKING_CORRECT_AMOUNT'), complaintLink('AMOUNT_CORRECTION', cl.bulkCorrection), dailyAttendanceController.correctAmountsBulk);
 
 // Day-draft staging (Draft -> Preview -> Confirm): everything entered in the Day
 // Detail modal is cached here until explicitly confirmed — see dailyDraftController.js.
@@ -251,13 +256,13 @@ router.post('/:booking_id/shift-slots/:shift_slot_id/reassign-staff', protect, r
 router.get('/:booking_id/daily-invoices', protect, requirePermission('VIEW_BOOKINGS'), bookingController.getBookingDailyInvoices);
 router.post('/:booking_id/daily-invoices', protect, requirePermission('BOOKING_CONFIRM_DAILY_INVOICE'), bookingController.confirmDailyInvoice);
 router.patch('/:booking_id/invoicing-mode', protect, requirePermission('BOOKING_UPDATE_INVOICING_MODE'), bookingController.updateInvoicingMode);
-router.patch('/:booking_id/rates', protect, requirePermission('BOOKING_UPDATE_RATE'), coordinatorLock, bookingController.updateBookingRates);
+router.patch('/:booking_id/rates', protect, requirePermission('BOOKING_UPDATE_RATE'), coordinatorLock, complaintLink('RATE_CHANGE', cl.rates), bookingController.updateBookingRates);
 // Move a SHIFT_BASED booking's start date earlier (super admin by default). Moves no money.
 router.get('/:booking_id/start-date/preview', protect, requirePermission('BOOKING_CHANGE_START_DATE'), coordinatorLock, bookingController.previewStartDate);
 router.patch('/:booking_id/start-date', protect, requirePermission('BOOKING_CHANGE_START_DATE'), coordinatorLock, bookingController.changeStartDate);
 // Not-started bookings (PENDING, staff still scheduled): move the start date to today or later.
 router.get('/:booking_id/scheduled-start/preview', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, bookingController.previewScheduledStart);
-router.patch('/:booking_id/scheduled-start', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, bookingController.changeScheduledStart);
+router.patch('/:booking_id/scheduled-start', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, complaintLink('START_DATE_CHANGE', cl.scheduledStart), bookingController.changeScheduledStart);
 
 // Hospitalization status (any service model — patient may be admitted mid-booking)
 router.patch('/:booking_id/hospitalization', protect, requirePermission('BOOKING_UPDATE_HOSPITALIZATION'), bookingController.updateHospitalizationStatus);

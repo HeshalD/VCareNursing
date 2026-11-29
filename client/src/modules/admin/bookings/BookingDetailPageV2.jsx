@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BookingComplaintBadge } from '../complaints/StaffComplaintsPanel';
 import {
   Activity, AlertTriangle, ArrowLeft, CalendarDays, CheckCircle, Download, DollarSign,
   LayoutGrid, Loader2, Menu, MessageCircle, Phone, RefreshCw, Repeat2, Search, SendHorizontal, ShieldCheck,
@@ -3433,6 +3434,7 @@ const BookingDetailPageV2 = () => {
               <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 12, color: '#6b7280', background: '#fff', border: '1px solid #e5e7eb', borderRadius: 6, padding: '6px 10px' }}>
                 {bookingSummary.booking_code || '—'}
               </span>
+              <BookingComplaintBadge bookingId={bookingId} />
               <button onClick={fetchDetail} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 13px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#374151', cursor: 'pointer' }}>
                 <RefreshCw style={{ width: 14, height: 14 }} /> Refresh
               </button>

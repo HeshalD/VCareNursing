@@ -6,6 +6,7 @@ const dailyAttendanceController = require('../controllers/dailyAttendanceControl
 const staffDocUploadController = require('../controllers/staffDocUploadController');
 const { uploadApplicationFiles } = require('../middleware/uploadMiddleware');
 const { protect, restrictTo, requirePermission, userHasPermission } = require('../middleware/authMiddleware');
+const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const db = require('../config/db');
 const { toE164 } = require('../utils/phone');
 
@@ -371,6 +372,7 @@ router.patch(
   '/:staff_profile_id/deactivate',
   protect,
   requirePermission('STAFF_DEACTIVATE'),
+  complaintLink('STAFF_DEACTIVATE', cl.staffDeactivate),
   staffController.deactivateStaffAccount
 );
 

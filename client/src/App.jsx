@@ -93,6 +93,9 @@ import ClientStatements from './modules/client/ClientStatements';
 import ClientCareTeam from './modules/client/ClientCareTeam';
 import ClientFinancial from './modules/client/ClientFinancial';
 import ClientReviews from './modules/client/ClientReviews';
+import ClientComplaints from './modules/client/ClientComplaints';
+import ClientNewComplaint from './modules/client/ClientNewComplaint';
+import ClientComplaintDetail from './modules/client/ClientComplaintDetail';
 import ClientLayout from './modules/client/components/ClientLayout';
 import WorkerBookings from './modules/public/service_team/WorkerBookings';
 import StaffMyProfile from './modules/public/service_team/StaffMyProfile';
@@ -107,6 +110,8 @@ import ChangeRequestsPage from './modules/admin/change_requests/ChangeRequestsPa
 import ActivityLogPage from './modules/admin/activity_log/ActivityLogPage';
 import LedgerHealthPage from './modules/admin/ledger_health/LedgerHealthPage';
 import AdminReviewsPage from './modules/admin/reviews/AdminReviewsPage';
+import AdminComplaintsPage from './modules/admin/complaints/AdminComplaintsPage';
+import AdminComplaintDetailPage from './modules/admin/complaints/AdminComplaintDetailPage';
 import QuotationsPage from './modules/admin/service_quotes/quotations';
 import QuotationDetailsPage from './modules/admin/service_quotes/quotation_details';
 import ServiceRequestSummaryPage from './modules/admin/service_requests/service_request_summary';
@@ -213,6 +218,9 @@ function App() {
               <Route path="/client/statements" element={<ClientStatements />} />
               <Route path="/client/care-team" element={<ClientCareTeam />} />
               <Route path="/client/reviews" element={<ClientReviews />} />
+              <Route path="/client/complaints" element={<ClientComplaints />} />
+              <Route path="/client/complaints/new" element={<ClientNewComplaint />} />
+              <Route path="/client/complaints/:code" element={<ClientComplaintDetail />} />
               <Route path="/client/products" element={<ClientProducts />} />
             </Route>
             <Route path="/admin/dashboard" element={
@@ -471,6 +479,16 @@ function App() {
             <Route path="/admin/reviews" element={
               <AdminAuthProvider>
                 <AdminReviewsPage />
+              </AdminAuthProvider>
+            } />
+            <Route path="/admin/complaints" element={
+              <AdminAuthProvider>
+                <AdminComplaintsPage />
+              </AdminAuthProvider>
+            } />
+            <Route path="/admin/complaints/:id" element={
+              <AdminAuthProvider>
+                <AdminComplaintDetailPage />
               </AdminAuthProvider>
             } />
             <Route path="/admin/success-stories" element={

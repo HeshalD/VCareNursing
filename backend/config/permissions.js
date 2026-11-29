@@ -38,6 +38,17 @@ const PERMISSIONS = {
   VIEW_RECRUITERS:             { label: 'View Recruiters',                  module: 'Recruiters',           category: 'page' },
   VIEW_SALESPERSONS:           { label: 'View Salespersons',                module: 'Salespersons',         category: 'page' },
   VIEW_STAFF_LEAVES:           { label: 'View Staff Leaves',                module: 'Staff Leaves',         category: 'page' },
+  VIEW_COMPLAINTS:             { label: 'View Complaints',                  module: 'Complaints',           category: 'page' },
+
+  // ── Complaints ────────────────────────────────────────────────────────────
+  // Corrective actions taken from a complaint (swap, revoke, correct amount, ...) keep
+  // their own permissions — these only gate the complaint workflow itself.
+  COMPLAINT_CREATE_ON_BEHALF:  { label: 'Log Complaint for a Client',       module: 'Complaints', entity: 'Complaint', verb: 'Log for Client', category: 'action' },
+  COMPLAINT_ASSIGN:            { label: 'Assign Complaint Owner',           module: 'Complaints', entity: 'Complaint', verb: 'Assign',         category: 'action' },
+  COMPLAINT_RESOLVE:           { label: 'Reply to / Resolve / Reject Complaint', module: 'Complaints', entity: 'Complaint', verb: 'Handle',   category: 'action' },
+  COMPLAINT_ESCALATE:          { label: 'Escalate Complaint',               module: 'Complaints', entity: 'Complaint', verb: 'Escalate',       category: 'action' },
+  COMPLAINT_GOODWILL_CREDIT:   { label: 'Give Goodwill Wallet Credit',      module: 'Complaints', entity: 'Complaint', verb: 'Goodwill Credit', category: 'action' },
+  STAFF_ISSUE_WARNING:         { label: 'Issue Staff Warning',              module: 'Complaints', entity: 'Disciplinary Record', verb: 'Issue', category: 'action' },
   VIEW_BULK_IMPORT:            { label: 'View Bulk Import',                 module: 'Bulk Import',          category: 'page' },
   VIEW_UPCOMING_EVENTS:        { label: 'View Upcoming Events',             module: 'Upcoming Events',      category: 'page' },
   VIEW_SUCCESS_STORIES:        { label: 'View Success Stories',             module: 'Success Stories',      category: 'page' },
@@ -382,6 +393,8 @@ const ROLE_TEMPLATES = {
     'RENTAL_DEPOSIT_REFUND', 'RENTAL_DEPOSIT_FORFEIT',
     'RECRUITER_CREDIT', 'SALESPERSON_CREDIT',
     'STAFF_LEAVE_APPROVE', 'STAFF_LEAVE_REJECT', 'STAFF_LEAVE_CREATE', 'STAFF_LEAVE_REPORT_BACK',
+    'VIEW_COMPLAINTS', 'COMPLAINT_CREATE_ON_BEHALF', 'COMPLAINT_ASSIGN', 'COMPLAINT_RESOLVE',
+    'COMPLAINT_ESCALATE', 'STAFF_ISSUE_WARNING',
   ],
   ACCOUNTS: [
     'VIEW_DASHBOARD', 'VIEW_BOOKINGS', 'VIEW_USER_MANAGEMENT', 'VIEW_QUOTATIONS',
@@ -418,6 +431,7 @@ const ROLE_TEMPLATES = {
     'PRODUCT_CREATE', 'PRODUCT_EDIT', 'PRODUCT_CATEGORY_MANAGE',
     'RENTAL_UNIT_CREATE', 'RENTAL_UNIT_EDIT', 'RENTAL_AGREEMENT_CREATE', 'RENTAL_UNIT_RETURN',
     'RENTAL_DEPOSIT_REFUND', 'RENTAL_DEPOSIT_FORFEIT',
+    'VIEW_COMPLAINTS', 'COMPLAINT_RESOLVE', 'COMPLAINT_ESCALATE',
   ],
   FRONTDESK: [
     'VIEW_CASH_REGISTER', 'CASH_REGISTER_OPERATE',
@@ -427,6 +441,7 @@ const ROLE_TEMPLATES = {
     'WALKIN_CUSTOMER_CREATE', 'CLIENT_PROXY_CREATE', 'PATIENT_CREATE',
     'SERVICE_REQUEST_CREATE',
     'RECEIPT_SEND', 'CLIENT_ADD_NOTE',
+    'VIEW_COMPLAINTS', 'COMPLAINT_CREATE_ON_BEHALF', 'COMPLAINT_ESCALATE',
   ],
   SALES: [
     'VIEW_DASHBOARD', 'VIEW_BOOKINGS', 'VIEW_QUOTATIONS', 'VIEW_USER_MANAGEMENT',

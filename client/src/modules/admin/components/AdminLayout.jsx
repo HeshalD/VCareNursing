@@ -4,7 +4,7 @@ import {
   Settings, LogOut, Bell,
   ShieldCheck, FileText, SendHorizontal, Stethoscope, Baby, Heart, CalendarDays, AlertTriangle, Wallet, Landmark,
   ChevronLeft, ChevronRight, ChevronDown, ClipboardList, History, HeartPulse, ArrowLeftRight, Banknote, Star, Lock, UserCog, CalendarClock, Briefcase, Receipt, CalendarOff, MonitorSmartphone,
-  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator
+  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning
 } from 'lucide-react';
 import logo from '../../../assets/Logo/VCareLogo.png';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -13,6 +13,7 @@ import apiClient from '../../../api/api';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
 import { subscribeWhatsApp, disconnectWhatsApp } from '../whatsapp/waSocket';
 import GlobalSearch from './GlobalSearch';
+import ComplaintActingBanner from '../complaints/ComplaintActingBanner';
 
 const ROLE_LABELS = {
   SUPER_ADMIN: 'Super Admin',
@@ -113,6 +114,7 @@ const NAV_SECTIONS = [
       { icon: HeartPulse, label: 'Care Profiles', path: '/admin/patients', match: (p) => p === '/admin/patients' || p.startsWith('/admin/patients/'), permKey: 'VIEW_PATIENTS' },
       { icon: ClipboardList, label: 'Change Requests', path: '/admin/change-requests', permKey: 'VIEW_CHANGE_REQUESTS' },
       { icon: ShieldCheck, label: 'Worker Verification', path: '/admin/workers', match: (p) => p === '/admin/workers' || p.startsWith('/admin/workers/'), permKey: 'VIEW_WORKER_VERIFICATIONS' },
+      { icon: MessageSquareWarning, label: 'Complaints', path: '/admin/complaints', match: (p) => p === '/admin/complaints' || p.startsWith('/admin/complaints/'), permKey: 'VIEW_COMPLAINTS', badgeKey: 'complaints' },
       { icon: Star, label: 'Reviews', path: '/admin/reviews', permKey: 'VIEW_STAFF_REVIEWS' },
       { icon: Newspaper, label: 'Success Stories', path: '/admin/success-stories', match: (p) => p === '/admin/success-stories' || p.startsWith('/admin/success-stories/'), permKey: 'VIEW_SUCCESS_STORIES' },
     ],
@@ -237,6 +239,19 @@ const AdminLayout = ({ children, title, subtitle, actions }) => {
     const id = setInterval(refresh, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(id); };
   }, [adminToken, canSeeLedgerHealth]);
+  // Open complaints for the sidebar badge (red when anything is urgent or overdue). Polled every minute.
+  const [complaintBadge, setComplaintBadge] = useState({ open: 0, hot: false });
+  const canSeeComplaints = permissionsLoaded && hasPermission('VIEW_COMPLAINTS');
+  useEffect(() => {
+    if (!adminToken || !canSeeComplaints) return undefined;
+    let alive = true;
+    const refresh = () => apiClient.getComplaintSummary()
+      .then((r) => { if (alive) setComplaintBadge({ open: r.data?.open || 0, hot: (r.data?.urgent || 0) + (r.data?.overdue || 0) > 0 }); })
+      .catch(() => {});
+    refresh();
+    const id = setInterval(refresh, 60 * 1000);
+    return () => { alive = false; clearInterval(id); };
+  }, [adminToken, canSeeComplaints]);
   const canSeeWhatsApp = permissionsLoaded && hasPermission('VIEW_WHATSAPP');
   useEffect(() => {
     if (!adminToken || !canSeeWhatsApp) return undefined;
@@ -252,13 +267,16 @@ const AdminLayout = ({ children, title, subtitle, actions }) => {
     const withBadge = (item) => {
       if (item.badgeKey === 'whatsapp' && waUnread > 0) return { ...item, badge: waUnread > 99 ? '99+' : waUnread };
       if (item.badgeKey === 'ledger' && ledgerErrors > 0) return { ...item, badge: ledgerErrors > 99 ? '99+' : ledgerErrors };
+      if (item.badgeKey === 'complaints' && complaintBadge.open > 0) {
+        return { ...item, badge: complaintBadge.open > 99 ? '99+' : complaintBadge.open, badgeTone: complaintBadge.hot ? 'red' : 'slate' };
+      }
       return item;
     };
     return NAV_SECTIONS
       .map((group) => ({ ...group, items: group.items.filter(canAccess).map(withBadge) }))
       .filter((group) => group.items.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSuperAdmin, hasPermission, waUnread, ledgerErrors]);
+  }, [isSuperAdmin, hasPermission, waUnread, ledgerErrors, complaintBadge]);
 
   // Sidebar destinations the admin may open, offered by global search as "Go to page" shortcuts.
   const searchPages = useMemo(
@@ -442,6 +460,9 @@ const AdminLayout = ({ children, title, subtitle, actions }) => {
                   </div>
                 )}
 
+                {/* Acting-on-complaint banner (pages opened from a complaint with ?complaint=<id>) */}
+                <ComplaintActingBanner />
+
                 {/* Content Children */}
                 {children}
               </>
@@ -464,6 +485,7 @@ const SidebarSection = ({ section, sectionIcon, items, itemActive, collapsed, is
         path={item.path}
         active={itemActive(item)}
         badge={item.badge}
+        badgeTone={item.badgeTone}
         collapsed={collapsed}
       />
     ));
@@ -514,6 +536,7 @@ const SidebarSection = ({ section, sectionIcon, items, itemActive, collapsed, is
               path={item.path}
               active={itemActive(item)}
               badge={item.badge}
+              badgeTone={item.badgeTone}
               collapsed={collapsed}
               nested
             />
@@ -524,7 +547,7 @@ const SidebarSection = ({ section, sectionIcon, items, itemActive, collapsed, is
   );
 };
 
-const SidebarItem = ({ icon: Icon, label, path, active, badge, collapsed, nested }) => (
+const SidebarItem = ({ icon: Icon, label, path, active, badge, badgeTone = 'red', collapsed, nested }) => (
   <Link
     to={path}
     title={label}
@@ -538,7 +561,7 @@ const SidebarItem = ({ icon: Icon, label, path, active, badge, collapsed, nested
       {!collapsed && <span className="font-medium text-xs">{label}</span>}
     </div>
     {!collapsed && badge && (
-      <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{badge}</span>
+      <span className={`${badgeTone === 'red' ? 'bg-red-500 text-white' : 'bg-slate-200 text-slate-700'} text-[10px] font-bold px-1.5 py-0.5 rounded-full`}>{badge}</span>
     )}
   </Link>
 );

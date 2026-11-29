@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const receiptController = require('../controllers/receiptController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
+const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const { upload } = require('../config/cloudinaryConfig');
 
 const adminRoles = ['SUPER_ADMIN', 'ACCOUNTS', 'COORDINATOR'];
@@ -69,6 +70,7 @@ router.patch(
   protect,
   requirePermission('RECEIPT_EDIT_PAYMENT'),
   upload.single('payment_slip'),
+  complaintLink('PAYMENT_EDIT', cl.receiptEdit),
   receiptController.editReceiptPayment
 );
 

@@ -68,6 +68,14 @@ class ApiClient {
 
     }
 
+    // Set while an admin is acting on a complaint (opened a page with ?complaint=<id>):
+    // successful corrective actions (swap, revoke, correct amount, ...) get linked to it.
+    if (this.complaintContextId && options.method && options.method !== 'GET') {
+
+      config.headers['X-Complaint-Id'] = this.complaintContextId;
+
+    }
+
 
 
     try {
@@ -3896,6 +3904,109 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request('/devices/logout', {
       method: 'POST',
     });
+  }
+
+  // ── Complaints ──────────────────────────────────────────────────────────────
+  // Client portal
+  async getComplaintLinkOptions() {
+    return this.request('/complaints/link-options');
+  }
+
+  async createComplaint(formData) {
+    return this.request('/complaints', { method: 'POST', body: formData });
+  }
+
+  async getMyComplaints(status = 'open', page = 1) {
+    return this.request(`/complaints/mine?status=${status}&page=${page}`);
+  }
+
+  async getMyComplaint(code) {
+    return this.request(`/complaints/mine/${encodeURIComponent(code)}`);
+  }
+
+  async replyToMyComplaint(code, formData) {
+    return this.request(`/complaints/mine/${encodeURIComponent(code)}/messages`, { method: 'POST', body: formData });
+  }
+
+  async confirmMyComplaint(code) {
+    return this.request(`/complaints/mine/${encodeURIComponent(code)}/confirm`, { method: 'POST' });
+  }
+
+  async reopenMyComplaint(code, reason) {
+    return this.request(`/complaints/mine/${encodeURIComponent(code)}/reopen`, {
+      method: 'POST', body: JSON.stringify({ reason }),
+    });
+  }
+
+  // Admin
+  async getComplaintSummary() {
+    return this.request('/complaints/admin/summary');
+  }
+
+  async getAdminComplaints(params = {}) {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null && v !== false)).toString();
+    return this.request(`/complaints/admin${qs ? `?${qs}` : ''}`);
+  }
+
+  async getAdminComplaint(id) {
+    return this.request(`/complaints/admin/${id}`);
+  }
+
+  async getAdminComplaintLinkOptions(clientId) {
+    return this.request(`/complaints/admin/link-options/${clientId}`);
+  }
+
+  async createComplaintOnBehalf(formData) {
+    return this.request('/complaints/admin', { method: 'POST', body: formData });
+  }
+
+  async assignComplaint(id, userId) {
+    return this.request(`/complaints/admin/${id}/assign`, { method: 'PATCH', body: JSON.stringify({ user_id: userId }) });
+  }
+
+  async updateComplaint(id, data) {
+    return this.request(`/complaints/admin/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  }
+
+  async addComplaintMessage(id, formData) {
+    return this.request(`/complaints/admin/${id}/messages`, { method: 'POST', body: formData });
+  }
+
+  async escalateComplaint(id, toUserId, reason) {
+    return this.request(`/complaints/admin/${id}/escalate`, { method: 'POST', body: JSON.stringify({ to_user_id: toUserId, reason }) });
+  }
+
+  async resolveComplaint(id, data) {
+    return this.request(`/complaints/admin/${id}/resolve`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async rejectComplaint(id, data) {
+    return this.request(`/complaints/admin/${id}/reject`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async addComplaintAction(id, data) {
+    return this.request(`/complaints/admin/${id}/actions`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async giveGoodwillCredit(id, amount, note) {
+    return this.request(`/complaints/admin/${id}/goodwill-credit`, { method: 'POST', body: JSON.stringify({ amount, note }) });
+  }
+
+  // kind: 'care' | 'internal'
+  async getStaffComplaints(kind, staffId) {
+    return this.request(`/complaints/admin/staff/${kind}/${staffId}`);
+  }
+
+  async issueStaffWarning(kind, staffId, data) {
+    return this.request(`/complaints/admin/staff/${kind}/${staffId}/warnings`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async getComplaintSettings() {
+    return this.request('/complaints/admin/settings');
+  }
+
+  async updateComplaintSettings(data) {
+    return this.request('/complaints/admin/settings', { method: 'PUT', body: JSON.stringify(data) });
   }
 }
 

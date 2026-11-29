@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import { Landmark, ChevronDown, Plus } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
+import ComplaintsDashboardWidget from '../complaints/ComplaintsDashboardWidget';
 import apiClient from '../../../api/api';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -53,6 +54,7 @@ const AdminDashboard = () => {
       subtitle="Financial overview across receivables, cash flow, and expenses."
     >
       <div className="space-y-6">
+        <ComplaintsDashboardWidget />
         <AgingRow />
         <CashFlowCard />
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

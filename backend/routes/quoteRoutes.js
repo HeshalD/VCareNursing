@@ -5,6 +5,7 @@ const quoteController = require('../controllers/quoteController');
 const paymentTrackingController = require('../controllers/paymentTrackingController');
 const invoiceController = require('../controllers/invoiceController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
+const { complaintLink } = require('../middleware/complaintLink');
 const { upload } = require('../config/cloudinaryConfig');
 
 /**
@@ -138,6 +139,10 @@ router.put(
     '/:quote_id/line-items',
     protect,
     requirePermission('QUOTATION_EDIT_LINE_ITEMS'),
+    complaintLink('QUOTE_EDIT', async (req) => {
+        const r = await require('../config/db').query(`SELECT estimate_number FROM quotations WHERE quote_id = $1`, [req.params.quote_id]);
+        return { entityType: 'QUOTATION', entityId: req.params.quote_id, summary: `Quotation ${r.rows[0]?.estimate_number || ''} line items edited`.replace('  ', ' ') };
+    }),
     quoteController.updateQuoteLineItems
 );
 

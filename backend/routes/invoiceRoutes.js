@@ -3,6 +3,7 @@ const router = express.Router();
 const { attachRegisterSession } = require('../middleware/registerSession');
 const invoiceController = require('../controllers/invoiceController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
+const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const { upload } = require('../config/cloudinaryConfig');
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'COORDINATOR', 'ACCOUNTS'];
@@ -16,6 +17,7 @@ router.patch(
   '/:invoice_id/amount',
   protect,
   requirePermission('INVOICE_EDIT_AMOUNT'),
+  complaintLink('AMOUNT_CORRECTION', cl.invoiceAmount),
   invoiceController.editInvoiceAmount
 );
 
@@ -32,6 +34,7 @@ router.post(
   '/:invoice_id/cancel',
   protect,
   requirePermission('INVOICE_CANCEL'),
+  complaintLink('INVOICE_CANCEL', cl.invoiceCancel),
   invoiceController.cancelProductInvoice
 );
 

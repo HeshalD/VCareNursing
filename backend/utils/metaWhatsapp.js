@@ -264,6 +264,17 @@ const sendClientWelcomeNew = (mobileNumber, fullName) =>
 const sendStaffApplicationRejected = (mobileNumber, fullName, reason) =>
   sendTemplate(formatNumber(mobileNumber), 'vcare_staff_application_rejected', 'en', [fullName, reason]);
 
+// Complaints — templates to submit to Meta (see WHATSAPP_TEMPLATES.md):
+//   vcare_complaint_received  {{1}} name, {{2}} complaint code, {{3}} reply-by date/time
+//   vcare_complaint_reply     {{1}} name, {{2}} complaint code
+//   vcare_complaint_outcome   {{1}} name, {{2}} complaint code, {{3}} outcome ("resolved" / "closed")
+const sendComplaintReceived = (mobileNumber, name, code, replyBy) =>
+  sendTemplate(formatNumber(mobileNumber), 'vcare_complaint_received', 'en', [name, code, replyBy]);
+const sendComplaintReply = (mobileNumber, name, code) =>
+  sendTemplate(formatNumber(mobileNumber), 'vcare_complaint_reply', 'en', [name, code]);
+const sendComplaintOutcome = (mobileNumber, name, code, outcome) =>
+  sendTemplate(formatNumber(mobileNumber), 'vcare_complaint_outcome', 'en', [name, code, outcome]);
+
 // Sent when a service request is received — {{1}} = name, {{2}} = service type, {{3}} = date
 const sendServiceRequestConfirmed = (mobileNumber, payerName, serviceType, date) =>
   sendTemplate(formatNumber(mobileNumber), 'vcare_service_request_confirmed', 'en', [payerName, serviceType, date]);
@@ -681,4 +692,4 @@ const sendRegFeeInvoice = (mobileNumber, clientName, amount, bankName, accountHo
 const sendStaffLeaveRejected = (mobileNumber, staffName, startDate, endDate, reason) =>
   sendTemplate(formatNumber(mobileNumber), 'vcare_leave_rejected', 'en', [staffName, startDate, endDate, reason]);
 
-module.exports = { sendText, sendMedia, sendAdminTemplate, mediaTypeFor,sendOtp,sendStaffAccountCreated, sendDocument, sendStaffWelcomeNew, sendStaffWelcomeExisting, sendClientWelcomeNew, sendStaffApplicationRejected, sendServiceRequestConfirmed, sendClientQuotation, sendClientProductQuotation, sendPaymentRecorded, sendPaymentReceipt, sendClientInvoice, sendBookingConfirmed, sendStaffNewAssignment, sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendClientStaffSwapped, sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendReviewRequest, sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected, sendClientBookingStatement, sendStaffAgreement, sendCandidateProfile, sendStaffLeaveApproved, sendStaffLeaveRejected, sendDocumentUploadRequest, sendRegFeeNotice, sendRegFeeInvoice, sendInternalStaffSalarySheet };
+module.exports = { sendText, sendMedia, sendAdminTemplate, mediaTypeFor,sendOtp,sendStaffAccountCreated, sendDocument, sendStaffWelcomeNew, sendStaffWelcomeExisting, sendClientWelcomeNew, sendStaffApplicationRejected, sendServiceRequestConfirmed, sendClientQuotation, sendClientProductQuotation, sendPaymentRecorded, sendPaymentReceipt, sendClientInvoice, sendBookingConfirmed, sendStaffNewAssignment, sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendClientStaffSwapped, sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendReviewRequest, sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected, sendClientBookingStatement, sendStaffAgreement, sendCandidateProfile, sendStaffLeaveApproved, sendStaffLeaveRejected, sendDocumentUploadRequest, sendRegFeeNotice, sendRegFeeInvoice, sendInternalStaffSalarySheet, sendComplaintReceived, sendComplaintReply, sendComplaintOutcome };

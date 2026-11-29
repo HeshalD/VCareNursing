@@ -4,7 +4,7 @@ import {
   User, Calendar, FileText, Stethoscope,
   MessageSquare, Wallet, LogOut, ChevronLeft,
   ChevronRight, Menu, ChevronDown, Briefcase, Star, ShoppingBag,
-  FileSpreadsheet, Receipt, ScrollText, Users
+  FileSpreadsheet, Receipt, ScrollText, Users, AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { withHonorific } from '../../../utils/clientName';
@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { icon: ScrollText, label: 'Statements', path: '/client/statements' },
   { icon: Users, label: 'Care Team Log', path: '/client/care-team' },
   { icon: MessageSquare, label: 'Reviews', path: '/client/reviews' },
+  { icon: AlertCircle, label: 'Complaints', path: '/client/complaints' },
   { icon: ShoppingBag, label: 'Products', path: '/client/products' },
 ];
 
@@ -34,7 +35,7 @@ const ClientLayout = () => {
   const navigate = useNavigate();
   const { logout, user } = useAuth();
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => location.pathname === path || location.pathname.startsWith(`${path}/`);
 
   const handleLogout = () => {
     logout();

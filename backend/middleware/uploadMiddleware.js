@@ -112,4 +112,24 @@ const uploadManagedDocument = multer({
   },
 }).single('file');
 
-module.exports = { uploadApplicationFiles, uploadDocReportFiles, uploadPaymentReceipt, uploadManagedDocument };
+// Complaint attachments (client evidence, admin internal files): up to 5 images/PDFs, 10 MB each.
+const COMPLAINT_MIME = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf)$/;
+const uploadComplaintFiles = multer({
+  storage: multerS3({
+    s3,
+    bucket: BUCKET,
+    contentType: multerS3.AUTO_CONTENT_TYPE,
+    key: (req, file, cb) => {
+      const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+      cb(null, `vcare_complaints/${Date.now()}_${safeName}`);
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+  fileFilter: (req, file, cb) => {
+    if (file.fieldname !== 'files') return cb(new Error('Unexpected field: ' + file.fieldname));
+    if (!COMPLAINT_MIME.test(file.mimetype)) return cb(new Error('Only images and PDF files are allowed.'));
+    cb(null, true);
+  },
+}).array('files', 5);
+
+module.exports = { uploadApplicationFiles, uploadDocReportFiles, uploadPaymentReceipt, uploadManagedDocument, uploadComplaintFiles };

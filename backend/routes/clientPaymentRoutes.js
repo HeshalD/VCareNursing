@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const clientPaymentController = require('../controllers/clientPaymentController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
+const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const { upload } = require('../config/cloudinaryConfig');
 const { attachRegisterSession } = require('../middleware/registerSession');
 
@@ -22,6 +23,7 @@ router.post(
   requirePermission('CLIENT_RECORD_PAYMENT'),
   upload.single('payment_slip'),
   attachRegisterSession,
+  complaintLink('PAYMENT_RECORDED', cl.paymentRecorded),
   clientPaymentController.recordClientPayment
 );
 

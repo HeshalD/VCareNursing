@@ -45,7 +45,9 @@ import {
   Package,
   RotateCcw,
   Menu,
+  MessageSquareWarning,
 } from 'lucide-react';
+import { ClientComplaintsPanel } from '../complaints/StaffComplaintsPanel';
 
 const NOTE_TYPE_META = {
   GENERAL: { label: 'General', classes: 'bg-gray-100 text-gray-700' },
@@ -1305,6 +1307,7 @@ const ClientDetailPage = () => {
     { id: 'products',  label: 'Products',       icon: Package },
     { id: 'staff',     label: 'Staff',          icon: Briefcase },
     { id: 'reviews',   label: 'Reviews',        icon: Star },
+    { id: 'complaints', label: 'Complaints',    icon: MessageSquareWarning },
     { id: 'patients',  label: 'Care Profiles',  icon: HeartPulse },
     { id: 'notes',     label: 'Notes',          icon: StickyNote },
     { id: 'statement', label: 'Statement',      icon: ReceiptText },
@@ -2386,6 +2389,13 @@ const ClientDetailPage = () => {
               </SectionList>
             )}
           </div>
+        );
+
+      case 'complaints':
+        return (
+          <ClientComplaintsPanel
+            client={{ client_profile_id: clientProfile.client_profile_id || clientId, full_name: clientProfile.full_name, client_code: clientProfile.client_code }}
+          />
         );
 
       case 'reviews':

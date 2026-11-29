@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Loader2, FileText, Plus, ShieldCheck, Target, Wallet, Users, Calendar,
-  Briefcase, TrendingUp, Eye, X, HeartPulse, ChevronDown, Mail, Phone, CheckCircle2,
+  Briefcase, TrendingUp, Eye, X, HeartPulse, ChevronDown, Mail, Phone, CheckCircle2, MessageSquareWarning,
 } from 'lucide-react';
+import StaffComplaintsPanel from '../complaints/StaffComplaintsPanel';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
@@ -78,6 +79,7 @@ const sectionConfig = [
   { id: 'work', label: 'Work', icon: Briefcase },
   { id: 'salary', label: 'Salary Sheets', icon: Wallet },
   { id: 'advances', label: 'Advances', icon: Users },
+  { id: 'complaints', label: 'Complaints & Warnings', icon: MessageSquareWarning },
 ];
 
 const InternalStaffProfilePage = () => {
@@ -749,6 +751,10 @@ const InternalStaffProfilePage = () => {
                 )}
 
                 {/* ── Advances ── */}
+                {activeSection === 'complaints' && (
+                  <StaffComplaintsPanel kind="internal" staffId={id} staffName={staff.full_name} />
+                )}
+
                 {activeSection === 'advances' && (
                   <SectionCard
                     title="Advances"
