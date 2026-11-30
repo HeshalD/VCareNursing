@@ -601,7 +601,7 @@ export default function ClientInvoicesPanel({
                           <tr key={d.daily_invoice_id} className="bg-gray-50/60">
                             {checkCell(payT)}
                             <td className="py-2 pl-6 pr-4 whitespace-nowrap text-gray-600">{fmtDate(d.service_date)}</td>
-                            <td className="px-4 py-2 font-mono text-[11px] text-gray-400 whitespace-nowrap">DINV-{String(d.daily_invoice_id).slice(0, 8).toUpperCase()}</td>
+                            <td className="px-4 py-2" />
                             <td className="px-4 py-2 text-gray-600">
                               {d.shift_label || (d.shift_number ? `Shift ${d.shift_number}` : 'Full day')}
                               {d.notes && <span className="block max-w-[260px] truncate text-[11px] text-gray-400" title={d.notes}>{d.notes}</span>}

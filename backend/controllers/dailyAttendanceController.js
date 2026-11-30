@@ -1444,7 +1444,7 @@ exports.listStaffPaidSalaryDays = async (req, res) => {
     }
     try {
         const result = await db.query(
-            `SELECT sda.attendance_id, sda.service_date::text AS service_date, sda.booking_id,
+            `SELECT sda.attendance_id, sda.service_date::text AS service_date, sda.booking_id, b.booking_code,
                     sda.salary_amount, sda.shift_slot_id,
                     NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name
              FROM staff_daily_attendance sda

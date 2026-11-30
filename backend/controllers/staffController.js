@@ -720,7 +720,7 @@ exports.getEarningsTransactions = async (req, res) => {
         const totalCount = parseInt(countRes.rows[0].total_count || 0);
 
         const dataRes = await db.query(`
-            SELECT transaction_id, category, amount, transaction_type, payment_method, bank_account_id, reference_number, status, created_at, ${transactionEditColumns('')}
+            SELECT transaction_id, transaction_code, category, amount, transaction_type, payment_method, bank_account_id, reference_number, status, created_at, ${transactionEditColumns('')}
             FROM transactions
             WHERE staff_profile_id = $1 AND (category = 'STAFF_SALARY' OR category = 'STAFF_SALARY_PAID')
             ORDER BY created_at DESC
@@ -803,7 +803,7 @@ exports.getBookingHistory = async (req, res) => {
         // Data query with salary totals per booking
         const dataQuery = `
             SELECT bsa.assignment_id, bsa.booking_id, bsa.service_start_date, bsa.service_end_date, bsa.daily_rate, bsa.amount_allocated, bsa.status,
-                         b.client_id, b.status as booking_status, b.service_type, b.service_model,
+                         b.booking_code, b.client_id, b.status as booking_status, b.service_type, b.service_model,
                          NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
                          COALESCE(salary_totals.total_salary, 0) as total_salary
             FROM booking_staff_assignments bsa
@@ -907,7 +907,7 @@ exports.getFutureBookings = async (req, res) => {
     try {
         const dataRes = await db.query(`
             SELECT bsa.assignment_id, bsa.booking_id, bsa.assigned_on, bsa.service_start_date, bsa.daily_rate, bsa.amount_allocated, bsa.status,
-                   b.status as booking_status, b.service_type, b.service_model,
+                   b.booking_code, b.status as booking_status, b.service_type, b.service_model,
                    NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, b.client_id, b.patient_id, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
                    s.shift_number, s.label as shift_label, s.start_time as shift_start_time,
                    sa.action_id

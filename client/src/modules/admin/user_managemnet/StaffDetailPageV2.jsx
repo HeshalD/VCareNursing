@@ -1819,7 +1819,7 @@ const StaffDetailPageV2 = () => {
                 const isDebit = tx.transaction_type === 'DEBIT';
                 return (
                   <TableRow key={tx.transaction_id || i} cols="1fr 1fr 1.1fr 0.9fr 1fr 0.9fr">
-                    <div className="font-mono text-xs text-slate-500">{tx.transaction_id || '-'}</div>
+                    <div className="font-mono text-xs text-slate-500">{tx.transaction_code || '-'}</div>
                     <div className="text-xs text-slate-500">{formatDateTime(tx.created_at)}</div>
                     <div><span className="inline-block text-xs font-semibold text-slate-600 bg-slate-100 rounded px-2 py-0.5">{tx.category || '-'}</span></div>
                     <div><span className={`inline-block text-xs font-semibold rounded px-2 py-0.5 ${isDebit ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'}`}>{tx.transaction_type || '-'}</span></div>
@@ -1852,8 +1852,7 @@ const StaffDetailPageV2 = () => {
             <Empty title="Failed to load current booking" subtitle={sectionErrors.currentBooking} />
           ) : currentAssignment ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <Field label="Assignment ID" value={currentAssignment.assignment_id} mono />
-              <Field label="Booking ID" value={currentAssignment.booking_code || currentAssignment.booking_id} mono />
+              <Field label="Booking code" value={currentAssignment.booking_code || currentAssignment.booking_id} mono />
               <Field label="Client name" value={currentAssignment.client_name ? <ClientLink id={currentAssignment.client_id}>{currentAssignment.client_name}</ClientLink> : currentAssignment.client_name} />
               <Field label="Patient name" value={currentAssignment.patient_name ? <PatientLink id={currentAssignment.patient_id}>{currentAssignment.patient_name}</PatientLink> : currentAssignment.patient_name} />
               <Field label="Service start" value={formatDate(currentAssignment.service_start_date || currentAssignment.start_date)} />
@@ -1941,7 +1940,7 @@ const StaffDetailPageV2 = () => {
               </TableHead>
               {futureBookings.map((row, i) => (
                 <TableRow key={row.assignment_id || i} cols="1fr 1.2fr 1.2fr 1fr 1fr 0.8fr 0.8fr">
-                  <div className="font-mono text-xs text-slate-500">{row.booking_id || row.assignment_id || '-'}</div>
+                  <div className="font-mono text-xs text-slate-500">{row.booking_code || '-'}</div>
                   <div className="text-sm font-semibold text-slate-900"><ClientLink id={row.client_id}>{row.client_name || '-'}</ClientLink></div>
                   <div className="text-sm text-slate-600"><PatientLink id={row.patient_id}>{row.patient_name || '-'}</PatientLink></div>
                   <div className="text-xs text-slate-500">
@@ -2011,7 +2010,7 @@ const StaffDetailPageV2 = () => {
                   const days = start ? Math.max(1, Math.ceil((end - start) / 86400000)) : null;
                   return (
                     <TableRow key={row.assignment_id || i} cols="1fr 1.2fr 1.2fr 0.9fr 1fr 0.8fr 1fr">
-                      <div className="font-mono text-xs text-slate-500">{row.booking_id || row.assignment_id || '-'}</div>
+                      <div className="font-mono text-xs text-slate-500">{row.booking_code || '-'}</div>
                       <div className="text-sm font-semibold text-slate-900"><ClientLink id={row.client_id}>{row.client_name || '-'}</ClientLink></div>
                       <div className="text-sm text-slate-600"><PatientLink id={row.patient_id}>{row.patient_name || '-'}</PatientLink></div>
                       <div><StatusPill value={row.status} /></div>
@@ -2860,7 +2859,7 @@ const StaffDetailPageV2 = () => {
                     <div key={d.attendance_id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                       <div>
                         <div className="font-semibold text-slate-800">{formatDate(`${d.service_date}T00:00:00`)}</div>
-                        <div className="text-xs text-slate-400">Booking #{d.booking_id}{d.client_name ? ` · ${d.client_name}` : ''}</div>
+                        <div className="text-xs text-slate-400">{d.booking_code || 'Booking'}{d.client_name ? ` · ${d.client_name}` : ''}</div>
                       </div>
                       <div className="font-bold text-rose-600">{formatMoney(d.salary_amount)}</div>
                     </div>
