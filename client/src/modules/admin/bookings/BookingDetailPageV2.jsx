@@ -1665,7 +1665,19 @@ const BookingDetailPageV2 = () => {
       action: 'DECIDE', approve: dec.approve, amount: dec.approve ? dec.amount : undefined,
     }));
 
-    return { staff, invoices };
+    // Never stage a half that's already decided (cron/backfill/another screen got
+    // there first) — confirming it would 409 and roll back the still-PENDING half.
+    // The backend skips these too; this just keeps the draft honest.
+    const dateISO = dayModal?.dateISO;
+    const staffDecided = (e) => !e.reschedule_id && e.action !== 'WAIVE' && attendanceRecords.some(r =>
+      r.assignment_id === e.assignment_id && r.service_date?.slice(0, 10) === dateISO
+      && !r.reschedule_id && r.salary_status && r.salary_status !== 'PENDING');
+    const invoiceDecided = (e) => !e.reschedule_id && dailyInvoiceRecords.some(r =>
+      r.service_date?.slice(0, 10) === dateISO && !r.reschedule_id
+      && (r.shift_slot_id || null) === e.shift_slot_id && (r.assignment_id || null) === e.assignment_id
+      && r.status && r.status !== 'PENDING');
+
+    return { staff: staff.filter(e => !staffDecided(e)), invoices: invoices.filter(e => !invoiceDecided(e)) };
   };
 
   // The outgoing half of a still-open LIVE_IN swap on a given day: open-ended, and

@@ -19,6 +19,57 @@ const { applyAttendanceTime, applyAttendanceException, applyAttendancePresentFla
 const { applyInvoiceDecision, applyWaiveDecision, getActorName } = bookingController._internal;
 
 /**
+ * A draft can outlive the day it was saved for: the LIVE_IN cron, a backfill, or
+ * another screen may decide the staff or invoice half after the draft was cached.
+ * Re-applying an entry to an already-decided row throws a 409 and rolls back the
+ * whole confirm — blocking the half that is still PENDING. These lookups mirror
+ * the row-matching in applyAttendance* / applyInvoiceDecision so confirm can skip
+ * decided halves instead.
+ */
+async function getDecidedStaffStatus(client, service_date, entry) {
+    const res = entry.reschedule_id
+        ? await client.query(
+            `SELECT salary_status FROM staff_daily_attendance WHERE reschedule_id = $1`,
+            [entry.reschedule_id]
+        )
+        : await client.query(
+            `SELECT salary_status FROM staff_daily_attendance
+             WHERE assignment_id = $1 AND service_date = $2 AND reschedule_id IS NULL`,
+            [entry.assignment_id, service_date]
+        );
+    const status = res.rows[0]?.salary_status;
+    return status && status !== 'PENDING' ? status : null;
+}
+
+async function getDecidedInvoiceStatus(client, booking_id, service_date, entry) {
+    const res = entry.reschedule_id
+        ? await client.query(
+            `SELECT status FROM booking_daily_invoices WHERE reschedule_id = $1`,
+            [entry.reschedule_id]
+        )
+        : entry.shift_slot_id
+            ? await client.query(
+                `SELECT status FROM booking_daily_invoices
+                 WHERE booking_id = $1 AND service_date = $2 AND shift_slot_id = $3 AND reschedule_id IS NULL`,
+                [booking_id, service_date, entry.shift_slot_id]
+            )
+            : entry.assignment_id
+                ? await client.query(
+                    `SELECT status FROM booking_daily_invoices
+                     WHERE booking_id = $1 AND service_date = $2 AND assignment_id = $3`,
+                    [booking_id, service_date, entry.assignment_id]
+                )
+                : await client.query(
+                    `SELECT status FROM booking_daily_invoices
+                     WHERE booking_id = $1 AND service_date = $2 AND shift_slot_id IS NULL
+                       AND assignment_id IS NULL AND reschedule_id IS NULL`,
+                    [booking_id, service_date]
+                );
+    const status = res.rows[0]?.status;
+    return status && status !== 'PENDING' ? status : null;
+}
+
+/**
  * @route   GET /api/bookings/:booking_id/day-draft?service_date=YYYY-MM-DD
  * @desc    Fetch the cached (unconfirmed) draft for a day, if one exists.
  * @access  Private (SUPER_ADMIN, COORDINATOR, ACCOUNTS)
@@ -180,8 +231,17 @@ exports.confirmDayDraft = async (req, res) => {
         const attendanceResults = [];
         const invoiceResults = [];
         const activityEntries = [];
+        const skipped = [];
 
         for (const entry of staffEntries) {
+            if (entry.action !== 'WAIVE') {
+                const decided = await getDecidedStaffStatus(client, service_date, entry);
+                if (decided) {
+                    skipped.push({ side: 'staff', assignment_id: entry.assignment_id, status: decided });
+                    continue;
+                }
+            }
+
             if (entry.action === 'ABSENT') {
                 const { attendance, notes: absentNotes } = await applyAttendanceException(client, {
                     booking_id, assignment_id: entry.assignment_id, service_date,
@@ -294,6 +354,12 @@ exports.confirmDayDraft = async (req, res) => {
                 continue;
             }
 
+            const decidedInvoice = await getDecidedInvoiceStatus(client, booking_id, service_date, entry);
+            if (decidedInvoice) {
+                skipped.push({ side: 'invoice', assignment_id: entry.assignment_id || null, shift_slot_id: entry.shift_slot_id || null, status: decidedInvoice });
+                continue;
+            }
+
             const { invoice, finalAmount } = await applyInvoiceDecision(client, {
                 booking_id, service_date, approve: entry.approve, amount: entry.amount,
                 shift_slot_id: entry.shift_slot_id || null, assignment_id: entry.assignment_id || null,
@@ -331,10 +397,10 @@ exports.confirmDayDraft = async (req, res) => {
             actionType: 'DAY_CONFIRMED',
             entityType: 'BOOKING',
             entityId: String(booking_id),
-            details: { service_date, staff_decided: attendanceResults.length, invoices_decided: invoiceResults.length },
+            details: { service_date, staff_decided: attendanceResults.length, invoices_decided: invoiceResults.length, already_decided_skipped: skipped },
         }).catch(err => console.error('Activity log failed:', err));
 
-        res.status(200).json({ status: 'success', data: { attendance: attendanceResults, invoices: invoiceResults } });
+        res.status(200).json({ status: 'success', data: { attendance: attendanceResults, invoices: invoiceResults, skipped } });
     } catch (error) {
         await client.query('ROLLBACK');
         if (error.statusCode) {

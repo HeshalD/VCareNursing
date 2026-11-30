@@ -1989,7 +1989,7 @@ exports.getBookingDailyInvoices = async (req, res) => {
             `SELECT
                 bdi.daily_invoice_id, bdi.booking_id, bdi.service_date::text as service_date, bdi.entry_mode,
                 bdi.status, bdi.amount, bdi.transaction_id, bdi.decided_by_user_id, bdi.decided_by_name, bdi.decided_at,
-                bdi.notes, bdi.created_at, bdi.updated_at, bdi.shift_slot_id, bdi.assignment_id,
+                bdi.notes, bdi.created_at, bdi.updated_at, bdi.shift_slot_id, bdi.assignment_id, bdi.reschedule_id,
                 bdi.revoke_reason, bdi.revoked_by_name, bdi.revoked_at, bdi.settlement_action,
                 bdi.corrected_at,
                 ${dayCorrectionColumns('corr')},

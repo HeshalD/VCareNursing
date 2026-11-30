@@ -44,6 +44,7 @@ exports.getBookingAttendance = async (req, res) => {
                 a.decided_at,
                 a.notes,
                 a.shift_slot_id,
+                a.reschedule_id,
                 a.revoke_reason,
                 a.revoked_by_name,
                 a.revoked_at,
