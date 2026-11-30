@@ -55,16 +55,6 @@ const SORT_OPTIONS = [
   { key: 'overdue_desc', label: 'Most overdue first' },
 ];
 
-// Temporary "statement sent" ticks — browser-only (localStorage), no backend.
-const STATEMENT_TICKS_KEY = 'vcare.statementSentTicks';
-const loadStatementTicks = () => {
-  try { return new Set(JSON.parse(localStorage.getItem(STATEMENT_TICKS_KEY) || '[]')); }
-  catch { return new Set(); }
-};
-const saveStatementTicks = (set) => {
-  try { localStorage.setItem(STATEMENT_TICKS_KEY, JSON.stringify([...set])); } catch { /* storage full/blocked */ }
-};
-
 const formatRs = (v) => `Rs. ${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const BLANK_FORM = {
@@ -167,23 +157,67 @@ const ClientManagement = () => {
   const [overridePassword, setOverridePassword] = useState('');
   const [overrideLoading, setOverrideLoading] = useState(false);
 
-  const [statementTicks, setStatementTicks] = useState(loadStatementTicks);
-  const toggleStatementTick = (clientId) => {
+  // Temporary "statement sent" ticks — shared across all staff (client_statement_ticks).
+  // Map: client_profile_id → { ticked_by_name, ticked_at }. Re-fetched on every list refresh.
+  const [statementTicks, setStatementTicks] = useState(new Map());
+  const [tickError, setTickError] = useState(null);
+  const pendingTicks = React.useRef(new Set()); // ids with an in-flight toggle — don't let a poll overwrite them
+
+  const fetchStatementTicks = async () => {
+    try {
+      const res = await apiClient.getStatementTicks();
+      const server = new Map((res?.data || []).map(t => [t.client_profile_id, t]));
+      setStatementTicks(prev => {
+        if (pendingTicks.current.size === 0) return server;
+        const merged = new Map(server);
+        pendingTicks.current.forEach(id => {
+          if (prev.has(id)) merged.set(id, prev.get(id)); else merged.delete(id);
+        });
+        return merged;
+      });
+    } catch (err) {
+      console.error('Statement ticks fetch error:', err);
+    }
+  };
+
+  const toggleStatementTick = async (clientId) => {
+    const wasTicked = statementTicks.has(clientId);
+    const prevEntry = statementTicks.get(clientId);
+    pendingTicks.current.add(clientId);
+    setTickError(null);
     setStatementTicks(prev => {
-      const next = new Set(prev);
-      if (next.has(clientId)) next.delete(clientId);
-      else next.add(clientId);
-      saveStatementTicks(next);
+      const next = new Map(prev);
+      if (wasTicked) next.delete(clientId);
+      else next.set(clientId, { client_profile_id: clientId, ticked_by_name: 'You', ticked_at: new Date().toISOString() });
       return next;
     });
+    try {
+      await apiClient.setStatementTick(clientId, !wasTicked);
+    } catch (err) {
+      setStatementTicks(prev => {
+        const next = new Map(prev);
+        if (wasTicked) next.set(clientId, prevEntry); else next.delete(clientId);
+        return next;
+      });
+      setTickError(err?.message || 'Could not save the tick. Please try again.');
+    } finally {
+      pendingTicks.current.delete(clientId);
+    }
   };
-  const resetStatementTicks = () => {
+
+  const resetStatementTicks = async () => {
     if (statementTicks.size === 0) return;
-    if (!window.confirm(`Clear all ${statementTicks.size} statement tick${statementTicks.size !== 1 ? 's' : ''}?`)) return;
-    const empty = new Set();
-    saveStatementTicks(empty);
-    setStatementTicks(empty);
+    if (!window.confirm(`Clear all ${statementTicks.size} statement tick${statementTicks.size !== 1 ? 's' : ''}? This clears them for every staff member.`)) return;
+    setTickError(null);
+    try {
+      await apiClient.resetStatementTicks();
+      setStatementTicks(new Map());
+    } catch (err) {
+      setTickError(err?.message || 'Could not reset ticks. Please try again.');
+    }
   };
+
+  useEffect(() => { fetchStatementTicks(); }, []);
 
   // Reset back to page 1 whenever a filter/search changes underneath the current page.
   useEffect(() => { setPage(1); }, [activeTab, tierFilter, sort, debouncedSearch, pendingMigrationOnly, contactPendingOnly]);
@@ -258,7 +292,7 @@ const ClientManagement = () => {
 
   // Pause while the "Add Client" drawer is open so a background refresh
   // can't disturb the form the admin is filling in.
-  useAutoRefresh(() => fetchClients({ silent: true }), {
+  useAutoRefresh(() => { fetchClients({ silent: true }); fetchStatementTicks(); }, {
     intervalMs: 5000,
     enabled: !showDrawer,
   });
@@ -641,6 +675,13 @@ const ClientManagement = () => {
         </div>
       </div>
 
+      {tickError && (
+        <div className="mb-3 flex items-start justify-between gap-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+          <span>{tickError}</span>
+          <button onClick={() => setTickError(null)} className="text-red-400 hover:text-red-600"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
       {spError && (
         <div className="mb-3 flex items-start justify-between gap-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
           <span>{spError}</span>
@@ -801,12 +842,17 @@ const ClientManagement = () => {
                         ? <span className="font-semibold text-rose-600">{formatRs(client.overdue)}</span>
                         : <span className="text-slate-300">—</span>}
                       {(() => {
-                        const ticked = statementTicks.has(client.client_profile_id);
+                        const tick = statementTicks.get(client.client_profile_id);
+                        const ticked = Boolean(tick);
+                        const tickedInfo = ticked
+                          ? [tick.ticked_by_name ? `by ${tick.ticked_by_name}` : null,
+                             tick.ticked_at ? new Date(tick.ticked_at).toLocaleString() : null].filter(Boolean).join(', ')
+                          : '';
                         return (
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); toggleStatementTick(client.client_profile_id); }}
-                            title={ticked ? 'Statement sent — click to untick' : 'Mark statement as sent'}
+                            title={ticked ? `Statement sent${tickedInfo ? ` (${tickedInfo})` : ''} — click to untick` : 'Mark statement as sent'}
                             aria-pressed={ticked}
                             className={`flex items-center justify-center w-6 h-6 rounded-md border transition-colors flex-shrink-0 ${
                               ticked

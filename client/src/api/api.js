@@ -3616,6 +3616,22 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(endpoint);
   }
 
+  // Temporary shared "statement sent" ticks (Client Management list)
+  async getStatementTicks() {
+    return this.request('/statement-ticks');
+  }
+
+  async setStatementTick(clientProfileId, ticked) {
+    return this.request(`/statement-ticks/${clientProfileId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ ticked }),
+    });
+  }
+
+  async resetStatementTicks() {
+    return this.request('/statement-ticks', { method: 'DELETE' });
+  }
+
   async getActivityLogByServiceRequest(requestId, params = {}) {
     const query = new URLSearchParams(params).toString();
     const endpoint = query ? `/activity-log/service-request/${requestId}?${query}` : `/activity-log/service-request/${requestId}`;

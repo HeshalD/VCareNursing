@@ -4580,6 +4580,16 @@ async function runMigration() {
     ON CONFLICT (setting_key) DO NOTHING
   `);
 
+  // Temporary "statement sent" ticks on the Client Management list — one row per
+  // ticked client, shared by all staff. Reset = delete every row.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS client_statement_ticks (
+      client_profile_id  UUID PRIMARY KEY REFERENCES client_profiles(client_profile_id) ON DELETE CASCADE,
+      ticked_by_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      ticked_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   console.log('Migration completed successfully!');
 }
 
