@@ -66,6 +66,17 @@ const statusFor = (record, isFuture, kind) => {
 
 const ENTRY_MODE_LABEL = { AUTO: 'Auto', MANUAL: 'Manual' };
 
+// Day statuses where the staff member was NOT paid for a decided day.
+const UNPAID_STATUSES = new Set(['skipped', 'revoked']);
+const isUnpaidShift = (s) => s.kind !== 'MOVED' && UNPAID_STATUSES.has(s.status);
+// Big diagonal "X" drawn across a day cell. Revoked = red, skipped = dark grey.
+const crossBackground = (color) =>
+  `linear-gradient(to top right, transparent calc(50% - 1.5px), ${color} calc(50% - 1.5px), ${color} calc(50% + 1.5px), transparent calc(50% + 1.5px)),` +
+  `linear-gradient(to bottom right, transparent calc(50% - 1.5px), ${color} calc(50% - 1.5px), ${color} calc(50% + 1.5px), transparent calc(50% + 1.5px))`;
+// Hatched bar for a single unpaid shift line.
+const hatchedBar = (color) =>
+  `repeating-linear-gradient(135deg, ${color} 0 3px, transparent 3px 6px)`;
+
 // Props:
 //   assignments       — rows from GET /staff/:id/attendance-calendar (booking_staff_assignments + booking/client/patient joins,
 //                        including shift_slot_id/shift_number/shift_label/reschedule_id for SHIFT_BASED bookings)
@@ -508,6 +519,12 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                 const isHovered = hoveredKey === cell.dateISO;
                 const shifts = cell.shifts || [];
                 const hasPaid = shifts.some((s) => s.status === 'paid');
+                const realShifts = shifts.filter((s) => s.kind !== 'MOVED');
+                // Whole day crossed out only when every real shift that day went unpaid.
+                const allUnpaid = cell.isWork && realShifts.length > 0 && realShifts.every(isUnpaidShift);
+                const unpaidColor = realShifts.some((s) => s.status === 'revoked') ? '#C2414B' : '#6E685D';
+                const unpaidLabel = realShifts.every((s) => s.status === 'revoked') ? 'REVOKED'
+                  : realShifts.every((s) => s.status === 'skipped') ? 'SKIPPED' : 'NOT PAID';
                 const isSelected = selectedDates.includes(cell.dateISO);
                 const isClickable = selectMode
                   ? hasPaid
@@ -519,8 +536,8 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                     className={`relative flex flex-col justify-between rounded-xl p-1.5 sm:p-2 select-none ${isClickable ? 'cursor-pointer' : 'cursor-default'}`}
                     style={{
                       aspectRatio: '1/1',
-                      background: cell.isWork ? cell.color.tint : cell.isLeave ? '#F3ECF7' : '#FCFBF8',
-                      border: cell.isToday ? '1.5px solid #137A6B' : cell.isWork ? `1px solid ${cell.isLeave ? '#DCC8E3' : cell.color.border}` : cell.isLeave ? '1px solid #DCC8E3' : '1px dashed #DBD5CA',
+                      background: allUnpaid ? '#F1EEE9' : cell.isWork ? cell.color.tint : cell.isLeave ? '#F3ECF7' : '#FCFBF8',
+                      border: cell.isToday ? '1.5px solid #137A6B' : allUnpaid ? `1.5px dashed ${unpaidColor}` : cell.isWork ? `1px solid ${cell.isLeave ? '#DCC8E3' : cell.color.border}` : cell.isLeave ? '1px solid #DCC8E3' : '1px dashed #DBD5CA',
                       boxShadow: isSelected ? '0 0 0 3px rgba(225,29,72,.55)' : cell.isToday ? '0 0 0 3px rgba(19,122,107,.13)' : isHovered ? '0 12px 26px rgba(40,33,22,.18)' : 'none',
                       opacity: selectMode && !hasPaid && !cell.blank ? 0.45 : 1,
                       transform: isHovered ? 'translateY(-3px)' : 'none',
@@ -535,11 +552,32 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                       if (target) navigate(`/admin/bookings/${target.assignment.booking_id}/detail`);
                     } : undefined}
                   >
+                    {allUnpaid && (
+                      <>
+                        <div
+                          className="absolute inset-0 rounded-xl pointer-events-none"
+                          style={{ background: crossBackground(unpaidColor), opacity: 0.55 }}
+                        />
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <span
+                            className="text-[8px] sm:text-[9px] font-extrabold tracking-wider leading-none px-1.5 py-[3px] rounded"
+                            style={{ background: unpaidColor, color: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.2)' }}
+                          >
+                            {unpaidLabel}
+                          </span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-1">
                         <span
                           className="text-[11px] font-bold leading-none"
-                          style={{ fontFamily: 'monospace', color: cell.isToday ? '#0C5C50' : cell.isWork ? '#5A554B' : '#B4AEA3' }}
+                          style={{
+                            fontFamily: 'monospace',
+                            color: allUnpaid ? unpaidColor : cell.isToday ? '#0C5C50' : cell.isWork ? '#5A554B' : '#B4AEA3',
+                            textDecoration: allUnpaid ? 'line-through' : 'none',
+                            textDecorationThickness: 2,
+                          }}
                         >
                           {cell.date.getDate()}
                         </span>
@@ -563,17 +601,32 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
 
                     {cell.isWork ? (
                       <div>
-                        <div className="text-[9px] sm:text-[10px] leading-tight truncate font-medium" style={{ color: cell.isToday ? '#137A6B' : '#8B857A' }}>
+                        <div
+                          className="text-[9px] sm:text-[10px] leading-tight truncate font-medium"
+                          style={{
+                            color: allUnpaid ? unpaidColor : cell.isToday ? '#137A6B' : '#8B857A',
+                            textDecoration: allUnpaid ? 'line-through' : 'none',
+                          }}
+                        >
                           {shifts.length > 1 ? `${shifts.length} shifts` : shifts[0].clientShort}
                         </div>
                         <div className="flex flex-col gap-[2px] mt-1">
-                          {shifts.map((s) => (
-                            <div
-                              key={s.key}
-                              className="rounded-full w-full"
-                              style={{ height: 3, background: STATUS_META[s.status]?.bar || '#D5CFC4', opacity: s.status === 'scheduled' || s.kind === 'MOVED' ? 0.55 : 1 }}
-                            />
-                          ))}
+                          {shifts.map((s) => {
+                            const unpaid = isUnpaidShift(s);
+                            const bar = STATUS_META[s.status]?.bar || '#D5CFC4';
+                            return (
+                              <div
+                                key={s.key}
+                                className="rounded-full w-full"
+                                style={{
+                                  height: unpaid ? 5 : 3,
+                                  background: unpaid ? hatchedBar(bar) : bar,
+                                  outline: unpaid ? `1px solid ${bar}` : 'none',
+                                  opacity: s.status === 'scheduled' || s.kind === 'MOVED' ? 0.55 : 1,
+                                }}
+                              />
+                            );
+                          })}
                         </div>
                       </div>
                     ) : cell.isLeave ? (
@@ -635,9 +688,18 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                                   <>
                                     <div className="flex items-center justify-between mt-1.5">
                                       <span className="text-[11px] text-[#A8A299]">{s.status === 'scheduled' ? 'Will earn' : 'Rate'}</span>
-                                      <span className="text-xs font-bold text-white">
-                                        {moneyFmt(s.record?.salary_amount ?? s.assignment.daily_rate)}
-                                      </span>
+                                      {isUnpaidShift(s) ? (
+                                        <span className="flex items-center gap-1.5">
+                                          <span className="text-xs font-bold text-[#8E887E] line-through decoration-2" style={{ textDecorationColor: '#F0A3A9' }}>
+                                            {moneyFmt(s.record?.salary_amount ?? s.assignment.daily_rate)}
+                                          </span>
+                                          <span className="text-xs font-bold" style={{ color: '#F0A3A9' }}>Rs 0</span>
+                                        </span>
+                                      ) : (
+                                        <span className="text-xs font-bold text-white">
+                                          {moneyFmt(s.record?.salary_amount ?? s.assignment.daily_rate)}
+                                        </span>
+                                      )}
                                     </div>
                                     {s.record?.hours_served != null && (
                                       <div className="flex items-center justify-between mt-1">
@@ -718,7 +780,15 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
         )}
         {['paid', 'pending', 'skipped', 'revoked', 'scheduled', 'moved'].map((k) => (
           <div key={k} className="flex items-center gap-1.5 text-sm text-[#4A463E] font-semibold">
-            <span className="w-4 h-1.5 rounded-full inline-block" style={{ background: STATUS_META[k].bar }} />{STATUS_META[k].label}
+            {UNPAID_STATUSES.has(k) ? (
+              <span
+                className="w-4 h-4 rounded inline-block"
+                style={{ background: `${crossBackground(STATUS_META[k].bar)}, #F1EEE9`, border: `1px dashed ${STATUS_META[k].bar}` }}
+              />
+            ) : (
+              <span className="w-4 h-1.5 rounded-full inline-block" style={{ background: STATUS_META[k].bar }} />
+            )}
+            {STATUS_META[k].label}{UNPAID_STATUSES.has(k) ? ' (not paid)' : ''}
           </div>
         ))}
         <div className="flex items-center gap-1.5 text-sm text-[#4A463E] font-semibold">
