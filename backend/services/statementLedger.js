@@ -96,7 +96,7 @@ const reasonFromReversalNotes = (notes) => {
   return i >= 0 ? s.slice(i + 3).trim() : '';
 };
 
-const METHOD_TEXT = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque', CARD: 'Card', ONLINE: 'Online payment' };
+const METHOD_TEXT = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CHEQUE: 'Cheque', CARD: 'Card', ONLINE: 'Online payment', WALLET: 'From advance payments held in the wallet' };
 const methodText = (m) => {
   const key = String(m || '').toUpperCase();
   if (!key) return '';
@@ -121,7 +121,7 @@ const creditNoteNumber = (r) => `CN-${String(r.transaction_code || r.transaction
  *   SETTLEMENT_FORFEITURE ........................................ FORFEIT
  *   WALLET_ADJUSTMENT ............................................ ADJUSTMENT
  */
-function classifyRow(r) {
+function classifyRow(r, { bookingScope = false } = {}) {
   const cat = String(r.category || '');
   const type = String(r.transaction_type || '');
   const method = String(r.payment_method || '').toUpperCase();
@@ -203,6 +203,17 @@ function classifyRow(r) {
           ...base, transaction_id: `${r.transaction_id}:refund`, transaction_ids: [r.transaction_id],
           kind: KIND.REFUND, doc_number: null, details: 'Refund processed externally', ts: base.ts + 1,
         });
+      } else if (bookingScope && /^Reversal of /.test(notes) && !/\(unpaid/i.test(notes) && !/\(booking extended\)/i.test(notes)) {
+        // Booking statement only: a PAID day that was revoked sent its payment back to the client's
+        // wallet. The booking statement shows that payment (a wallet draw), so it must also show the
+        // money leaving the booking again, or the booking would read as in credit. (On the client
+        // statement wallet draws are hidden, so nothing is needed there.)
+        rows.push({
+          ...base, transaction_id: `${r.transaction_id}:to-wallet`, transaction_ids: [r.transaction_id],
+          kind: KIND.REFUND, label: 'Returned to Wallet', doc_number: null,
+          details: `Payment for the cancelled day${r.reversed_service_date ? ` (care on ${fmtDay(r.reversed_service_date)})` : ''} returned to the client's wallet`,
+          ts: base.ts + 1,
+        });
       }
       return { rows, unclassified: null };
     }
@@ -213,7 +224,12 @@ function classifyRow(r) {
       return one({ kind: KIND.ADJUSTMENT, direction: -1, doc_number: null, details: notes });
     }
     // Everything else is money in — unless it is a wallet draw, which only moves money already counted.
-    if (method === 'WALLET' || /^Auto-applied from client wallet/i.test(notes)) return hidden;
+    // On a BOOKING statement the wallet top-up is not shown (it belongs to the client, not the booking),
+    // so the draw that paid this booking is the payment.
+    if (method === 'WALLET' || /^Auto-applied from client wallet/i.test(notes)) {
+      if (!bookingScope) return hidden;
+      return one({ kind: KIND.PAYMENT, label: 'Paid from Wallet', doc_number: null, details: null, payment_method: 'WALLET' });
+    }
     const number = r.receipt_code || r.transaction_code || null;
     return one({ kind: KIND.PAYMENT, doc_number: number, details: null, payment_method: (r.payment_method || '').toUpperCase() });
   }
@@ -445,8 +461,11 @@ function buildStatement(classifiedRows, { start, end }, { showAllocations = fals
  * Every ledger row for a client up to the end of `endDay`. The WHOLE history is needed, not just
  * the period, because the payment allocation lines ("payment of INV-155488") refer to older invoices.
  */
-async function loadLedgerRows(clientId, endDay) {
+async function loadLedgerRows(clientId, endDay, { bookingId = null } = {}) {
   const db = require('../config/db'); // lazy: the pure logic above is unit-tested without a database
+  // Booking statement: only the entries booked against this booking. Top-ups that are only earmarked
+  // for it stay out (they reach the booking through the wallet draws, which are shown instead).
+  const bookingSql = bookingId ? 'AND t.booking_id = $2' : '';
   const res = await db.query(
     `SELECT
         t.transaction_id, t.transaction_code, t.category::text AS category, t.transaction_type::text AS transaction_type,
@@ -483,10 +502,13 @@ async function loadLedgerRows(clientId, endDay) {
      ) rcp ON true
      WHERE t.client_id = $1 AND t.staff_profile_id IS NULL
        AND COALESCE(t.status, 'COMPLETED') NOT IN ('VOIDED', 'VOID', 'CANCELLED', 'FAILED', 'REJECTED')
+       ${bookingSql}
      ORDER BY t.created_at, t.transaction_id`,
-    [clientId]
+    bookingId ? [clientId, bookingId] : [clientId]
   );
   const rows = res.rows.filter((r) => r.eff_date <= endDay);
+  // A registration fee never belongs to a booking statement.
+  if (bookingId) return rows;
 
   // A registration-fee invoice that was sent but never booked on the ledger (no REGISTRATION_FEE DEBIT)
   // only exists as an unresolved overdue_invoices row. The client's Overdue figure counts it
@@ -572,15 +594,19 @@ function dropRevokedInvoices(classifiedRows) {
   return drop.size ? classifiedRows.filter((r) => !drop.has(r)) : classifiedRows;
 }
 
-/** Loads + classifies + builds. `start`/`end` may be dates or ISO strings. */
-async function getClientStatementData(clientId, startValue, endValue) {
+/**
+ * Loads + classifies + builds. `start`/`end` may be dates or ISO strings.
+ * With `bookingId` it is that booking's statement: only its own entries, with the wallet payments that
+ * paid it shown as payments (see classifyRow's bookingScope).
+ */
+async function getClientStatementData(clientId, startValue, endValue, { bookingId = null } = {}) {
   const start = toColomboDay(startValue);
   const end = toColomboDay(endValue);
-  const raw = await loadLedgerRows(clientId, end);
+  const raw = await loadLedgerRows(clientId, end, { bookingId });
   const classified = [];
   const unclassified = new Set();
   for (const r of raw) {
-    const { rows, unclassified: u } = classifyRow(r);
+    const { rows, unclassified: u } = classifyRow(r, { bookingScope: !!bookingId });
     classified.push(...rows);
     if (u) unclassified.add(u);
   }

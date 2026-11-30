@@ -3,7 +3,7 @@
 // completion/termination) and the scheduled-action enforcer (future-dated execution).
 // Kept in their own module so neither side has to require the other (avoids a cycle).
 
-const { bookingChargeSql } = require('./clientFinancials');
+const { bookingChargeSql, refundedReversalSql } = require('./clientFinancials');
 const { drawWalletForBooking } = require('./walletService');
 
 const getBookingFinancialTotals = async (client, booking_id) => {
@@ -12,22 +12,26 @@ const getBookingFinancialTotals = async (client, booking_id) => {
             COALESCE(SUM(CASE WHEN transaction_type = 'CREDIT' AND COALESCE(category::text, '') <> 'STAFF_SALARY' THEN amount ELSE 0 END), 0) as total_paid,
             COALESCE(SUM(CASE WHEN ${bookingChargeSql()} THEN amount ELSE 0 END), 0) as total_invoiced,
             COALESCE(SUM(CASE WHEN transaction_type = 'CREDIT' AND category::text = 'WALLET_REFUND'
-                               AND notes LIKE 'Reversal of %' THEN amount ELSE 0 END), 0) as reversed
+                               AND notes LIKE 'Reversal of %' THEN amount ELSE 0 END), 0) as reversed,
+            COALESCE(SUM(CASE WHEN transaction_type = 'CREDIT' AND ${refundedReversalSql()} THEN amount ELSE 0 END), 0) as refunded
          FROM transactions
          WHERE booking_id = $1`,
         [booking_id]
     );
 
     // A revoked day (services/billingService.reverseServiceInvoice) leaves its original
-    // charge AND the payment that settled it on the ledger, then adds a WALLET_REFUND
-    // credit for the same amount. Taken raw, that reads as one more payment and still
-    // counts the cancelled charge. Net the whole thing out: the charge (-R), the
-    // payment that covered it (-R) and the refund credit itself (-R), so Total Invoiced
-    // and Total Paid describe only days that still stand. Overdue (paid - invoiced) is
-    // unchanged by this netting except for removing the spurious surplus.
+    // charge on the ledger and adds a WALLET_REFUND "Reversal of …" credit for the same
+    // amount. Every reversal cancels its charge (-R from Total Invoiced) and its own credit
+    // is not a payment (-R from Total Paid). A PAID day's reversal also returned the
+    // payment that covered it, so that payment comes off Total Paid too (another -R).
+    // An "(unpaid, charge cancelled)" day was never paid — nothing was returned, so only
+    // the credit itself comes off. (Taking 2R off for those too made a cancelled unpaid day
+    // read as owed: BK-00268 showed Rs.27,000 overdue while fully paid.) Same rule as
+    // clientFinancials.refundedReversalSql, so the booking page and the client page agree.
     const reversed = parseFloat(result.rows[0]?.reversed || 0);
+    const refunded = parseFloat(result.rows[0]?.refunded || 0);
     return {
-        total_paid: parseFloat(result.rows[0]?.total_paid || 0) - 2 * reversed,
+        total_paid: parseFloat(result.rows[0]?.total_paid || 0) - reversed - refunded,
         total_invoiced: parseFloat(result.rows[0]?.total_invoiced || 0) - reversed
     };
 };

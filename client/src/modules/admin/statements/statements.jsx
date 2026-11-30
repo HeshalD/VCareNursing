@@ -1278,6 +1278,7 @@ const Statements = () => {
                           bookingId: booking.booking_id,
                           source: 'BOOKING',
                           overdue: booking.overdue,
+                          phone: formatMobileNumber(booking.client_mobile) || booking.client_mobile || '',
                         })}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-200 transition-colors"
                       >
@@ -1507,6 +1508,7 @@ const Statements = () => {
                             subtitle: client.client_code,
                             source: 'CLIENT',
                             overdue: client.overdue,
+                            phone: formatMobileNumber(client.mobile_number) || client.mobile_number || '',
                           })}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-200 transition-colors"
                         >

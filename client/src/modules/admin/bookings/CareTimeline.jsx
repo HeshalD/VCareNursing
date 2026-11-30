@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Wallet, Receipt, X, UserCheck, CalendarX, CheckCircle2, LayoutGrid, AlertTriangle, Lock, Undo2, Check, Cross, CalendarOff } from 'lucide-react';
+import { Wallet, Receipt, X, UserCheck, CalendarX, CheckCircle2, LayoutGrid, AlertTriangle, Lock, Undo2, Check, Cross, CalendarOff, Ban } from 'lucide-react';
 import DateInput from '../../../components/common/DateInput';
 import { describeRepeatDays } from '../../../utils/repeatDays';
 import { buildServiceCalendar, computeServedDays, shiftDays, toLocalISO } from './careTimelineMath';
@@ -1528,6 +1528,18 @@ const CareTimeline = ({
                     >
                       <Check style={{ width: 11, height: 11, color: 'white' }} strokeWidth={3} />
                     </span>
+                  )}
+                  {/* Revoked invoice → "cancelled" (Ban) icon centred on the day */}
+                  {cell.invoiceMeta?.status === 'REVOKED' && (
+                    <Ban
+                      aria-label="Cancelled"
+                      className="absolute pointer-events-none w-8 h-8 sm:w-11 sm:h-11"
+                      strokeWidth={2.25}
+                      style={{
+                        top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+                        color: '#B3261E', zIndex: 4,
+                      }}
+                    />
                   )}
                   {/* Top row: day number + status icons + nurse dots */}
                   <div className="flex items-center justify-between">

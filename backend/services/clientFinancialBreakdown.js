@@ -429,8 +429,11 @@ const buildOverdue = async (clientId, totals) => {
 
   const entries = entryRes.rows.map((r) => {
     const isDebit = r.type === 'DEBIT';
+    // Same rule as clientFinancials.refundedReversalSql: an "(unpaid …)" reversal returned nothing,
+    // so it counts — it is what cancels the unpaid day's charge.
     const refundedReversal = !isDebit && r.category === 'WALLET_REFUND'
-      && String(r.notes || '').startsWith('Reversal of ') && !String(r.notes || '').includes('(booking extended)');
+      && String(r.notes || '').startsWith('Reversal of ') && !String(r.notes || '').includes('(booking extended)')
+      && !String(r.notes || '').includes('(unpaid');
     const ignored = (isDebit && BOOKING_NON_CHARGE_DEBIT_CATEGORIES.includes(r.category)) || refundedReversal;
     return {
       id: r.id, code: r.code, date: r.date, category: r.category, method: r.method, notes: r.notes,
@@ -464,7 +467,7 @@ const buildOverdue = async (clientId, totals) => {
       'Adds the unpaid part of the registration fee when its charge belongs to no booking: the fee charged minus every registration payment recorded (cash, transfer or wallet). A waived fee owes nothing. When the fee was charged on a booking it is already inside that booking’s balance above.',
       'The unpaid registration fee only counts as overdue once the client has a started booking (tier Active · Unpaid). An invoiced client with no booking yet is "not yet due": still in Total Invoiced, not in Overdue.',
       'Adds product invoices that belong to no booking (a standalone sale, or products quoted before a booking exists) as soon as they are unpaid, less anything already paid on them. An invoice with a due date that has not passed yet is not counted. Product invoices that belong to a booking are already inside that booking’s balance above.',
-      'Settled amounts here include wallet draws and forfeitures — anything credited to the booking — so they can differ from Payments Made. The "Reversal of …" credit left by a revoked day is not counted: it cancels the day’s charge and returns its payment, so the two offset.',
+      'Settled amounts here include wallet draws and forfeitures — anything credited to the booking — so they can differ from Payments Made. The "Reversal of …" credit left by a revoked day is not counted: it cancels the day’s charge and returns its payment, so the two offset. A revoked day that was never paid (\"unpaid, charge cancelled\") returned nothing, so its credit is counted: it is what cancels that day’s charge.',
       'Not counted as invoices: wallet-payoff mirrors, refunds paid out, wallet adjustments and staff-salary clawbacks. They appear dimmed in the entries table with the reason, so a wallet payoff visibly settles a booking instead of being added to what it owes.',
     ],
     checks: [

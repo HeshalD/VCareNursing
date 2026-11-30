@@ -50,10 +50,14 @@ const bookingSettledSql = (alias = '') => {
 // a booking with another unpaid invoice read as fully paid while the returned money also sat in
 // the wallet (BK-00322 — the same Rs. counted twice). "(booking extended)" reversals are the
 // exception: the payment stays on the booking to fund the extra day, so they keep their old
-// reading. Pre-existing "Correction for …" credits are different rows and stay counted.
+// reading. "(unpaid, charge cancelled)" reversals are the other exception: the day was never
+// paid, so nothing was returned — the credit only cancels the charge, and must count against it
+// (otherwise the cancelled day still reads as owed: BK-00268 showed Rs.27,000 overdue while its
+// statement was fully paid). Pre-existing "Correction for …" credits are different rows and stay counted.
 const refundedReversalSql = (alias = '') => {
   const p = alias ? `${alias}.` : '';
-  return `(${p}category::text = 'WALLET_REFUND' AND COALESCE(${p}notes, '') LIKE 'Reversal of %' AND COALESCE(${p}notes, '') NOT LIKE '%(booking extended)%')`;
+  return `(${p}category::text = 'WALLET_REFUND' AND COALESCE(${p}notes, '') LIKE 'Reversal of %'`
+    + ` AND COALESCE(${p}notes, '') NOT LIKE '%(booking extended)%' AND COALESCE(${p}notes, '') NOT LIKE '%(unpaid%')`;
 };
 
 // A product/rental invoice that is not part of a booking (a standalone sale, or a quotation's
@@ -332,7 +336,7 @@ const bookingOverdueTableSql = () => `(
          GREATEST(
            COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0)
            - COALESCE(SUM(t.amount) FILTER (WHERE t.transaction_type = 'CREDIT' AND COALESCE(t.category::text, '') <> 'STAFF_SALARY'), 0)
-           + COALESCE(SUM(t.amount) FILTER (WHERE t.transaction_type = 'CREDIT' AND t.category::text = 'WALLET_REFUND' AND t.notes LIKE 'Reversal of %'), 0),
+           + COALESCE(SUM(t.amount) FILTER (WHERE t.transaction_type = 'CREDIT' AND ${refundedReversalSql('t')}), 0),
            0) AS overdue
   FROM transactions t
   WHERE t.booking_id IS NOT NULL

@@ -4,7 +4,7 @@ const { normalizeHonorificBody } = require('../utils/honorific');
 const clientController = require('../controllers/clientController');
 const bookingNotesController = require('../controllers/bookingNotesController');
 const walletPaymentController = require('../controllers/walletPaymentController');
-const { protect, restrictTo, requirePermission, requireOwnSalesRecord, requireOwnCoordinatorRecord } = require('../middleware/authMiddleware');
+const { protect, restrictTo, requirePermission, requireOwnSalesRecord } = require('../middleware/authMiddleware');
 const { uploadPaymentReceipt } = require('../middleware/uploadMiddleware');
 
 // All routes below require login
@@ -32,8 +32,9 @@ router.delete('/:client_id', protect, requirePermission('CLIENT_DELETE'), client
 // SUPER_ADMIN-only override of the delete block (hard-deletes the client and everything attached)
 router.get('/:client_id/delete-impact', protect, restrictTo('SUPER_ADMIN'), clientController.getClientDeleteImpact);
 router.delete('/:client_id/force', protect, restrictTo('SUPER_ADMIN'), clientController.forceDeleteClientProfile);
-router.patch('/:client_id/billing', protect, requirePermission('CLIENT_EDIT'), normalizeHonorificBody, requireOwnCoordinatorRecord('client_id', 'client_profiles', { idColumn: 'client_profile_id' }), clientController.updateClientCompanyName);
-router.patch('/:client_id/profile', protect, requirePermission('CLIENT_EDIT'), requireOwnCoordinatorRecord('client_id', 'client_profiles', { idColumn: 'client_profile_id' }), clientController.updateClientProfile);
+// No coordinator lock on client edits: anyone with CLIENT_EDIT can update any client's details.
+router.patch('/:client_id/billing', protect, requirePermission('CLIENT_EDIT'), normalizeHonorificBody, clientController.updateClientCompanyName);
+router.patch('/:client_id/profile', protect, requirePermission('CLIENT_EDIT'), clientController.updateClientProfile);
 router.post('/:client_id/send-reg-fee-invoice', protect, requirePermission('CLIENT_SEND_REG_FEE_INVOICE'), clientController.sendRegFeeInvoice);
 router.patch('/:client_id/reg-fee-status', protect, requirePermission('CLIENT_EDIT'), clientController.updateRegFeeStatus);
 router.patch('/:client_id/reg-fee-amount', protect, requirePermission('CLIENT_EDIT'), clientController.updateRegFeeAmount);
