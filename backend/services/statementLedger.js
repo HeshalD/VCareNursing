@@ -162,9 +162,10 @@ function classifyRow(r) {
     } else if (cat === 'PRODUCT_INVOICE') {
       lines = [descriptionFromNotes(notes) || 'Product charge', ...dueLine];
     } else {
-      lines = [`Care service - ${fmtDay(r.eff_date)}`];
+      // A care-service day says nothing beyond its booking code (added when the ledger is shaped);
+      // the date column already gives the day, and the invoice number is kept off the statement.
+      lines = [];
     }
-    if (code) lines.push(`Invoice ${code}`);
     return one({ kind: KIND.INVOICE, doc_number: code, details: lines.join('\n') });
   };
 

@@ -170,6 +170,39 @@
             color: #444;
             break-inside: avoid;
         }
+
+        .footer-note .thanks { margin-bottom: 14px; color: #333; }
+        .footer-note .thanks strong { color: #2f80b9; font-size: 11.5px; }
+
+        .footer-note .pay-heading {
+            font-weight: 700;
+            font-size: 11px;
+            color: #222;
+            border-bottom: 1.5px solid #222;
+            padding-bottom: 3px;
+            margin-bottom: 6px;
+        }
+
+        .footer-note p { margin-bottom: 10px; }
+
+        .bank-grid { display: flex; gap: 14px; margin-bottom: 12px; }
+
+        .bank-card {
+            flex: 1;
+            border: 1px solid #cfcfcf;
+            border-top: 3px solid #2f80b9;
+            padding: 8px 10px;
+        }
+
+        .bank-card .bank-name { font-weight: 700; font-size: 11px; color: #222; margin-bottom: 4px; }
+
+        .bank-card table { width: 100%; border-collapse: collapse; }
+        .bank-card td { padding: 2px 0; font-size: 10.5px; color: #444; vertical-align: top; }
+        .bank-card td:first-child { width: 42%; color: #666; }
+        .bank-card td:last-child { font-weight: 600; color: #222; }
+
+        .pay-instructions { padding-left: 16px; }
+        .pay-instructions li { margin-bottom: 4px; }
     </style>
 </head>
 <body>
@@ -257,14 +290,37 @@
 
     <!-- ══ NOTE / BANK DETAILS ══ -->
     <div class="footer-note">
-        Note:<br>
-        Please use the below bank account details for the payments,<br>
-        And you will receive a payment receipt after you done the payment.<br><br>
-        Account Number - 100654589154<br>
-        Account Name - VCare<br>
-        Bank - Sampath Bank<br>
-        Branch - Maharagama<br>
-        Description - Vcare Home Nursing
+        <div class="thanks">
+            <strong>Thank you for choosing VCare Nursing.</strong><br>
+            Caring for your loved ones like family, island-wide.
+        </div>
+
+        <div class="pay-heading">Payment Details</div>
+        <p>Please make your payment to either of the following bank accounts:</p>
+
+        <div class="bank-grid">
+            <div class="bank-card">
+                <div class="bank-name">Sampath Bank</div>
+                <table>
+                    <tr><td>Account Name</td><td>VCare</td></tr>
+                    <tr><td>Account Number</td><td>100654589154</td></tr>
+                    <tr><td>Branch</td><td>Kurunegala Super Branch</td></tr>
+                </table>
+            </div>
+            <div class="bank-card">
+                <div class="bank-name">People's Bank</div>
+                <table>
+                    <tr><td>Account Name</td><td>VCare</td></tr>
+                    <tr><td>Account Number</td><td>364100180003687</td></tr>
+                    <tr><td>Branch</td><td>Athurugiriya</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <ul class="pay-instructions">
+            <li>When making the payment, please enter your registered name or mobile number as the payment reference.</li>
+            <li>Once the payment is made, kindly send a photo of the payment slip to our official WhatsApp number, <strong style="color: #2f80b9;">+94 77 791 6527</strong>, so that we can confirm your payment promptly.</li>
+        </ul>
     </div>
 
 </body>

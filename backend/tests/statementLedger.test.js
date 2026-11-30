@@ -40,7 +40,7 @@ test('Zoho statement is reproduced exactly', () => {
   const jul7 = L.find((r) => r.doc_number === 'INV-162453');
   assert.deepEqual(jul7.allocations, ['LKR4,500.00 from payment 16756']);
   assert.equal(jul7.balance, -208138);
-  assert.match(jul7.details, /^Care service - 07 Jul 2026\nInvoice INV-162453/);
+  assert.doesNotMatch(jul7.details, /Care service|Invoice INV/);
 
   // 22 Aug leaves 1,138 of credit; 23 Aug uses it up and goes positive.
   const aug22 = L.find((r) => r.date === '2026-08-22');
@@ -227,7 +227,7 @@ test('plain wording; allocation lines are hidden unless asked for', () => {
   ]);
   const plain = buildStatement(rows(), { start: '2026-07-01', end: '2026-07-31' });
   const [inv, pay] = plain.ledger;
-  assert.match(inv.details, /^Care service - 06 Jul 2026\nInvoice INV-1(\n|$)/);
+  assert.doesNotMatch(inv.details, /Care service|Invoice INV/);
   assert.equal(pay.label, 'Payment Received');
   assert.match(pay.details, /^Bank transfer - Receipt RCP-0000001(\n|$)/);
   assert.deepEqual(pay.annotations, []);

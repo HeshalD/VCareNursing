@@ -121,7 +121,11 @@ exports.generateStatementPDF = async (data) => {
             preferCSSPageSize: true,
             displayHeaderFooter: true,
             headerTemplate: '<div></div>',
-            footerTemplate: '<div style="width:100%; padding:0 14mm; font-size:1px;"><div style="border-top:1px solid #b5b5b5; width:100%;"></div></div>',
+            // Puppeteer fills .pageNumber / .totalPages; the font must be set inline (footer default is ~0px).
+            footerTemplate: '<div style="width:100%; padding:0 14mm; font-family:Arial, sans-serif; font-size:8px; color:#777;">'
+                + '<div style="border-top:1px solid #b5b5b5; width:100%;"></div>'
+                + '<div style="text-align:right; padding-top:3px;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>'
+                + '</div>',
             timeout: 20000
         });
 
