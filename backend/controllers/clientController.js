@@ -21,7 +21,7 @@ const { toE164, isValidPhone, toE164ListWithNames } = require('../utils/phone');
 const { resolveCity } = require('../utils/cityHelper');
 const { billingName } = require('../utils/clientName');
 const { userHasPermission } = require('../middleware/authMiddleware');
-const { getClientFinancialTotals, getClientOverdueBreakdown, bookingChargeSql, bookingSettledSql } = require('../services/clientFinancials');
+const { getClientFinancialTotals, getClientOverdueBreakdown, bookingChargeSql, bookingSettledSql, clientOverdueTableSql } = require('../services/clientFinancials');
 const { getClientFinancialBreakdown } = require('../services/clientFinancialBreakdown');
 const { TIER_SQL, TIERS, describeTier } = require('../services/registrationTier');
 const { dayPaidSql, dayPaymentState, reconcileClientBookingDays } = require('../services/dayAllocation');
@@ -1526,7 +1526,11 @@ exports.getAllClients = async (req, res) => {
       pending_migration = '',
       contact_pending = '',
       tier = '',
+      sort = 'recent', // recent | overdue_desc
     } = req.query;
+    const orderSQL = sort === 'overdue_desc'
+      ? 'overdue DESC, cp.created_at DESC, cp.client_profile_id'
+      : 'cp.created_at DESC, cp.client_profile_id';
 
     const scopeClause = salespersonId
       ? 'cp.client_profile_id IN (SELECT client_id FROM client_salesperson_assignments WHERE salesperson_id = $1)'
@@ -1633,12 +1637,19 @@ exports.getAllClients = async (req, res) => {
     const dataRes = await db.query(
       `SELECT cp.*, u.email, u.mobile_number, u.created_at as user_created_at,
               coord.full_name AS coordinator_name,
-              ${TIER_SQL} AS registration_tier
+              ${TIER_SQL} AS registration_tier,
+              COALESCE(od.overdue, 0)::float AS overdue,
+              sp.id AS salesperson_id, sp.full_name AS salesperson_name
        FROM client_profiles cp
        JOIN users u ON cp.user_id = u.user_id
        LEFT JOIN internal_staff coord ON coord.id = cp.coordinator_staff_id
+       -- Same Overdue Amount the client detail page / Statements page show.
+       LEFT JOIN ${clientOverdueTableSql()} od ON od.client_id = cp.client_profile_id
+       -- Currently managing salesperson (is_current pointer, not the origin credit holder).
+       LEFT JOIN client_salesperson_assignments csa ON csa.client_id = cp.client_profile_id AND csa.is_current = true
+       LEFT JOIN internal_staff sp ON sp.id = csa.salesperson_id
        ${whereSQL}
-       ORDER BY cp.created_at DESC
+       ORDER BY ${orderSQL}
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       dataParams
     );

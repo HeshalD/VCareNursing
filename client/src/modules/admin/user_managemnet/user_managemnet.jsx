@@ -50,6 +50,13 @@ const TIER_STYLE = {
 
 const CLIENT_TYPES = ['INDIVIDUAL', 'CORPORATE_PROXY'];
 
+const SORT_OPTIONS = [
+  { key: 'recent',       label: 'Newest first' },
+  { key: 'overdue_desc', label: 'Most overdue first' },
+];
+
+const formatRs = (v) => `Rs. ${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 const BLANK_FORM = {
   full_name: '', email: '', mobile_number: '', secondary_phone_numbers: [],
   gender: '', primary_address: '', city_id: '', client_type: 'INDIVIDUAL',
@@ -112,6 +119,7 @@ const ClientManagement = () => {
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('All');
   const [tierFilter, setTierFilter] = useState('');
+  const [sort, setSort] = useState('recent');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 400);
   const [pendingMigrationOnly, setPendingMigrationOnly] = useState(false);
@@ -139,22 +147,28 @@ const ClientManagement = () => {
   const { isSuperAdmin, hasPermission } = useAdminAuth();
   // UI-only gate (not enforced server-side): super admins always pass hasPermission.
   const canAddClient = hasPermission('CLIENT_CREATE');
+  // Same permissions the salesperson routes enforce (VIEW_SALESPERSONS to list, SALESPERSON_CREDIT to change).
+  const canEditSalesperson = hasPermission('SALESPERSON_CREDIT') && hasPermission('VIEW_SALESPERSONS');
+  const [salespersons, setSalespersons] = useState([]);
+  const [spSavingId, setSpSavingId] = useState(null);
+  const [spError, setSpError] = useState(null);
   const [blockedClients, setBlockedClients] = useState([]);
   const [overrideImpact, setOverrideImpact] = useState(null);
   const [overridePassword, setOverridePassword] = useState('');
   const [overrideLoading, setOverrideLoading] = useState(false);
 
   // Reset back to page 1 whenever a filter/search changes underneath the current page.
-  useEffect(() => { setPage(1); }, [activeTab, tierFilter, debouncedSearch, pendingMigrationOnly, contactPendingOnly]);
+  useEffect(() => { setPage(1); }, [activeTab, tierFilter, sort, debouncedSearch, pendingMigrationOnly, contactPendingOnly]);
 
-  useEffect(() => { fetchClients(); }, [activeTab, tierFilter, debouncedSearch, pendingMigrationOnly, contactPendingOnly, page]);
+  useEffect(() => { fetchClients(); }, [activeTab, tierFilter, sort, debouncedSearch, pendingMigrationOnly, contactPendingOnly, page]);
 
   // Clear selection whenever the underlying list changes to avoid acting on stale rows.
-  useEffect(() => { setSelectedIds(new Set()); }, [activeTab, tierFilter, debouncedSearch, pendingMigrationOnly, contactPendingOnly, page]);
+  useEffect(() => { setSelectedIds(new Set()); }, [activeTab, tierFilter, sort, debouncedSearch, pendingMigrationOnly, contactPendingOnly, page]);
 
   const buildFilters = () => ({
     page,
     limit: PAGE_SIZE,
+    sort,
     ...(activeTab !== 'All' ? { status: TAB_TO_STATUS[activeTab] } : {}),
     ...(tierFilter ? { tier: tierFilter } : {}),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
@@ -180,6 +194,37 @@ const ClientManagement = () => {
       else console.error('ClientManagement silent refresh error:', err);
     } finally {
       if (showSpinner) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!canEditSalesperson) return;
+    apiClient.getSalespersons()
+      .then(r => setSalespersons(Array.isArray(r?.data) ? r.data : []))
+      .catch(() => setSalespersons([]));
+  }, [canEditSalesperson]);
+
+  // Existing salesperson → switch the "current" pointer (no effect on credited totals).
+  // No salesperson yet → credit (permanent: adds this registration to their totals), so confirm first.
+  const handleSalespersonChange = async (client, newId) => {
+    if (!newId || newId === client.salesperson_id) return;
+    const name = salespersons.find(s => s.id === newId)?.full_name || 'this salesperson';
+    const clientName = client.full_name || client.client_code || 'this client';
+    if (!client.salesperson_id && !window.confirm(
+      `Credit ${clientName}'s registration to ${name}?\n\nThis is permanent: it adds the registration to ${name}'s totals. Later changes only switch who manages the client.`
+    )) return;
+    setSpSavingId(client.client_profile_id);
+    setSpError(null);
+    try {
+      if (client.salesperson_id) await apiClient.switchClientSalesperson(client.client_profile_id, newId);
+      else await apiClient.creditClientSalesperson(client.client_profile_id, newId);
+      setClients(prev => prev.map(c => (c.client_profile_id === client.client_profile_id
+        ? { ...c, salesperson_id: newId, salesperson_name: name }
+        : c)));
+    } catch (err) {
+      setSpError(`${clientName}: ${err.message || 'Failed to update salesperson.'}`);
+    } finally {
+      setSpSavingId(null);
     }
   };
 
@@ -536,7 +581,19 @@ const ClientManagement = () => {
           </button>
         )}
 
-        <div className="relative sm:ml-auto">
+        <select
+          value={sort}
+          onChange={e => setSort(e.target.value)}
+          className={`sm:ml-auto px-3 py-1.5 text-xs font-semibold border rounded-lg outline-none focus:ring-2 focus:ring-blue-100 ${
+            sort === 'overdue_desc'
+              ? 'bg-rose-50 border-rose-200 text-rose-700'
+              : 'bg-white border-slate-200 text-slate-600'
+          }`}
+        >
+          {SORT_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </select>
+
+        <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             value={search}
@@ -546,6 +603,13 @@ const ClientManagement = () => {
           />
         </div>
       </div>
+
+      {spError && (
+        <div className="mb-3 flex items-start justify-between gap-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+          <span>{spError}</span>
+          <button onClick={() => setSpError(null)} className="text-red-400 hover:text-red-600"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -574,13 +638,23 @@ const ClientManagement = () => {
                   options={REG_TABS.map(tab => ({ key: tab, label: tab, count: counts[tab] ?? 0 }))}
                 />
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Tier</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Salesperson</th>
+                <th
+                  onClick={() => setSort(s => (s === 'overdue_desc' ? 'recent' : 'overdue_desc'))}
+                  title="Click to sort by overdue amount"
+                  className={`text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide cursor-pointer select-none whitespace-nowrap ${
+                    sort === 'overdue_desc' ? 'text-rose-600' : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  Overdue{sort === 'overdue_desc' ? ' ↓' : ''}
+                </th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {clients.length === 0 ? (
                 <tr>
-                  <td colSpan={selectMode ? 7 : 6} className="text-center py-16 text-slate-400 text-sm">
+                  <td colSpan={selectMode ? 9 : 8}className="text-center py-16 text-slate-400 text-sm">
                     No clients match your filters.
                   </td>
                 </tr>
@@ -655,6 +729,39 @@ const ClientManagement = () => {
                   {/* Tier */}
                   <td className="px-4 py-3 whitespace-nowrap">
                     <TierBadge tier={client.registration_tier} reason={client.registration_tier_reason} />
+                  </td>
+
+                  {/* Salesperson (currently managing) */}
+                  <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => canEditSalesperson && e.stopPropagation()}>
+                    {canEditSalesperson ? (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={client.salesperson_id || ''}
+                          onChange={(e) => handleSalespersonChange(client, e.target.value)}
+                          disabled={spSavingId === client.client_profile_id}
+                          className={`max-w-[160px] px-2 py-1 text-xs border rounded-md bg-white outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-400 disabled:opacity-50 ${
+                            client.salesperson_id ? 'border-slate-200 text-slate-700' : 'border-dashed border-slate-300 text-slate-400'
+                          }`}
+                        >
+                          {/* A salesperson can be switched but not removed, so "Unassigned" is only selectable before the first assignment. */}
+                          <option value="" disabled={!!client.salesperson_id}>Unassigned</option>
+                          {client.salesperson_id && !salespersons.some(s => s.id === client.salesperson_id) && (
+                            <option value={client.salesperson_id}>{client.salesperson_name}</option>
+                          )}
+                          {salespersons.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                        </select>
+                        {spSavingId === client.client_profile_id && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />}
+                      </div>
+                    ) : client.salesperson_name
+                      ? <span className="text-slate-700">{client.salesperson_name}</span>
+                      : <span className="text-slate-300">—</span>}
+                  </td>
+
+                  {/* Overdue */}
+                  <td className="px-4 py-3 whitespace-nowrap text-right tabular-nums">
+                    {Number(client.overdue) > 0
+                      ? <span className="font-semibold text-rose-600">{formatRs(client.overdue)}</span>
+                      : <span className="text-slate-300">—</span>}
                   </td>
 
                   {/* Arrow */}
