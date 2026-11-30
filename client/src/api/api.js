@@ -2460,6 +2460,7 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     const params = new URLSearchParams();
     if (dateRange.start_date) params.set('start_date', dateRange.start_date);
     if (dateRange.end_date) params.set('end_date', dateRange.end_date);
+    if (dateRange.booking_id) params.set('booking_id', dateRange.booking_id); // that booking's statement only
     const qs = params.toString();
     return this.request(`/statement/${clientId}${qs ? `?${qs}` : ''}`);
   }

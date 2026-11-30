@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ClientLink } from '../components/EntityLinks';
-import { Search, UserCircle, ChevronRight, ChevronLeft, Loader2, Plus, X, Trash2 } from 'lucide-react';
+import { Search, UserCircle, ChevronRight, ChevronLeft, Loader2, Plus, X, Trash2, Check, RotateCcw } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import FilterableTh from '../components/FilterableTh';
 import apiClient from '../../../api/api';
@@ -54,6 +54,16 @@ const SORT_OPTIONS = [
   { key: 'recent',       label: 'Newest first' },
   { key: 'overdue_desc', label: 'Most overdue first' },
 ];
+
+// Temporary "statement sent" ticks — browser-only (localStorage), no backend.
+const STATEMENT_TICKS_KEY = 'vcare.statementSentTicks';
+const loadStatementTicks = () => {
+  try { return new Set(JSON.parse(localStorage.getItem(STATEMENT_TICKS_KEY) || '[]')); }
+  catch { return new Set(); }
+};
+const saveStatementTicks = (set) => {
+  try { localStorage.setItem(STATEMENT_TICKS_KEY, JSON.stringify([...set])); } catch { /* storage full/blocked */ }
+};
 
 const formatRs = (v) => `Rs. ${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -156,6 +166,24 @@ const ClientManagement = () => {
   const [overrideImpact, setOverrideImpact] = useState(null);
   const [overridePassword, setOverridePassword] = useState('');
   const [overrideLoading, setOverrideLoading] = useState(false);
+
+  const [statementTicks, setStatementTicks] = useState(loadStatementTicks);
+  const toggleStatementTick = (clientId) => {
+    setStatementTicks(prev => {
+      const next = new Set(prev);
+      if (next.has(clientId)) next.delete(clientId);
+      else next.add(clientId);
+      saveStatementTicks(next);
+      return next;
+    });
+  };
+  const resetStatementTicks = () => {
+    if (statementTicks.size === 0) return;
+    if (!window.confirm(`Clear all ${statementTicks.size} statement tick${statementTicks.size !== 1 ? 's' : ''}?`)) return;
+    const empty = new Set();
+    saveStatementTicks(empty);
+    setStatementTicks(empty);
+  };
 
   // Reset back to page 1 whenever a filter/search changes underneath the current page.
   useEffect(() => { setPage(1); }, [activeTab, tierFilter, sort, debouncedSearch, pendingMigrationOnly, contactPendingOnly]);
@@ -493,6 +521,15 @@ const ClientManagement = () => {
             </button>
           )}
           <button
+            onClick={resetStatementTicks}
+            disabled={statementTicks.size === 0}
+            title="Clear all statement-sent ticks"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border bg-white border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Reset ticks{statementTicks.size > 0 ? ` (${statementTicks.size})` : ''}
+          </button>
+          <button
             onClick={toggleSelectMode}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors ${
               selectMode
@@ -759,9 +796,29 @@ const ClientManagement = () => {
 
                   {/* Overdue */}
                   <td className="px-4 py-3 whitespace-nowrap text-right tabular-nums">
-                    {Number(client.overdue) > 0
-                      ? <span className="font-semibold text-rose-600">{formatRs(client.overdue)}</span>
-                      : <span className="text-slate-300">—</span>}
+                    <div className="flex items-center justify-end gap-2">
+                      {Number(client.overdue) > 0
+                        ? <span className="font-semibold text-rose-600">{formatRs(client.overdue)}</span>
+                        : <span className="text-slate-300">—</span>}
+                      {(() => {
+                        const ticked = statementTicks.has(client.client_profile_id);
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); toggleStatementTick(client.client_profile_id); }}
+                            title={ticked ? 'Statement sent — click to untick' : 'Mark statement as sent'}
+                            aria-pressed={ticked}
+                            className={`flex items-center justify-center w-6 h-6 rounded-md border transition-colors flex-shrink-0 ${
+                              ticked
+                                ? 'bg-emerald-500 border-emerald-500 text-white hover:bg-emerald-600'
+                                : 'bg-white border-slate-300 text-transparent hover:border-emerald-400 hover:text-emerald-300'
+                            }`}
+                          >
+                            <Check className="w-4 h-4" strokeWidth={3} />
+                          </button>
+                        );
+                      })()}
+                    </div>
                   </td>
 
                   {/* Arrow */}

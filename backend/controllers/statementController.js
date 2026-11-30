@@ -13,9 +13,11 @@ async function getActorName(userId) {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// A booking id is only recorded for a booking-mode statement, and only if it is a real booking of this client.
+// The booking a booking-mode statement is for (body for POST, query for the GET preview). Only for a
+// booking-mode statement, and only if it is a real booking of this client — otherwise null, which
+// means the whole client statement. It both scopes the statement and is saved with the history row.
 const bookingIdFor = async (req, client_id) => {
-    const id = req.body?.booking_id;
+    const id = req.body?.booking_id || req.query?.booking_id;
     if ((req.body?.statement_source || 'BOOKING') !== 'BOOKING' || !id || !UUID_RE.test(String(id))) return null;
     const r = await db.query('SELECT 1 FROM bookings WHERE booking_id = $1 AND client_id = $2', [id, client_id]);
     return r.rowCount ? id : null;
@@ -51,7 +53,9 @@ const normalizeDateRange = (req) => {
 // admin previews, the client portal and WhatsApp all use.
 //
 // Balance convention (same as Zoho Books): what the client OWES is positive; credit is negative.
-const buildStatementPayload = async (client_id, start_date, end_date) => {
+// With `bookingId`, it is that booking's statement only (its own invoices and the payments made
+// against it); the PDF then names the booking under the client.
+const buildStatementPayload = async (client_id, start_date, end_date, { bookingId = null } = {}) => {
     const clientRes = await db.query(
         `SELECT cp.honorific, cp.full_name, cp.company_name, cp.display_name_source, u.mobile_number
          FROM client_profiles cp
@@ -65,12 +69,19 @@ const buildStatementPayload = async (client_id, start_date, end_date) => {
     const clientRow = clientRes.rows[0];
     const billingName = billingNameOf(clientRow) || clientRow.full_name;
 
-    const st = await getClientStatementData(client_id, start_date, end_date);
+    const st = await getClientStatementData(client_id, start_date, end_date, { bookingId });
 
     const pdfData = toPdfData(billingName, st);
+    let bookingCode = null;
+    if (bookingId) {
+        const b = await db.query('SELECT booking_code FROM bookings WHERE booking_id = $1', [bookingId]);
+        bookingCode = b.rows[0]?.booking_code || null;
+        pdfData.bookingLabel = `Booking ${bookingCode || ''}`.trim();
+    }
 
     return {
         clientName: billingName,
+        bookingCode,
         clientMobile: clientRow.mobile_number,
         openingBalance: st.opening,
         totalInvoiced: st.invoiced,
@@ -268,11 +279,13 @@ exports.getClientStatement = async (req, res) => {
     const { start_date, end_date } = normalizeDateRange(req);
 
     try {
-        const { clientName, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines } = await buildStatementPayload(client_id, start_date, end_date);
+        const bookingId = await bookingIdFor(req, client_id);
+        const { clientName, bookingCode, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines } = await buildStatementPayload(client_id, start_date, end_date, { bookingId });
 
         // 4. Send formatted data to frontend or PDF generator
         res.status(200).json({
             client_name: clientName, // the billing name, as the PDF prints it
+            booking_code: bookingCode, // set when this is one booking's statement
 
             account_summary: {
                 opening_balance: openingBalance,
@@ -306,7 +319,7 @@ exports.downloadClientStatement = async (req, res) => {
         const booking_id = await bookingIdFor(req, client_id);
         console.time("database-queries");
         
-        const { clientName, clientMobile, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines, pdfData } = await buildStatementPayload(client_id, start_date, end_date);
+        const { clientName, clientMobile, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines, pdfData } = await buildStatementPayload(client_id, start_date, end_date, { bookingId: booking_id });
         console.timeEnd("database-queries");
 
         console.time("pdf-generation");
@@ -379,7 +392,8 @@ exports.downloadClientStatement = async (req, res) => {
 // always regenerated (never served from an old stored file) so every copy a client receives is in
 // the current format with current figures.
 const rebuildSavedStatement = async (stmt) => {
-    const payload = await buildStatementPayload(stmt.client_id, stmt.period_start_text, stmt.period_end_text);
+    // A statement made from a booking row is rebuilt as that booking's statement again.
+    const payload = await buildStatementPayload(stmt.client_id, stmt.period_start_text, stmt.period_end_text, { bookingId: stmt.booking_id || null });
     const pdfBuffer = await generateStatementPDF(payload.pdfData);
     return { payload, pdfBuffer };
 };
@@ -425,15 +439,15 @@ exports.resendStatementFromHistory = async (req, res) => {
             return res.status(404).json({ message: 'Statement record not found.' });
         }
 
-        // Best-effort: find most recent booking for this client to get context for the template
+        // Booking context for the template: the statement's own booking, else (best-effort) the client's latest.
         const bookingRes = await db.query(
             `SELECT b.booking_code, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') AS patient_name
              FROM bookings b
              LEFT JOIN patient_profiles p ON b.patient_id = p.patient_id
              WHERE b.client_id = $1
-             ORDER BY b.start_date DESC
+             ORDER BY (b.booking_id = $2) DESC NULLS LAST, b.start_date DESC
              LIMIT 1`,
-            [stmt.client_id]
+            [stmt.client_id, stmt.booking_id || null]
         );
         const bookingCode = bookingRes.rows[0]?.booking_code || 'N/A';
         const patientName = bookingRes.rows[0]?.patient_name || 'N/A';
@@ -488,7 +502,9 @@ exports.sendClientStatementToWhatsApp = async (req, res) => {
     const booking_id = req.body?.booking_id || null;
 
     try {
-        const { clientName, clientMobile, openingBalance, totalInvoiced, totalPaid, currentBalance, pdfData } = await buildStatementPayload(client_id, start_date, end_date);
+        // Booking mode: that booking's statement only. Client mode (or no valid booking): the whole client.
+        const scopedBookingId = await bookingIdFor(req, client_id);
+        const { clientName, clientMobile, openingBalance, totalInvoiced, totalPaid, currentBalance, pdfData } = await buildStatementPayload(client_id, start_date, end_date, { bookingId: scopedBookingId });
 
         // Fetch booking context for the template
         let bookingCode = 'N/A';
@@ -530,7 +546,7 @@ exports.sendClientStatementToWhatsApp = async (req, res) => {
 
         await saveStatementRecord({
             client_id,
-            booking_id: await bookingIdFor(req, client_id),
+            booking_id: scopedBookingId,
             period_start: start_date,
             period_end: end_date,
             opening_balance: openingBalance,
@@ -635,7 +651,7 @@ exports.getStatementOverview = async (req, res) => {
                 )
                 SELECT rows.*,
                        (SELECT MAX(ss.created_at) FROM saved_statements ss
-                         WHERE ss.client_id = rows.client_profile_id AND ss.delivery_method = 'DOWNLOAD') AS last_downloaded_at,
+                         WHERE ss.client_id = rows.client_profile_id AND ss.delivery_method IN ('DOWNLOAD', 'WHATSAPP')) AS last_downloaded_at,
                        (SELECT COUNT(*)::int FROM saved_statements ss WHERE ss.client_id = rows.client_profile_id) AS history_count,
                        COUNT(*) OVER()::int AS total_count
                 FROM rows
@@ -670,7 +686,7 @@ exports.getStatementOverview = async (req, res) => {
                 )
                 SELECT rows.*,
                        (SELECT MAX(ss.created_at) FROM saved_statements ss
-                         WHERE ss.booking_id = rows.booking_id AND ss.delivery_method = 'DOWNLOAD') AS last_downloaded_at,
+                         WHERE ss.booking_id = rows.booking_id AND ss.delivery_method IN ('DOWNLOAD', 'WHATSAPP')) AS last_downloaded_at,
                        (SELECT COUNT(*)::int FROM saved_statements ss WHERE ss.booking_id = rows.booking_id) AS history_count,
                        COUNT(*) OVER()::int AS total_count
                 FROM rows
