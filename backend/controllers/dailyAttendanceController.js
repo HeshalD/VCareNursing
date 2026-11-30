@@ -8,6 +8,7 @@ const { correctInvoiceAmount, correctSalaryAmount, getCorrectionsForBooking } = 
 const { dayCorrectionJoin, dayCorrectionColumns } = require('../utils/editedAmount');
 const { logActivity } = require('../utils/activityLogger');
 const { normalizeClockTime } = require('../utils/clockTime');
+const { reopenSalaryDay, reopenInvoiceDay } = require('../services/reopenDecisions');
 
 async function getDeciderName(userId) {
     const result = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [userId]);
@@ -94,6 +95,8 @@ const ATTENDANCE_HISTORY_ACTION_TYPES = [
     'DAY_CONFIRMED',
     'ATTENDANCE_TIME_EDITED',
     'AMOUNT_CORRECTED',
+    'STAFF_SALARY_REOPENED',
+    'DAILY_INVOICE_REOPENED',
 ];
 
 exports.getAttendanceHistory = async (req, res) => {
@@ -1975,6 +1978,81 @@ exports.getBookingCorrections = async (req, res) => {
         res.status(500).json({ status: 'error', message: 'Failed to fetch corrections' });
     }
 };
+
+// ─── Reopen an accidentally skipped day ───────────────────────────────────────
+// See services/reopenDecisions.js for the rules (SKIPPED only, no money moves,
+// delete-vs-PENDING depending on whether the nightly cron has run for the date).
+
+async function handleReopen(req, res, { kind, run }) {
+    const { booking_id } = req.params;
+    const client = await db.pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await run(client);
+        await client.query('COMMIT');
+
+        logActivity({
+            actorUserId: req.user?.user_id,
+            actorRole: req.user?.role,
+            actionType: kind === 'SALARY' ? 'STAFF_SALARY_REOPENED' : 'DAILY_INVOICE_REOPENED',
+            entityType: 'BOOKING',
+            entityId: String(booking_id),
+            details: {
+                service_date: result.previous.service_date,
+                reason: result.reason,
+                mode: result.mode,
+                // The row exactly as it was, so the reopen itself can be put back by hand.
+                previous: result.previous,
+            },
+        }).catch(err => console.error('Activity log failed:', err));
+
+        res.status(200).json({
+            status: 'success',
+            message: result.mode === 'DELETED'
+                ? 'Day reopened — it will be handled as if it had never been decided'
+                : 'Day reopened — it is waiting for a decision again',
+            data: { mode: result.mode, record: result.attendance || result.invoice || null },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        }
+        console.error(`Reopen ${kind.toLowerCase()} day error:`, error);
+        res.status(500).json({ status: 'error', message: 'Failed to reopen the day' });
+    } finally {
+        client.release();
+    }
+}
+
+/**
+ * @route   POST /api/bookings/:booking_id/attendance/:attendance_id/reopen
+ * @desc    Puts a SKIPPED staff salary day (skip / absent / on leave / left without
+ *          notice / waived) back to undecided. Body: { reason }
+ * @access  Private (ATTENDANCE_REOPEN_DAY)
+ */
+exports.reopenSalaryDay = (req, res) => handleReopen(req, res, {
+    kind: 'SALARY',
+    run: (client) => reopenSalaryDay(client, {
+        booking_id: req.params.booking_id,
+        attendance_id: req.params.attendance_id,
+        reason: req.body?.reason,
+    }),
+});
+
+/**
+ * @route   POST /api/bookings/:booking_id/invoices/day/:daily_invoice_id/reopen
+ * @desc    Puts a SKIPPED client day/shift invoice back to undecided. Body: { reason }
+ * @access  Private (INVOICE_REOPEN_DAY)
+ */
+exports.reopenInvoiceDay = (req, res) => handleReopen(req, res, {
+    kind: 'INVOICE',
+    run: (client) => reopenInvoiceDay(client, {
+        booking_id: req.params.booking_id,
+        daily_invoice_id: req.params.daily_invoice_id,
+        reason: req.body?.reason,
+    }),
+});
 
 // Internal helpers reused by dailyDraftController.js's day-draft confirm flow —
 // not HTTP handlers themselves, see the doc comments above each for contract details.

@@ -3,6 +3,7 @@ const router = express.Router();
 const statementController = require('../controllers/statementController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
 
+router.get('/overview', protect, requirePermission('VIEW_STATEMENTS'), statementController.getStatementOverview);
 router.get('/saved', protect, requirePermission('VIEW_STATEMENTS'), statementController.getSavedStatements);
 router.get('/saved/:statement_id/pdf', protect, requirePermission('VIEW_STATEMENTS'), statementController.downloadSavedStatement);
 router.get('/transactions/:client_id', protect, requirePermission('VIEW_STATEMENTS'), statementController.getClientTransactions);

@@ -1,22 +1,78 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import useUrlSearchState from '../../../hooks/useUrlSearchState';
 import { ClientLink, PatientLink, StaffLink } from '../components/EntityLinks';
 import {
   Eye, XCircle, Loader2, Calendar, Activity, Clock, CheckCircle,
   FileText, Download, MessageSquare, Stethoscope, Baby, Heart,
-  ChevronDown, ChevronRight, Infinity as InfinityIcon, Trash2, Search,
-  X, CheckSquare, Square, Archive, Users, Mail, Phone,
+  ChevronDown, ChevronRight, ChevronLeft, Infinity as InfinityIcon, Trash2, Search,
+  X, CheckSquare, Square, Archive, Users, Mail, Phone, AlertTriangle, History,
 } from 'lucide-react';
+import StatementPreviewModal from './StatementPreviewModal';
+import RowStatementHistory from './RowStatementHistory';
 import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { withHonorific } from '../../../utils/clientName';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import DateRangePicker from '../../../components/common/DateRangePicker';
-import EditedAmountBadge from '../components/EditedAmountBadge';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
 
-const PAGE_SIZE = 10;
+const LIST_PAGE_SIZE = 20; // booking / client rows per page
+const HISTORY_PAGE_SIZE = 25;
+
+const SORT_OPTIONS = [
+  { value: 'overdue_desc', label: 'Most overdue first' },
+  { value: 'overdue_asc', label: 'Least overdue first' },
+  { value: 'recent', label: 'Newest first' },
+];
+
+// Text typed into a search box, delayed so the server is asked once the typing stops.
+const useDebounced = (value, ms = 350) => {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+};
+
+const fmtLastDownloaded = (d) =>
+  d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+
+// Overdue figure + "Last downloaded" line shown on every booking / client row.
+const OverdueCell = ({ overdue, lastDownloadedAt }) => (
+  <div>
+    <p className="text-xs text-slate-400 mb-0.5">Overdue</p>
+    <p className={`text-sm font-semibold tabular-nums ${Number(overdue) > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+      LKR {fmt(overdue)}
+    </p>
+    <p className="text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
+      {lastDownloadedAt ? <>Last downloaded {fmtLastDownloaded(lastDownloadedAt)}</> : 'Never downloaded'}
+    </p>
+  </div>
+);
+
+// Prev / Next pager under a server-paginated list.
+const Pager = ({ pagination, onPage, loading, noun }) => {
+  if (!pagination || pagination.total === 0) return null;
+  const { page, total_pages: pages, total, limit } = pagination;
+  const from = (page - 1) * limit + 1;
+  const to = Math.min(page * limit, total);
+  const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed';
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-white">
+      <span className="text-xs text-slate-500">
+        {from}–{to} of {total.toLocaleString()} {noun}
+        {loading && <Loader2 className="inline w-3 h-3 ml-2 animate-spin text-blue-500" />}
+      </span>
+      <div className="flex items-center gap-2">
+        <button type="button" className={btn} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>
+          <ChevronLeft className="w-3.5 h-3.5" /> Prev
+        </button>
+        <span className="text-xs text-slate-500 tabular-nums">Page {page} of {pages}</span>
+        <button type="button" className={btn} disabled={page >= pages || loading} onClick={() => onPage(page + 1)}>
+          Next <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const fmt = (n) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -77,22 +133,6 @@ const getServiceIcon = (serviceType) => {
 
 // Icon-only row action — minimal equivalent of a bordered "Download" button.
 const iconBtnCls = 'inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-
-// Details cell of a statement ledger row: the invoice / payment number and booking code, with the
-// payment-allocation lines, if a statement carries any (the default one no longer does).
-const StatementDetails = ({ tx }) => {
-  const lines = String(tx.details || '').split('\n').filter(Boolean);
-  const extra = Array.isArray(tx.annotations) ? tx.annotations.length : 0;
-  const head = extra ? lines.slice(0, Math.max(lines.length - extra, 0)) : lines;
-  return (
-    <td className="px-5 py-2 text-slate-500 max-w-[280px]" title={tx.details}>
-      {head.length ? head.map((l, i) => <div key={i} className="truncate">{l}</div>) : '—'}
-      {extra > 0 && (
-        <div className="text-[10px] text-slate-400">{extra} allocation line{extra > 1 ? 's' : ''} — see the PDF</div>
-      )}
-    </td>
-  );
-};
 
 // ─── Shared zip helper ───────────────────────────────────────────────────────
 
@@ -165,10 +205,12 @@ const BulkBookingModal = ({ bookings, params, periodLabel, adminToken, mode, sou
         const orig = apiClient.token;
         apiClient.setToken(adminToken);
 
+        // Booking-mode statements remember which booking row they came from (its per-row history).
+        const bookingRef = (source || 'BOOKING') === 'BOOKING' ? { booking_id: bookings[i].booking_id } : {};
         if (mode === 'whatsapp') {
-          await apiClient.sendClientStatementToWhatsApp(bookings[i].client_profile_id, { ...params, statement_source: source || 'BOOKING' });
+          await apiClient.sendClientStatementToWhatsApp(bookings[i].client_profile_id, { ...params, ...bookingRef, statement_source: source || 'BOOKING' });
         } else {
-          const blob = await apiClient.downloadClientStatement(bookings[i].client_profile_id, { ...params, statement_source: source || 'BOOKING', action_intent: mode === 'save' ? 'generate' : 'download' });
+          const blob = await apiClient.downloadClientStatement(bookings[i].client_profile_id, { ...params, ...bookingRef, statement_source: source || 'BOOKING', action_intent: mode === 'save' ? 'generate' : 'download' });
           if (mode === 'download') {
             const safe = bookings[i].client_name.replace(/[^a-zA-Z0-9_-]/g, '_');
             blobsRef.current.push({ blob, filename: `Statement_${safe}.pdf` });
@@ -441,11 +483,22 @@ const BulkHistoryModal = ({ statements, adminToken, mode, onClose, onSuccess }) 
 
 const Statements = () => {
   const { adminToken } = useAdminAuth();
-  const navigate = useNavigate();
 
+  // Booking mode list: one server page at a time (GET /statement/overview)
   const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [bookingsMeta, setBookingsMeta] = useState({ counts: {}, pagination: null });
+  const [bookingPage, setBookingPage] = useState(1);
+  const [bookingsLoading, setBookingsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Sort shared by both modes
+  const [sortOrder, setSortOrder] = useState('overdue_desc');
+
+  // Statement preview dialog: { clientId, title, subtitle, bookingId?, source, overdue }
+  const [previewTarget, setPreviewTarget] = useState(null);
+
+  // Bumped after anything that adds to the statement history, so open per-row histories reload.
+  const [historyTick, setHistoryTick] = useState(0);
 
   // Date range
   const [globalStartDate, setGlobalStartDate] = useState('');
@@ -458,48 +511,50 @@ const Statements = () => {
   // Expand/collapse per booking_id
   const [expandedBookings, setExpandedBookings] = useState(new Set());
 
-  // Cached transactions per client_profile_id
-  const [clientTransactions, setClientTransactions] = useState({});
-
-  // Load-more page size per client_profile_id
-  const [txVisible, setTxVisible] = useState({});
-
   // Per-booking action loading: `${booking_id}-download` or `-whatsapp`
   const [actionLoading, setActionLoading] = useState({});
 
-  // History
+  // History (global list at the bottom): collapsed by default, server-paginated
   const [savedStatements, setSavedStatements] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPagination, setHistoryPagination] = useState(null);
 
   // Search
   const [bookingSearch, setBookingSearch] = useState('');
   const [historySearch, setHistorySearch] = useUrlSearchState();
   const [historySourceFilter, setHistorySourceFilter] = useState('');
+  const debouncedBookingSearch = useDebounced(bookingSearch);
+  const debouncedHistorySearch = useDebounced(historySearch);
 
   // Status filter
   const [bookingStatusFilter, setBookingStatusFilter] = useState('');
 
-  // Bookings bulk selection + modal
-  const [selected, setSelected] = useState(new Set());
+  // Bookings bulk selection + modal. Map id → row, so a selection survives changing pages.
+  const [selected, setSelected] = useState(new Map());
   const [bulkAction, setBulkAction] = useState(null); // 'save' | 'download' | 'whatsapp'
 
-  // History bulk selection + modal
-  const [selectedHistory, setSelectedHistory] = useState(new Set());
+  // History bulk selection + modal (Map id → statement)
+  const [selectedHistory, setSelectedHistory] = useState(new Map());
   const [historyBulkAction, setHistoryBulkAction] = useState(null); // 'download' | 'whatsapp'
 
   // View mode toggle
   const [viewMode, setViewMode] = useState('booking'); // 'booking' | 'client'
 
-  // Client mode data
+  // Client mode data: one server page at a time
   const [clients, setClients] = useState([]);
+  const [clientsMeta, setClientsMeta] = useState({ counts: {}, pagination: null });
+  const [clientPage, setClientPage] = useState(1);
   const [clientsLoading, setClientsLoading] = useState(false);
 
   // Client mode search/filter
   const [clientSearch, setClientSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState('');
+  const debouncedClientSearch = useDebounced(clientSearch);
 
-  // Client mode bulk selection + modal
-  const [selectedClients, setSelectedClients] = useState(new Set());
+  // Client mode bulk selection + modal (Map id → row)
+  const [selectedClients, setSelectedClients] = useState(new Map());
   const [clientBulkAction, setClientBulkAction] = useState(null);
 
   const hasActivePeriod =
@@ -521,143 +576,52 @@ const Statements = () => {
     return opts;
   }, []);
 
-  const filteredBookings = useMemo(() => {
-    const q = bookingSearch.trim().toLowerCase();
-    return bookings.filter((b) => {
-      if (bookingStatusFilter && b.status !== bookingStatusFilter) return false;
-      if (!q) return true;
-      return [b.client_name, b.client_mobile, b.patient_name, b.staff_name, b.staff_mobile, b.booking_code, b.service_type]
-        .some((v) => v && String(v).toLowerCase().includes(q));
-    });
-  }, [bookings, bookingSearch, bookingStatusFilter]);
+  // Lists are filtered, sorted and paginated on the server; what is loaded is the current page.
+  const filteredBookings = bookings;
+  const filteredHistory = savedStatements;
+  const filteredClients = clients;
 
-  const filteredHistory = useMemo(() => {
-    const q = historySearch.trim().toLowerCase();
-    return savedStatements.filter((s) => {
-      if (historySourceFilter && (s.statement_source || 'BOOKING') !== historySourceFilter) return false;
-      if (!q) return true;
-      return [s.client_name, s.statement_code, s.period_start, s.period_end, s.delivery_method]
-        .some((v) => v && String(v).toLowerCase().includes(q));
-    });
-  }, [savedStatements, historySearch, historySourceFilter]);
-
-  // Client mode derived state
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    return clients.filter((c) => {
-      if (clientStatusFilter === 'active' && !c.is_active) return false;
-      if (clientStatusFilter === 'inactive' && c.is_active) return false;
-      if (!q) return true;
-      return [withHonorific(c.honorific, c.full_name), c.mobile_number, c.email, c.client_code, c.client_type]
-        .some((v) => v && String(v).toLowerCase().includes(q));
-    });
-  }, [clients, clientSearch, clientStatusFilter]);
+  // Selection helpers: a Map id → row, so ticks on page 1 are kept while browsing page 2.
+  const toggleIn = (setter, id, row) => setter((prev) => {
+    const next = new Map(prev);
+    next.has(id) ? next.delete(id) : next.set(id, row);
+    return next;
+  });
+  const setPageIn = (setter, rows, idOf, on) => setter((prev) => {
+    const next = new Map(prev);
+    rows.forEach((r) => (on ? next.set(idOf(r), r) : next.delete(idOf(r))));
+    return next;
+  });
 
   const selectedClientItems = useMemo(
-    () => clients
-      .filter((c) => selectedClients.has(c.client_profile_id))
-      .map((c) => ({
-        client_profile_id: c.client_profile_id,
-        client_name: withHonorific(c.honorific, c.full_name),
-        patient_name: formatMobileNumber(c.mobile_number) || '',
-        booking_code: null,
-        booking_id: c.client_profile_id,
-      })),
-    [clients, selectedClients]
+    () => [...selectedClients.values()].map((c) => ({
+      client_profile_id: c.client_profile_id,
+      client_name: withHonorific(c.honorific, c.full_name),
+      patient_name: formatMobileNumber(c.mobile_number) || '',
+      booking_code: null,
+      booking_id: c.client_profile_id,
+    })),
+    [selectedClients]
   );
 
   const allClientsChecked =
     filteredClients.length > 0 && filteredClients.every((c) => selectedClients.has(c.client_profile_id));
-
-  const toggleClientSelect = (clientId) => {
-    setSelectedClients((prev) => {
-      const next = new Set(prev);
-      next.has(clientId) ? next.delete(clientId) : next.add(clientId);
-      return next;
-    });
-  };
-
-  const toggleAllClients = () => {
-    if (allClientsChecked) {
-      setSelectedClients((prev) => {
-        const next = new Set(prev);
-        filteredClients.forEach((c) => next.delete(c.client_profile_id));
-        return next;
-      });
-    } else {
-      setSelectedClients((prev) => {
-        const next = new Set(prev);
-        filteredClients.forEach((c) => next.add(c.client_profile_id));
-        return next;
-      });
-    }
-  };
+  const toggleClientSelect = (client) => toggleIn(setSelectedClients, client.client_profile_id, client);
+  const toggleAllClients = () => setPageIn(setSelectedClients, filteredClients, (c) => c.client_profile_id, !allClientsChecked);
 
   // Bookings selection helpers
-  const selectedBookings = useMemo(
-    () => bookings.filter((b) => selected.has(b.booking_id)),
-    [bookings, selected]
-  );
-
+  const selectedBookings = useMemo(() => [...selected.values()], [selected]);
   const allChecked =
     filteredBookings.length > 0 && filteredBookings.every((b) => selected.has(b.booking_id));
-
-  const toggleSelect = (bookingId) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      next.has(bookingId) ? next.delete(bookingId) : next.add(bookingId);
-      return next;
-    });
-  };
-
-  const toggleAll = () => {
-    if (allChecked) {
-      setSelected((prev) => {
-        const next = new Set(prev);
-        filteredBookings.forEach((b) => next.delete(b.booking_id));
-        return next;
-      });
-    } else {
-      setSelected((prev) => {
-        const next = new Set(prev);
-        filteredBookings.forEach((b) => next.add(b.booking_id));
-        return next;
-      });
-    }
-  };
+  const toggleSelect = (booking) => toggleIn(setSelected, booking.booking_id, booking);
+  const toggleAll = () => setPageIn(setSelected, filteredBookings, (b) => b.booking_id, !allChecked);
 
   // History selection helpers
-  const selectedHistoryItems = useMemo(
-    () => savedStatements.filter((s) => selectedHistory.has(s.statement_id)),
-    [savedStatements, selectedHistory]
-  );
-
+  const selectedHistoryItems = useMemo(() => [...selectedHistory.values()], [selectedHistory]);
   const allHistoryChecked =
     filteredHistory.length > 0 && filteredHistory.every((s) => selectedHistory.has(s.statement_id));
-
-  const toggleSelectHistory = (statementId) => {
-    setSelectedHistory((prev) => {
-      const next = new Set(prev);
-      next.has(statementId) ? next.delete(statementId) : next.add(statementId);
-      return next;
-    });
-  };
-
-  const toggleAllHistory = () => {
-    if (allHistoryChecked) {
-      setSelectedHistory((prev) => {
-        const next = new Set(prev);
-        filteredHistory.forEach((s) => next.delete(s.statement_id));
-        return next;
-      });
-    } else {
-      setSelectedHistory((prev) => {
-        const next = new Set(prev);
-        filteredHistory.forEach((s) => next.add(s.statement_id));
-        return next;
-      });
-    }
-  };
+  const toggleSelectHistory = (s) => toggleIn(setSelectedHistory, s.statement_id, s);
+  const toggleAllHistory = () => setPageIn(setSelectedHistory, filteredHistory, (s) => s.statement_id, !allHistoryChecked);
 
   const periodLabel = isAllTime
     ? 'All Time'
@@ -675,10 +639,8 @@ const Statements = () => {
     setIsAllTime(allTime);
     setIsFromBookingStart(fromStart);
     setFromBookingStartEndMonth(fromStartEndMonth);
-    setSelected(new Set());
-    setSelectedClients(new Set());
-    setClientTransactions({});
-    setTxVisible({});
+    setSelected(new Map());
+    setSelectedClients(new Map());
     setExpandedBookings(new Set());
   };
 
@@ -701,112 +663,104 @@ const Statements = () => {
     applyRange('', end, '', false, true, monthStr);
   };
 
-  // Fetch transactions for one client (lazy, called on expand)
-  const fetchForClient = async (clientId) => {
-    if (!clientId) return;
-    setClientTransactions((prev) => ({
-      ...prev,
-      [clientId]: { loading: true, ledger: [], summary: null, error: null },
-    }));
-    try {
-      const orig = apiClient.token;
-      apiClient.setToken(adminToken);
-      const params = isAllTime ? {} : isFromBookingStart ? { end_date: globalEndDate } : { start_date: globalStartDate, end_date: globalEndDate };
-      const res = await apiClient.getClientStatement(clientId, params);
-      apiClient.setToken(orig);
-      setClientTransactions((prev) => ({
-        ...prev,
-        [clientId]: {
-          loading: false,
-          ledger: res.ledger || [],
-          summary: res.account_summary || null,
-          error: null,
-        },
-      }));
-    } catch (err) {
-      setClientTransactions((prev) => ({
-        ...prev,
-        [clientId]: { loading: false, ledger: [], summary: null, error: err.message },
-      }));
-    }
-  };
-
-  const toggleBooking = (bookingId, clientProfileId) => {
-    const isExpanding = !expandedBookings.has(bookingId);
+  // Expand / collapse a row (shows its statement history).
+  const toggleBooking = (rowId) => {
     setExpandedBookings((prev) => {
       const next = new Set(prev);
-      if (next.has(bookingId)) next.delete(bookingId);
-      else next.add(bookingId);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
       return next;
     });
-    if (isExpanding && hasActivePeriod && clientProfileId && !clientTransactions[clientProfileId]) {
-      fetchForClient(clientProfileId);
-    }
   };
 
-  const loadMore = (clientId, total) => {
-    setTxVisible((prev) => ({
-      ...prev,
-      [clientId]: Math.min((prev[clientId] || PAGE_SIZE) + PAGE_SIZE, total),
-    }));
-  };
+  // Only the newest request of each list may write its result (typing fast fires several).
+  const reqSeq = useRef({ booking: 0, client: 0, history: 0 });
+  const withAdminToken = useCallback(async (fn) => {
+    const orig = apiClient.token;
+    apiClient.setToken(adminToken);
+    try { return await fn(); } finally { apiClient.setToken(orig); }
+  }, [adminToken]);
 
-  const fetchClients = async () => {
+  const fetchBookings = useCallback(async () => {
+    const seq = ++reqSeq.current.booking;
+    setBookingsLoading(true);
     try {
-      setClientsLoading(true);
-      const orig = apiClient.token;
-      apiClient.setToken(adminToken);
-      const response = await apiClient.getAllClients();
-      apiClient.setToken(orig);
-      setClients(response.data || []);
+      const res = await withAdminToken(() => apiClient.getStatementOverview({
+        mode: 'booking', page: bookingPage, limit: LIST_PAGE_SIZE, sort: sortOrder,
+        search: debouncedBookingSearch.trim(), status: bookingStatusFilter,
+      }));
+      if (seq !== reqSeq.current.booking) return;
+      setBookings(res.data || []);
+      setBookingsMeta({ counts: res.counts || {}, pagination: res.pagination || null });
+      setError('');
     } catch (err) {
-      console.error('Error fetching clients:', err);
+      if (seq === reqSeq.current.booking) setError(err.message || 'Failed to load bookings');
     } finally {
-      setClientsLoading(false);
+      if (seq === reqSeq.current.booking) setBookingsLoading(false);
     }
-  };
+  }, [withAdminToken, bookingPage, sortOrder, debouncedBookingSearch, bookingStatusFilter]);
 
-  const fetchSavedStatements = async () => {
+  const fetchClients = useCallback(async () => {
+    const seq = ++reqSeq.current.client;
+    setClientsLoading(true);
+    try {
+      const res = await withAdminToken(() => apiClient.getStatementOverview({
+        mode: 'client', page: clientPage, limit: LIST_PAGE_SIZE, sort: sortOrder,
+        search: debouncedClientSearch.trim(), status: clientStatusFilter,
+      }));
+      if (seq !== reqSeq.current.client) return;
+      setClients(res.data || []);
+      setClientsMeta({ counts: res.counts || {}, pagination: res.pagination || null });
+      setError('');
+    } catch (err) {
+      if (seq === reqSeq.current.client) setError(err.message || 'Failed to load clients');
+    } finally {
+      if (seq === reqSeq.current.client) setClientsLoading(false);
+    }
+  }, [withAdminToken, clientPage, sortOrder, debouncedClientSearch, clientStatusFilter]);
+
+  const fetchSavedStatements = useCallback(async () => {
+    const seq = ++reqSeq.current.history;
     setHistoryLoading(true);
     try {
-      const orig = apiClient.token;
-      apiClient.setToken(adminToken);
-      const res = await apiClient.getSavedStatements({ limit: 100 });
-      apiClient.setToken(orig);
+      const res = await withAdminToken(() => apiClient.getSavedStatements({
+        page: historyPage, limit: HISTORY_PAGE_SIZE, source: historySourceFilter, search: debouncedHistorySearch.trim(),
+      }));
+      if (seq !== reqSeq.current.history) return;
       setSavedStatements(res.data || []);
+      setHistoryPagination(res.pagination || null);
     } catch (err) {
       console.error('Error fetching statement history:', err);
     } finally {
-      setHistoryLoading(false);
+      if (seq === reqSeq.current.history) setHistoryLoading(false);
     }
+  }, [withAdminToken, historyPage, historySourceFilter, debouncedHistorySearch]);
+
+  // Filters / sort / search changed → back to page 1.
+  useEffect(() => { setBookingPage(1); }, [sortOrder, debouncedBookingSearch, bookingStatusFilter]);
+  useEffect(() => { setClientPage(1); }, [sortOrder, debouncedClientSearch, clientStatusFilter]);
+  useEffect(() => { setHistoryPage(1); }, [historySourceFilter, debouncedHistorySearch]);
+
+  // Each list loads when it is shown and whenever its page / filters change.
+  useEffect(() => { if (adminToken && viewMode === 'booking') fetchBookings(); }, [adminToken, viewMode, fetchBookings]);
+  useEffect(() => { if (adminToken && viewMode === 'client') fetchClients(); }, [adminToken, viewMode, fetchClients]);
+  useEffect(() => { if (adminToken && historyOpen) fetchSavedStatements(); }, [adminToken, historyOpen, fetchSavedStatements]);
+
+  // Something was added to / removed from the statement history: refresh "Last downloaded",
+  // the open per-row histories and (if open) the full history list.
+  const afterHistoryChange = () => {
+    setHistoryTick((t) => t + 1);
+    if (viewMode === 'booking') fetchBookings(); else fetchClients();
+    if (historyOpen) fetchSavedStatements();
   };
 
-  const fetchBookings = async () => {
-    try {
-      setLoading(true);
-      const orig = apiClient.token;
-      apiClient.setToken(adminToken);
-      const response = await apiClient.getAllBookings();
-      apiClient.setToken(orig);
-      let data = [];
-      if (Array.isArray(response)) data = response;
-      else if (response.status === 'success') data = response.data || [];
-      else { setError(response.message || 'Failed to load bookings'); return; }
-      setBookings(data);
-    } catch (err) {
-      setError(err.message || 'Unknown error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // The current period as request params (memoised so the preview dialog does not reload on every render).
+  const periodParams = useMemo(
+    () => (isAllTime ? {} : isFromBookingStart ? { end_date: globalEndDate } : { start_date: globalStartDate, end_date: globalEndDate }),
+    [isAllTime, isFromBookingStart, globalStartDate, globalEndDate]
+  );
 
-  useEffect(() => {
-    if (adminToken) {
-      fetchBookings();
-      fetchSavedStatements();
-      fetchClients();
-    }
-  }, [adminToken]);
+  const openPreview = (target) => setPreviewTarget(target);
 
   const handleDownload = async (booking) => {
     if (!hasActivePeriod) { alert('Please select a date range above first.'); return; }
@@ -816,7 +770,7 @@ const Statements = () => {
       const orig = apiClient.token;
       apiClient.setToken(adminToken);
       const params = isAllTime ? {} : isFromBookingStart ? { end_date: globalEndDate } : { start_date: globalStartDate, end_date: globalEndDate };
-      const response = await apiClient.downloadClientStatement(booking.client_profile_id, { ...params, statement_source: 'BOOKING', action_intent: 'download' });
+      const response = await apiClient.downloadClientStatement(booking.client_profile_id, { ...params, booking_id: booking.booking_id, statement_source: 'BOOKING', action_intent: 'download' });
       apiClient.setToken(orig);
       const blob = new Blob([response], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
@@ -827,7 +781,7 @@ const Statements = () => {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
-      fetchSavedStatements();
+      afterHistoryChange();
     } catch (err) {
       alert('Failed to download statement. Please try again.');
     } finally {
@@ -854,7 +808,7 @@ const Statements = () => {
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
-      fetchSavedStatements();
+      afterHistoryChange();
     } catch (err) {
       alert('Failed to download statement. Please try again.');
     } finally {
@@ -895,7 +849,7 @@ const Statements = () => {
       apiClient.setToken(adminToken);
       await apiClient.deleteStatement(s.statement_id);
       apiClient.setToken(orig);
-      fetchSavedStatements();
+      afterHistoryChange();
     } catch (err) {
       alert('Failed to delete statement. Please try again.');
     } finally {
@@ -912,7 +866,7 @@ const Statements = () => {
       await apiClient.resendStatementWhatsApp(s.statement_id);
       apiClient.setToken(orig);
       alert(`Statement sent to ${s.client_name} via WhatsApp.`);
-      fetchSavedStatements();
+      afterHistoryChange();
     } catch (err) {
       alert('Failed to send via WhatsApp. Please try again.');
     } finally {
@@ -920,47 +874,45 @@ const Statements = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <AdminLayout title="Client Statements" subtitle="Loading bookings...">
-        <div className="flex flex-col items-center justify-center h-64">
-          <Loader2 className="animate-spin w-10 h-10 text-blue-600 mb-3" />
-          <p className="text-slate-500 text-sm">Fetching bookings...</p>
-        </div>
-      </AdminLayout>
-    );
-  }
+  const bookingCounts = bookingsMeta.counts || {};
+  const clientCounts = clientsMeta.counts || {};
+  const listTotal = viewMode === 'booking' ? bookingsMeta.pagination?.total : clientsMeta.pagination?.total;
 
-  if (error) {
-    return (
-      <AdminLayout title="Client Statements" subtitle="Error loading data">
-        <div className="bg-red-50 border border-red-200 rounded-xl p-6 flex items-start gap-4">
-          <div className="bg-red-100 rounded-full p-2 shrink-0">
-            <XCircle className="w-5 h-5 text-red-600" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-red-800 mb-1">Unable to load bookings</h3>
-            <p className="text-red-600 text-sm">{error}</p>
-            <button
-              onClick={fetchBookings}
-              className="mt-3 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm font-medium"
-            >
-              Try Again
-            </button>
-          </div>
-        </div>
-      </AdminLayout>
-    );
-  }
+  // Sort control, shown on both lists' toolbars.
+  const sortSelect = (
+    <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+      <span className="sr-only sm:not-sr-only">Sort</span>
+      <select
+        value={sortOrder}
+        onChange={(e) => setSortOrder(e.target.value)}
+        className="py-1.5 pl-2 pr-7 text-xs border border-slate-200 rounded-lg bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none"
+      >
+        {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
 
   return (
-    <AdminLayout title="Client Statements" subtitle={viewMode === 'booking' ? `${bookings.length} bookings` : `${clients.length} clients`} >
+    <AdminLayout title="Client Statements" subtitle={listTotal != null ? `${listTotal.toLocaleString()} ${viewMode === 'booking' ? 'bookings' : 'clients'}` : 'Loading…'} >
+
+      {error && (
+        <div className="mb-5 bg-red-50 border border-red-200 rounded-xl px-5 py-4 flex items-center gap-3">
+          <XCircle className="w-5 h-5 text-red-600 shrink-0" />
+          <p className="text-sm text-red-700 flex-1">Unable to load {viewMode === 'booking' ? 'bookings' : 'clients'}: {error}</p>
+          <button
+            onClick={viewMode === 'booking' ? fetchBookings : fetchClients}
+            className="px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700 text-xs font-medium"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
 
       {/* Mode toggle */}
       <div className="flex items-center gap-2 mb-5">
         <div className="inline-flex items-center gap-0.5 bg-slate-100 rounded-lg p-1">
           <button
-            onClick={() => { setViewMode('booking'); setSelectedClients(new Set()); }}
+            onClick={() => { setViewMode('booking'); setSelectedClients(new Map()); }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               viewMode === 'booking'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -971,7 +923,7 @@ const Statements = () => {
             Booking Mode
           </button>
           <button
-            onClick={() => { setViewMode('client'); setSelected(new Set()); }}
+            onClick={() => { setViewMode('client'); setSelected(new Map()); }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               viewMode === 'client'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -992,15 +944,15 @@ const Statements = () => {
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {(viewMode === 'booking' ? [
-            { label: 'Total Bookings', value: bookings.length, tint: 'bg-blue-50 text-blue-600', Icon: FileText },
-            { label: 'Active', value: bookings.filter((b) => b.status === 'ACTIVE').length, tint: 'bg-emerald-50 text-emerald-600', Icon: CheckCircle },
-            { label: 'Pending Termination', value: bookings.filter((b) => b.status === 'PENDING_TERMINATION').length, tint: 'bg-amber-50 text-amber-600', Icon: Clock },
-            { label: 'Terminated', value: bookings.filter((b) => b.status === 'TERMINATED').length, tint: 'bg-red-50 text-red-600', Icon: Activity },
+            { label: 'Total Bookings', value: (bookingCounts.ALL ?? 0).toLocaleString(), tint: 'bg-blue-50 text-blue-600', Icon: FileText },
+            { label: 'Active', value: (bookingCounts.ACTIVE ?? 0).toLocaleString(), tint: 'bg-emerald-50 text-emerald-600', Icon: CheckCircle },
+            { label: 'Bookings Overdue', value: (bookingCounts.with_overdue ?? 0).toLocaleString(), tint: 'bg-red-50 text-red-600', Icon: AlertTriangle },
+            { label: 'Total Overdue', value: `LKR ${fmt(bookingCounts.total_overdue)}`, tint: 'bg-rose-50 text-rose-600', Icon: Activity },
           ] : [
-            { label: 'Total Clients', value: clients.length, tint: 'bg-blue-50 text-blue-600', Icon: FileText },
-            { label: 'Active Clients', value: clients.filter((c) => c.is_active).length, tint: 'bg-emerald-50 text-emerald-600', Icon: CheckCircle },
-            { label: 'Inactive Clients', value: clients.filter((c) => !c.is_active).length, tint: 'bg-red-50 text-red-600', Icon: Activity },
-            { label: 'Statements in History', value: savedStatements.length, tint: 'bg-amber-50 text-amber-600', Icon: Clock },
+            { label: 'Total Clients', value: (clientCounts.ALL ?? 0).toLocaleString(), tint: 'bg-blue-50 text-blue-600', Icon: FileText },
+            { label: 'Clients Overdue', value: (clientCounts.with_overdue ?? 0).toLocaleString(), tint: 'bg-red-50 text-red-600', Icon: AlertTriangle },
+            { label: 'Total Overdue', value: `LKR ${fmt(clientCounts.total_overdue)}`, tint: 'bg-rose-50 text-rose-600', Icon: Activity },
+            { label: 'Statements in History', value: (clientCounts.statements_in_history ?? 0).toLocaleString(), tint: 'bg-amber-50 text-amber-600', Icon: Clock },
           ]
         ).map(({ label, value, tint, Icon }) => (
           <div key={label} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3.5">
@@ -1020,7 +972,7 @@ const Statements = () => {
         <div className="flex items-center gap-2 mb-4">
           <Calendar className="w-4 h-4 text-blue-600" />
           <h3 className="text-sm font-semibold text-slate-800">Statement Period</h3>
-          <span className="text-xs text-slate-400">— select a period to preview transactions inside each booking</span>
+          <span className="text-xs text-slate-400">— used by View, PDF and the bulk actions</span>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
@@ -1113,12 +1065,12 @@ const Statements = () => {
           <p className="mt-3 text-xs text-slate-500">
             Active period:{' '}
             <span className="font-semibold text-slate-700">{periodLabel}</span>
-            <span className="ml-2 text-slate-400">— click any booking below to expand transactions</span>
+            
           </p>
         )}
         {!hasActivePeriod && (
           <p className="mt-3 text-xs text-slate-400">
-            Select a month, enter a custom date range, or choose All Time to enable transaction previews.
+            No period selected: View shows all time. Select a period to generate statements in bulk.
           </p>
         )}
       </div>
@@ -1136,8 +1088,8 @@ const Statements = () => {
               Booking Statements
               <span className="ml-2 text-xs font-normal text-slate-400">
                 {hasActivePeriod
-                  ? '— click a row to expand transactions, or check to select'
-                  : '— select a period above to enable transaction previews'}
+                  ? '— click a row to see its statement history, or tick to select'
+                  : '— click a row to see its statement history'}
               </span>
             </h3>
           </div>
@@ -1162,11 +1114,12 @@ const Statements = () => {
                 >
                   {label}
                   <span className="ml-1 tabular-nums text-slate-400">
-                    {value === '' ? bookings.length : bookings.filter((b) => b.status === value).length}
+                    {(value === '' ? bookingCounts.ALL : bookingCounts[value]) ?? 0}
                   </span>
                 </button>
               ))}
             </div>
+            {sortSelect}
             {/* Search */}
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -1191,7 +1144,7 @@ const Statements = () => {
                 {selected.size} booking{selected.size > 1 ? 's' : ''} selected
               </span>
               <button
-                onClick={() => setSelected(new Set())}
+                onClick={() => setSelected(new Map())}
                 className="text-xs text-slate-400 hover:text-slate-600 underline"
               >
                 Clear
@@ -1228,7 +1181,12 @@ const Statements = () => {
         )}
 
         <div className="rounded-xl border border-slate-200 overflow-hidden bg-white divide-y divide-slate-100">
-          {filteredBookings.length === 0 ? (
+          {bookingsLoading && filteredBookings.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-40 gap-2">
+              <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+              <p className="text-sm text-slate-400">Loading bookings...</p>
+            </div>
+          ) : filteredBookings.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-40 gap-2">
               <FileText className="w-8 h-8 text-slate-200" />
               <p className="text-sm text-slate-400">{bookingSearch ? 'No bookings match your search' : 'No bookings found'}</p>
@@ -1236,28 +1194,22 @@ const Statements = () => {
           ) : (
             filteredBookings.map((booking) => {
               const isExpanded = expandedBookings.has(booking.booking_id);
-              const txData = clientTransactions[booking.client_profile_id];
               const dlKey = `${booking.booking_id}-download`;
               const ServiceIcon = getServiceIcon(booking.service_type);
-              const visibleCount = txVisible[booking.client_profile_id] || PAGE_SIZE;
-              const ledger = txData?.ledger || [];
-              const shownLedger = ledger.slice(0, visibleCount);
-              const hasMore = visibleCount < ledger.length;
-              const remaining = ledger.length - visibleCount;
 
               return (
                 <div key={booking.booking_id}>
                   {/* Booking header row — clickable to expand */}
                   <div
-                    onClick={() => toggleBooking(booking.booking_id, booking.client_profile_id)}
+                    onClick={() => toggleBooking(booking.booking_id)}
                     className={`px-5 py-4 flex items-start gap-4 cursor-pointer hover:bg-slate-50 transition-colors ${
-                      selected.has(booking.booking_id) ? 'bg-blue-50/40' : ''
+                      selected.has(booking.booking_id) ? 'bg-blue-50/40' : isExpanded ? 'bg-slate-50' : ''
                     }`}
                   >
                     {/* Checkbox */}
                     <div
                       className="pt-0.5 shrink-0"
-                      onClick={(e) => { e.stopPropagation(); toggleSelect(booking.booking_id); }}
+                      onClick={(e) => { e.stopPropagation(); toggleSelect(booking); }}
                     >
                       {selected.has(booking.booking_id)
                         ? <CheckSquare className="w-4 h-4 text-blue-600" />
@@ -1265,19 +1217,13 @@ const Statements = () => {
                     </div>
                     {/* Chevron */}
                     <div className="pt-0.5 text-slate-400 shrink-0">
-                      {hasActivePeriod ? (
-                        isExpanded ? (
-                          <ChevronDown className="w-4 h-4 text-blue-500" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )
-                      ) : (
-                        <ChevronRight className="w-4 h-4 opacity-30" />
-                      )}
+                      {isExpanded
+                        ? <ChevronDown className="w-4 h-4 text-blue-500" />
+                        : <ChevronRight className="w-4 h-4" />}
                     </div>
 
                     {/* Booking info grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-2 flex-1 min-w-0">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-6 gap-y-2 flex-1 min-w-0">
                       <div>
                         <p className="text-xs text-slate-400 mb-0.5">Client</p>
                         <p className="text-sm font-semibold text-slate-900 truncate"><ClientLink id={booking.client_profile_id}>{booking.client_name}</ClientLink></p>
@@ -1310,21 +1256,12 @@ const Statements = () => {
                       <div>
                         <p className="text-xs text-slate-400 mb-0.5">Start Date</p>
                         <p className="text-sm text-slate-900">{fmtDate(booking.start_date)}</p>
+                        {booking.booking_code && <p className="text-xs text-slate-500 font-mono">{booking.booking_code}</p>}
                       </div>
+                      <OverdueCell overdue={booking.overdue} lastDownloadedAt={booking.last_downloaded_at} />
                       <div>
                         <p className="text-xs text-slate-400 mb-0.5">Status</p>
                         {getStatusBadge(booking.status)}
-                        {/* Show summary hint when collapsed but data is cached */}
-                        {!isExpanded && txData && !txData.loading && txData.summary && (
-                          <p className="text-xs text-slate-400 mt-1">
-                            {ledger.length} txn
-                            {txData.summary.balance_due != null && (
-                              <> · Bal: <span className={Number(txData.summary.balance_due) > 0 ? 'text-rose-500' : 'text-emerald-600'}>
-                                LKR {fmt(txData.summary.balance_due)}
-                              </span></>
-                            )}
-                          </p>
-                        )}
                       </div>
                     </div>
 
@@ -1333,7 +1270,15 @@ const Statements = () => {
                       className="flex flex-col gap-1.5 shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button type="button" onClick={() => navigate(`/admin/bookings/${booking.booking_id}/detail`)}
+                      <button type="button"
+                        onClick={() => openPreview({
+                          clientId: booking.client_profile_id,
+                          title: booking.client_name || 'Client',
+                          subtitle: [booking.booking_code, booking.patient_name].filter(Boolean).join(' · '),
+                          bookingId: booking.booking_id,
+                          source: 'BOOKING',
+                          overdue: booking.overdue,
+                        })}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-200 transition-colors"
                       >
                         <Eye className="w-3 h-3" />
@@ -1347,129 +1292,29 @@ const Statements = () => {
                         {actionLoading[dlKey] ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
                         {actionLoading[dlKey] ? 'PDF...' : 'PDF'}
                       </button>
+                      <button type="button" onClick={() => toggleBooking(booking.booking_id)} aria-expanded={isExpanded}
+                        className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${isExpanded ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        <History className="w-3 h-3" />
+                        History{booking.history_count ? ` (${booking.history_count})` : ''}
+                      </button>
                     </div>
                   </div>
 
-                  {/* Transactions panel — only when expanded */}
+                  {/* Statement history — only when expanded */}
                   {isExpanded && (
-                    <div className="border-t border-slate-100 bg-slate-50">
-                      {/* Panel header with summary */}
-                      <div className="px-5 py-3 flex items-center justify-between border-b border-slate-100">
-                        <span className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                          Transactions · {periodLabel}
-                        </span>
-                        {txData?.summary && !txData.loading && (
-                          <div className="flex items-center gap-4 text-xs">
-                            <span className="text-slate-500">
-                              Opening: <span className="font-medium text-slate-700">LKR {fmt(txData.summary.opening_balance)}</span>
-                            </span>
-                            <span className="text-rose-600 font-medium">
-                              Invoiced: LKR {fmt(txData.summary.invoiced_amount)}
-                            </span>
-                            <span className="text-emerald-600 font-medium">
-                              Paid: LKR {fmt(txData.summary.amount_paid)}
-                            </span>
-                            <span className={`font-bold ${Number(txData.summary.balance_due) > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                              Balance: LKR {fmt(txData.summary.balance_due)}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Content */}
-                      {!txData || txData.loading ? (
-                        <div className="flex items-center justify-center gap-2 py-8">
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                          <span className="text-xs text-slate-400">Loading transactions...</span>
-                        </div>
-                      ) : txData.error ? (
-                        <div className="px-5 py-4 flex items-center gap-3">
-                          <XCircle className="w-4 h-4 text-red-400 shrink-0" />
-                          <span className="text-xs text-red-500">Failed to load: {txData.error}</span>
-                          <button
-                            onClick={() => fetchForClient(booking.client_profile_id)}
-                            className="text-xs text-blue-500 hover:underline ml-auto"
-                          >
-                            Retry
-                          </button>
-                        </div>
-                      ) : ledger.length === 0 ? (
-                        <div className="px-5 py-8 text-center">
-                          <FileText className="w-6 h-6 text-slate-200 mx-auto mb-2" />
-                          <p className="text-xs text-slate-400">No transactions in this period</p>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs">
-                              <thead>
-                                <tr className="bg-slate-100 text-slate-500 font-semibold uppercase tracking-wide">
-                                  <th className="px-5 py-2 text-left">Date</th>
-                                  <th className="px-5 py-2 text-left">Category</th>
-                                  <th className="px-5 py-2 text-left">Details</th>
-                                  <th className="px-5 py-2 text-right">Invoice (LKR)</th>
-                                  <th className="px-5 py-2 text-right">Payment (LKR)</th>
-                                  <th className="px-5 py-2 text-right">Balance (LKR)</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {shownLedger.map((tx) => (
-                                  <tr
-                                    key={tx.transaction_id}
-                                    className={
-                                      tx.row_type === 'INVOICE'
-                                        ? 'hover:bg-rose-50/60'
-                                        : 'hover:bg-emerald-50/60'
-                                    }
-                                  >
-                                    <td className="px-5 py-2 text-slate-600 whitespace-nowrap">{fmtDate(tx.date)}</td>
-                                    <td className="px-5 py-2 text-slate-600">{tx.label || tx.transactions || '—'}</td>
-                                    <StatementDetails tx={tx} />
-                                    <td className="px-5 py-2 text-right font-medium text-rose-600">
-                                      {tx.amount_invoiced ? fmt(tx.amount_invoiced) : '—'}
-                                      {tx.amount_invoiced ? <EditedAmountBadge record={tx} className="ml-1.5" /> : null}
-                                    </td>
-                                    <td className="px-5 py-2 text-right font-medium text-emerald-600">
-                                      {tx.amount_paid ? fmt(tx.amount_paid) : '—'}
-                                      {tx.amount_paid ? <EditedAmountBadge record={tx} className="ml-1.5" /> : null}
-                                    </td>
-                                    <td className="px-5 py-2 text-right font-medium text-slate-800">
-                                      {fmt(tx.balance)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-
-                          {/* Load more */}
-                          {hasMore && (
-                            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between">
-                              <span className="text-xs text-slate-400">
-                                Showing {shownLedger.length} of {ledger.length} transactions
-                              </span>
-                              <button
-                                onClick={() => loadMore(booking.client_profile_id, ledger.length)}
-                                className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1"
-                              >
-                                Load {Math.min(PAGE_SIZE, remaining)} more
-                                <ChevronDown className="w-3 h-3" />
-                              </button>
-                            </div>
-                          )}
-                          {!hasMore && ledger.length > PAGE_SIZE && (
-                            <div className="px-5 py-2 border-t border-slate-100">
-                              <span className="text-xs text-slate-400">All {ledger.length} transactions shown</span>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    <RowStatementHistory
+                      filter={{ booking_id: booking.booking_id }}
+                      adminToken={adminToken}
+                      refreshKey={historyTick}
+                      emptyText="No statements have been downloaded or sent for this booking yet."
+                    />
                   )}
                 </div>
               );
             })
           )}
+          <Pager pagination={bookingsMeta.pagination} onPage={setBookingPage} loading={bookingsLoading} noun="bookings" />
         </div>
       </div>}
 
@@ -1487,8 +1332,8 @@ const Statements = () => {
                 Client Statements
                 <span className="ml-2 text-xs font-normal text-slate-400">
                   {hasActivePeriod
-                    ? '— click a row to expand transactions, or check to select'
-                    : '— select a period above to enable transaction previews'}
+                    ? '— click a row to see its statement history, or tick to select'
+                    : '— click a row to see its statement history'}
                 </span>
               </h3>
             </div>
@@ -1511,11 +1356,12 @@ const Statements = () => {
                   >
                     {label}
                     <span className="ml-1 tabular-nums text-slate-400">
-                      {value === '' ? clients.length : value === 'active' ? clients.filter(c => c.is_active).length : clients.filter(c => !c.is_active).length}
+                      {((value === '' ? clientCounts.ALL : clientCounts[value]) ?? 0).toLocaleString()}
                     </span>
                   </button>
                 ))}
               </div>
+              {sortSelect}
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -1540,7 +1386,7 @@ const Statements = () => {
                   {selectedClients.size} client{selectedClients.size > 1 ? 's' : ''} selected
                 </span>
                 <button
-                  onClick={() => setSelectedClients(new Set())}
+                  onClick={() => setSelectedClients(new Map())}
                   className="text-xs text-slate-400 hover:text-slate-600 underline"
                 >
                   Clear
@@ -1577,7 +1423,7 @@ const Statements = () => {
           )}
 
           <div className="rounded-xl border border-slate-200 overflow-hidden bg-white divide-y divide-slate-100">
-            {clientsLoading ? (
+            {clientsLoading && filteredClients.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-40 gap-2">
                 <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
                 <p className="text-sm text-slate-400">Loading clients...</p>
@@ -1590,27 +1436,21 @@ const Statements = () => {
             ) : (
               filteredClients.map((client) => {
                 const isExpanded = expandedBookings.has(client.client_profile_id);
-                const txData = clientTransactions[client.client_profile_id];
                 const dlKey = `${client.client_profile_id}-download`;
-                const visibleCount = txVisible[client.client_profile_id] || PAGE_SIZE;
-                const ledger = txData?.ledger || [];
-                const shownLedger = ledger.slice(0, visibleCount);
-                const hasMore = visibleCount < ledger.length;
-                const remaining = ledger.length - visibleCount;
 
                 return (
                   <div key={client.client_profile_id}>
                     {/* Client header row — clickable to expand */}
                     <div
-                      onClick={() => toggleBooking(client.client_profile_id, client.client_profile_id)}
+                      onClick={() => toggleBooking(client.client_profile_id)}
                       className={`px-5 py-4 flex items-start gap-4 cursor-pointer hover:bg-slate-50 transition-colors ${
-                        selectedClients.has(client.client_profile_id) ? 'bg-blue-50/40' : ''
+                        selectedClients.has(client.client_profile_id) ? 'bg-blue-50/40' : isExpanded ? 'bg-slate-50' : ''
                       }`}
                     >
                       {/* Checkbox */}
                       <div
                         className="pt-0.5 shrink-0"
-                        onClick={(e) => { e.stopPropagation(); toggleClientSelect(client.client_profile_id); }}
+                        onClick={(e) => { e.stopPropagation(); toggleClientSelect(client); }}
                       >
                         {selectedClients.has(client.client_profile_id)
                           ? <CheckSquare className="w-4 h-4 text-blue-600" />
@@ -1618,17 +1458,13 @@ const Statements = () => {
                       </div>
                       {/* Chevron */}
                       <div className="pt-0.5 text-slate-400 shrink-0">
-                        {hasActivePeriod ? (
-                          isExpanded
-                            ? <ChevronDown className="w-4 h-4 text-blue-500" />
-                            : <ChevronRight className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 opacity-30" />
-                        )}
+                        {isExpanded
+                          ? <ChevronDown className="w-4 h-4 text-blue-500" />
+                          : <ChevronRight className="w-4 h-4" />}
                       </div>
 
                       {/* Client info grid */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-2 flex-1 min-w-0">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-2 flex-1 min-w-0">
                         <div>
                           <p className="text-xs text-slate-400 mb-0.5">Client</p>
                           <p className="text-sm font-semibold text-slate-900 truncate"><ClientLink id={client.client_profile_id}>{client.honorific ? `${client.honorific} ` : ''}{client.full_name}</ClientLink></p>
@@ -1655,17 +1491,8 @@ const Statements = () => {
                         <div>
                           <p className="text-xs text-slate-400 mb-0.5">Address</p>
                           <p className="text-sm text-slate-900 truncate">{client.primary_address || '—'}</p>
-                          {!isExpanded && txData && !txData.loading && txData.summary && (
-                            <p className="text-xs text-slate-400 mt-1">
-                              {ledger.length} txn
-                              {txData.summary.balance_due != null && (
-                                <> · Bal: <span className={Number(txData.summary.balance_due) > 0 ? 'text-rose-500' : 'text-emerald-600'}>
-                                  LKR {fmt(txData.summary.balance_due)}
-                                </span></>
-                              )}
-                            </p>
-                          )}
                         </div>
+                        <OverdueCell overdue={client.overdue} lastDownloadedAt={client.last_downloaded_at} />
                       </div>
 
                       {/* Action buttons */}
@@ -1673,12 +1500,19 @@ const Statements = () => {
                         className="flex flex-col gap-1.5 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <Link to={`/admin/users/${client.client_profile_id}/detail`} onClick={(e) => e.stopPropagation()}
+                        <button type="button"
+                          onClick={() => openPreview({
+                            clientId: client.client_profile_id,
+                            title: withHonorific(client.honorific, client.full_name) || 'Client',
+                            subtitle: client.client_code,
+                            source: 'CLIENT',
+                            overdue: client.overdue,
+                          })}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-200 transition-colors"
                         >
                           <Eye className="w-3 h-3" />
                           View
-                        </Link>
+                        </button>
                         <button
                           onClick={() => handleClientDownload(client)}
                           disabled={actionLoading[dlKey]}
@@ -1687,141 +1521,66 @@ const Statements = () => {
                           {actionLoading[dlKey] ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
                           {actionLoading[dlKey] ? 'PDF...' : 'PDF'}
                         </button>
+                        <button type="button" onClick={() => toggleBooking(client.client_profile_id)} aria-expanded={isExpanded}
+                          className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${isExpanded ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                        >
+                          <History className="w-3 h-3" />
+                          History{client.history_count ? ` (${client.history_count})` : ''}
+                        </button>
                       </div>
                     </div>
 
-                    {/* Transactions panel — only when expanded */}
+                    {/* Statement history — only when expanded */}
                     {isExpanded && (
-                      <div className="border-t border-slate-100 bg-slate-50">
-                        <div className="px-5 py-3 flex items-center justify-between border-b border-slate-100">
-                          <span className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                            Transactions · {periodLabel}
-                          </span>
-                          {txData?.summary && !txData.loading && (
-                            <div className="flex items-center gap-4 text-xs">
-                              <span className="text-slate-500">
-                                Opening: <span className="font-medium text-slate-700">LKR {fmt(txData.summary.opening_balance)}</span>
-                              </span>
-                              <span className="text-rose-600 font-medium">
-                                Invoiced: LKR {fmt(txData.summary.invoiced_amount)}
-                              </span>
-                              <span className="text-emerald-600 font-medium">
-                                Paid: LKR {fmt(txData.summary.amount_paid)}
-                              </span>
-                              <span className={`font-bold ${Number(txData.summary.balance_due) > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                                Balance: LKR {fmt(txData.summary.balance_due)}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        {!txData || txData.loading ? (
-                          <div className="flex items-center justify-center gap-2 py-8">
-                            <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                            <span className="text-xs text-slate-400">Loading transactions...</span>
-                          </div>
-                        ) : txData.error ? (
-                          <div className="px-5 py-4 flex items-center gap-3">
-                            <XCircle className="w-4 h-4 text-red-400 shrink-0" />
-                            <span className="text-xs text-red-500">Failed to load: {txData.error}</span>
-                            <button
-                              onClick={() => fetchForClient(client.client_profile_id)}
-                              className="text-xs text-blue-500 hover:underline ml-auto"
-                            >
-                              Retry
-                            </button>
-                          </div>
-                        ) : ledger.length === 0 ? (
-                          <div className="px-5 py-8 text-center">
-                            <FileText className="w-6 h-6 text-slate-200 mx-auto mb-2" />
-                            <p className="text-xs text-slate-400">No transactions in this period</p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-xs">
-                                <thead>
-                                  <tr className="bg-slate-100 text-slate-500 font-semibold uppercase tracking-wide">
-                                    <th className="px-5 py-2 text-left">Date</th>
-                                    <th className="px-5 py-2 text-left">Category</th>
-                                    <th className="px-5 py-2 text-left">Details</th>
-                                    <th className="px-5 py-2 text-right">Invoice (LKR)</th>
-                                    <th className="px-5 py-2 text-right">Payment (LKR)</th>
-                                    <th className="px-5 py-2 text-right">Balance (LKR)</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                  {shownLedger.map((tx) => (
-                                    <tr
-                                      key={tx.transaction_id}
-                                      className={tx.row_type === 'INVOICE' ? 'hover:bg-rose-50/60' : 'hover:bg-emerald-50/60'}
-                                    >
-                                      <td className="px-5 py-2 text-slate-600 whitespace-nowrap">{fmtDate(tx.date)}</td>
-                                      <td className="px-5 py-2 text-slate-600">{tx.label || tx.transactions || '—'}</td>
-                                      <StatementDetails tx={tx} />
-                                      <td className="px-5 py-2 text-right font-medium text-rose-600">
-                                        {tx.amount_invoiced ? fmt(tx.amount_invoiced) : '—'}
-                                        {tx.amount_invoiced ? <EditedAmountBadge record={tx} className="ml-1.5" /> : null}
-                                      </td>
-                                      <td className="px-5 py-2 text-right font-medium text-emerald-600">
-                                        {tx.amount_paid ? fmt(tx.amount_paid) : '—'}
-                                        {tx.amount_paid ? <EditedAmountBadge record={tx} className="ml-1.5" /> : null}
-                                      </td>
-                                      <td className="px-5 py-2 text-right font-semibold text-slate-800">
-                                        {fmt(tx.balance)}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                            {hasMore && (
-                              <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between">
-                                <span className="text-xs text-slate-400">
-                                  Showing {shownLedger.length} of {ledger.length} transactions
-                                </span>
-                                <button
-                                  onClick={() => loadMore(client.client_profile_id, ledger.length)}
-                                  className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1"
-                                >
-                                  Load {Math.min(PAGE_SIZE, remaining)} more
-                                  <ChevronDown className="w-3 h-3" />
-                                </button>
-                              </div>
-                            )}
-                            {!hasMore && ledger.length > PAGE_SIZE && (
-                              <div className="px-5 py-2 border-t border-slate-100">
-                                <span className="text-xs text-slate-400">All {ledger.length} transactions shown</span>
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </div>
+                      <RowStatementHistory
+                        filter={{ client_id: client.client_profile_id }}
+                        adminToken={adminToken}
+                        refreshKey={historyTick}
+                        emptyText="No statements have been downloaded or sent for this client yet."
+                      />
                     )}
                   </div>
                 );
               })
             )}
+            <Pager pagination={clientsMeta.pagination} onPage={setClientPage} loading={clientsLoading} noun="clients" />
           </div>
         </div>
       )}
 
       {/* Statement History */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        {/* History header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        {/* History header — click to show / hide (collapsed by default) */}
+        <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 ${historyOpen ? 'border-b border-slate-200' : ''}`}>
           <div className="flex items-center gap-2 shrink-0">
-            <button onClick={toggleAllHistory} className="p-0.5 text-slate-400 hover:text-blue-600 transition-colors">
-              {allHistoryChecked
-                ? <CheckSquare className="w-4 h-4 text-blue-600" />
-                : <Square className="w-4 h-4" />}
+            {historyOpen && (
+              <button onClick={toggleAllHistory} className="p-0.5 text-slate-400 hover:text-blue-600 transition-colors" aria-label="Select all on this page">
+                {allHistoryChecked
+                  ? <CheckSquare className="w-4 h-4 text-blue-600" />
+                  : <Square className="w-4 h-4" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((o) => !o)}
+              aria-expanded={historyOpen}
+              className="flex items-center gap-2 text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {historyOpen ? <ChevronDown className="w-4 h-4 text-blue-500" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Statement History
+                  <span className="ml-2 text-xs font-normal text-slate-400">
+                    {(historyPagination?.total ?? (viewMode === 'booking' ? bookingCounts : clientCounts).statements_in_history ?? 0).toLocaleString()}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {historyOpen ? 'All statements generated through the system' : 'Click to show all statements generated through the system'}
+                </p>
+              </div>
             </button>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">Statement History</h3>
-              <p className="text-xs text-slate-400 mt-0.5">All statements generated through the system</p>
-            </div>
           </div>
-          <div className="flex items-center gap-2 ml-auto">
+          {historyOpen && <div className="flex items-center gap-2 ml-auto">
             <div className="flex items-center gap-0.5 bg-slate-100 rounded-lg p-1">
               {[
                 { label: 'All', value: '' },
@@ -1858,9 +1617,10 @@ const Statements = () => {
               <Activity className="w-3.5 h-3.5" />
               Refresh
             </button>
-          </div>
+          </div>}
         </div>
 
+        {historyOpen && <>
         {/* History selection action bar */}
         {selectedHistory.size > 0 && (
           <div className="flex items-center justify-between gap-3 px-6 py-2.5 bg-blue-50 border-b border-blue-100">
@@ -1869,7 +1629,7 @@ const Statements = () => {
                 {selectedHistory.size} statement{selectedHistory.size > 1 ? 's' : ''} selected
               </span>
               <button
-                onClick={() => setSelectedHistory(new Set())}
+                onClick={() => setSelectedHistory(new Map())}
                 className="text-xs text-slate-400 hover:text-slate-600 underline"
               >
                 Clear
@@ -1894,7 +1654,7 @@ const Statements = () => {
           </div>
         )}
 
-        {historyLoading ? (
+        {historyLoading && filteredHistory.length === 0 ? (
           <div className="flex items-center justify-center h-32">
             <Loader2 className="w-6 h-6 animate-spin text-blue-500" />
           </div>
@@ -1921,7 +1681,7 @@ const Statements = () => {
                   <tr key={s.statement_id} className={`hover:bg-slate-50 ${selectedHistory.has(s.statement_id) ? 'bg-blue-50/40' : ''}`}>
                     <td className="pl-5 py-3 w-8">
                       <button
-                        onClick={() => toggleSelectHistory(s.statement_id)}
+                        onClick={() => toggleSelectHistory(s)}
                         className="text-slate-300 hover:text-blue-600 transition-colors"
                       >
                         {selectedHistory.has(s.statement_id)
@@ -1932,7 +1692,10 @@ const Statements = () => {
                     <td className="px-5 py-3">
                       <span className="font-mono text-xs text-slate-500">{s.statement_code}</span>
                     </td>
-                    <td className="px-5 py-3 text-sm font-semibold text-slate-900"><ClientLink id={s.client_id}>{s.client_name || '—'}</ClientLink></td>
+                    <td className="px-5 py-3 text-sm font-semibold text-slate-900">
+                      <ClientLink id={s.client_id}>{s.client_name || '—'}</ClientLink>
+                      {s.booking_code && <p className="text-xs font-normal font-mono text-slate-400">{s.booking_code}</p>}
+                    </td>
                     <td className="px-5 py-3 text-xs text-slate-600 whitespace-nowrap">
                       {fmtDate(s.period_start)} – {fmtDate(s.period_end)}
                     </td>
@@ -2014,7 +1777,21 @@ const Statements = () => {
             </table>
           </div>
         )}
+        <Pager pagination={historyPagination} onPage={setHistoryPage} loading={historyLoading} noun="statements" />
+        </>}
       </div>
+
+      {/* Statement preview dialog (View) */}
+      {previewTarget && (
+        <StatementPreviewModal
+          target={previewTarget}
+          params={periodParams}
+          periodLabel={periodLabel}
+          adminToken={adminToken}
+          onClose={() => setPreviewTarget(null)}
+          onDownloaded={afterHistoryChange}
+        />
+      )}
 
       {/* Bookings bulk action modal */}
       {bulkAction && (
@@ -2031,8 +1808,8 @@ const Statements = () => {
           adminToken={adminToken}
           onClose={() => setBulkAction(null)}
           onSuccess={() => {
-            setSelected(new Set());
-            fetchSavedStatements();
+            setSelected(new Map());
+            afterHistoryChange();
           }}
         />
       )}
@@ -2045,8 +1822,8 @@ const Statements = () => {
           adminToken={adminToken}
           onClose={() => setHistoryBulkAction(null)}
           onSuccess={() => {
-            setSelectedHistory(new Set());
-            fetchSavedStatements();
+            setSelectedHistory(new Map());
+            afterHistoryChange();
           }}
         />
       )}
@@ -2066,8 +1843,8 @@ const Statements = () => {
           adminToken={adminToken}
           onClose={() => setClientBulkAction(null)}
           onSuccess={() => {
-            setSelectedClients(new Set());
-            fetchSavedStatements();
+            setSelectedClients(new Map());
+            afterHistoryChange();
           }}
         />
       )}

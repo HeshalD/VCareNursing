@@ -5,19 +5,29 @@ const { uploadBufferToS3 } = require('../config/s3Config');
 const { sendClientBookingStatement } = require('../utils/metaWhatsapp');
 const { logActivity } = require('../utils/activityLogger');
 const { billingName: billingNameOf } = require('../utils/clientName');
+const { clientOverdueTableSql, bookingOverdueTableSql } = require('../services/clientFinancials');
 
 async function getActorName(userId) {
     const result = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [userId]);
     return result.rows[0]?.full_name || 'Admin';
 }
 
-async function saveStatementRecord({ client_id, period_start, period_end, opening_balance, total_invoiced, total_paid, balance_due, pdf_url, delivery_method, generated_by, statement_source }) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A booking id is only recorded for a booking-mode statement, and only if it is a real booking of this client.
+const bookingIdFor = async (req, client_id) => {
+    const id = req.body?.booking_id;
+    if ((req.body?.statement_source || 'BOOKING') !== 'BOOKING' || !id || !UUID_RE.test(String(id))) return null;
+    const r = await db.query('SELECT 1 FROM bookings WHERE booking_id = $1 AND client_id = $2', [id, client_id]);
+    return r.rowCount ? id : null;
+};
+
+async function saveStatementRecord({ client_id, booking_id, period_start, period_end, opening_balance, total_invoiced, total_paid, balance_due, pdf_url, delivery_method, generated_by, statement_source }) {
     try {
         await db.query(
             `INSERT INTO saved_statements
-               (client_id, period_start, period_end, opening_balance, total_invoiced, total_paid, balance_due, pdf_url, delivery_method, generated_by, statement_source)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [client_id, toColomboDay(period_start), toColomboDay(period_end), opening_balance, total_invoiced, total_paid, balance_due, pdf_url || null, delivery_method, generated_by || null, statement_source || 'BOOKING']
+               (client_id, period_start, period_end, opening_balance, total_invoiced, total_paid, balance_due, pdf_url, delivery_method, generated_by, statement_source, booking_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [client_id, toColomboDay(period_start), toColomboDay(period_end), opening_balance, total_invoiced, total_paid, balance_due, pdf_url || null, delivery_method, generated_by || null, statement_source || 'BOOKING', booking_id || null]
         );
     } catch (err) {
         console.error('saveStatementRecord failed (non-fatal):', err.message);
@@ -107,42 +117,70 @@ exports.deleteStatement = async (req, res) => {
     }
 };
 
+// Escape LIKE wildcards in user-supplied search text.
+const escapeLike = (v) => String(v).replace(/[\\%_]/g, (m) => `\\${m}`);
+
+// GET /statement/saved — statement history. Filters: client_id, booking_id, source (BOOKING|CLIENT),
+// search (client name/code, statement code, booking code, delivery method), page/limit.
 exports.getSavedStatements = async (req, res) => {
-    const { client_id, page = 1, limit = 50 } = req.query;
+    const { client_id, booking_id, source, search, page = 1, limit = 50 } = req.query;
     try {
         const params = [];
         const conditions = [];
 
         if (client_id) {
+            if (!UUID_RE.test(String(client_id))) return res.status(400).json({ message: 'Invalid client_id.' });
             params.push(client_id);
             conditions.push(`ss.client_id = $${params.length}`);
+        }
+        if (booking_id) {
+            if (!UUID_RE.test(String(booking_id))) return res.status(400).json({ message: 'Invalid booking_id.' });
+            params.push(booking_id);
+            conditions.push(`ss.booking_id = $${params.length}`);
+        }
+        if (source === 'BOOKING' || source === 'CLIENT') {
+            params.push(source);
+            conditions.push(`COALESCE(ss.statement_source, 'BOOKING') = $${params.length}`);
+        }
+        const q = String(search || '').trim();
+        if (q) {
+            params.push(`%${escapeLike(q)}%`);
+            const i = params.length;
+            conditions.push(`(cp.full_name ILIKE $${i} OR cp.client_code ILIKE $${i} OR ss.statement_code ILIKE $${i}
+                              OR b.booking_code ILIKE $${i} OR ss.delivery_method ILIKE $${i})`);
         }
 
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
         const pageNum = Math.max(1, parseInt(page) || 1);
         const limitNum = Math.min(100, Math.max(1, parseInt(limit) || 50));
         const offset = (pageNum - 1) * limitNum;
+        const fromSql = `FROM saved_statements ss
+                 LEFT JOIN client_profiles cp ON cp.client_profile_id = ss.client_id
+                 LEFT JOIN bookings b ON b.booking_id = ss.booking_id`;
 
         const [rows, countRes] = await Promise.all([
             db.query(
-                `SELECT ss.*, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name
-                 FROM saved_statements ss
-                 LEFT JOIN client_profiles cp ON cp.client_profile_id = ss.client_id
+                `SELECT ss.*,
+                        -- plain calendar days (a DATE serialised as a timestamp shifts a day in UTC+5:30)
+                        ss.period_start::text AS period_start, ss.period_end::text AS period_end,
+                        NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
+                        cp.client_code, b.booking_code,
+                        (SELECT ist.full_name FROM internal_staff ist WHERE ist.user_id = ss.generated_by LIMIT 1) AS generated_by_name
+                 ${fromSql}
                  ${whereClause}
                  ORDER BY ss.created_at DESC
                  LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
                 [...params, limitNum, offset]
             ),
-            db.query(
-                `SELECT COUNT(*) FROM saved_statements ss ${whereClause}`,
-                params
-            ),
+            db.query(`SELECT COUNT(*) ${fromSql} ${whereClause}`, params),
         ]);
 
+        const total = parseInt(countRes.rows[0].count);
         return res.status(200).json({
             status: 'success',
             data: rows.rows,
-            total: parseInt(countRes.rows[0].count),
+            total,
+            pagination: { page: pageNum, limit: limitNum, total, total_pages: Math.max(1, Math.ceil(total / limitNum)) },
         });
     } catch (error) {
         console.error('getSavedStatements error:', error);
@@ -230,10 +268,12 @@ exports.getClientStatement = async (req, res) => {
     const { start_date, end_date } = normalizeDateRange(req);
 
     try {
-        const { openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines } = await buildStatementPayload(client_id, start_date, end_date);
+        const { clientName, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines } = await buildStatementPayload(client_id, start_date, end_date);
 
         // 4. Send formatted data to frontend or PDF generator
         res.status(200).json({
+            client_name: clientName, // the billing name, as the PDF prints it
+
             account_summary: {
                 opening_balance: openingBalance,
                 invoiced_amount: totalInvoiced,
@@ -263,6 +303,7 @@ exports.downloadClientStatement = async (req, res) => {
 
     try {
         console.log("🚀 Starting PDF generation for client:", client_id);
+        const booking_id = await bookingIdFor(req, client_id);
         console.time("database-queries");
         
         const { clientName, clientMobile, openingBalance, totalInvoiced, totalPaid, currentBalance, statementLines, pdfData } = await buildStatementPayload(client_id, start_date, end_date);
@@ -288,12 +329,11 @@ exports.downloadClientStatement = async (req, res) => {
             'Content-Length': pdfBuffer.length
         });
 
-        res.status(200).send(pdfBuffer);
-        console.timeEnd("response-send");
-        console.log("🎉 PDF sent successfully!");
-
-        saveStatementRecord({
+        // Saved BEFORE the response so the history (and "Last downloaded") is already there when
+        // the page re-fetches it. saveStatementRecord never throws.
+        await saveStatementRecord({
             client_id,
+            booking_id,
             period_start: start_date,
             period_end: end_date,
             opening_balance: openingBalance,
@@ -305,6 +345,10 @@ exports.downloadClientStatement = async (req, res) => {
             generated_by: req.user?.user_id || null,
             statement_source: req.body?.statement_source || 'BOOKING',
         });
+
+        res.status(200).send(pdfBuffer);
+        console.timeEnd("response-send");
+        console.log("🎉 PDF sent successfully!");
 
         const actionType = req.body?.action_intent === 'generate' ? 'STATEMENT_GENERATED' : 'STATEMENT_DOWNLOADED';
         getActorName(req.user?.user_id).then(actorName => logActivity({
@@ -484,8 +528,9 @@ exports.sendClientStatementToWhatsApp = async (req, res) => {
             filename
         );
 
-        saveStatementRecord({
+        await saveStatementRecord({
             client_id,
+            booking_id: await bookingIdFor(req, client_id),
             period_start: start_date,
             period_end: end_date,
             opening_balance: openingBalance,
@@ -516,5 +561,143 @@ exports.sendClientStatementToWhatsApp = async (req, res) => {
     } catch (error) {
         console.error('Error sending statement via WhatsApp:', error);
         return res.status(500).json({ message: 'Failed to send statement via WhatsApp' });
+    }
+};
+
+// GET /statement/overview — the admin Statements page list, paginated on the server.
+//   mode   = booking | client
+//   sort   = overdue_desc (default) | overdue_asc | recent
+//   search, status (booking status | client active/inactive), page, limit (max 100)
+// Each row carries its overdue figure (client mode: the client page's Overdue Amount; booking mode:
+// the booking page's overdue), when a statement was last downloaded, and how many are in its history.
+// Booking rows count only statements made from that booking row (saved_statements.booking_id).
+const OVERVIEW_ORDER = {
+    overdue_desc: 'overdue DESC, created_at DESC',
+    overdue_asc: 'overdue ASC, created_at DESC',
+    recent: 'created_at DESC',
+};
+const BOOKING_STATUSES = ['ACTIVE', 'COMPLETED', 'TERMINATED', 'PENDING_TERMINATION'];
+
+exports.getStatementOverview = async (req, res) => {
+    try {
+        const mode = req.query.mode === 'client' ? 'client' : 'booking';
+        const orderSql = OVERVIEW_ORDER[req.query.sort] || OVERVIEW_ORDER.overdue_desc;
+        const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+        const offset = (page - 1) * limit;
+        const search = String(req.query.search || '').trim();
+        const status = String(req.query.status || '');
+        const salespersonId = req.user?.salesperson_id || null;
+
+        const params = [];
+        const where = [];
+        if (salespersonId) {
+            params.push(salespersonId);
+            where.push(mode === 'client'
+                ? `cp.client_profile_id IN (SELECT client_id FROM client_salesperson_assignments WHERE salesperson_id = $${params.length})`
+                : `b.booking_id IN (SELECT booking_id FROM booking_salesperson_assignments WHERE salesperson_id = $${params.length})`);
+        }
+        if (search) {
+            params.push(`%${escapeLike(search)}%`);
+            const i = params.length;
+            where.push(mode === 'client'
+                ? `(cp.full_name ILIKE $${i} OR cp.client_code ILIKE $${i} OR u.email ILIKE $${i} OR u.mobile_number ILIKE $${i} OR cp.client_type::text ILIKE $${i})`
+                : `(b.booking_code ILIKE $${i} OR c.full_name ILIKE $${i} OR c.client_code ILIKE $${i} OR uc.mobile_number ILIKE $${i}
+                    OR p.full_name ILIKE $${i} OR s.full_name ILIKE $${i} OR b.service_type::text ILIKE $${i})`);
+        }
+        // Counts per status ignore the status filter (they label the filter pills).
+        const countWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const countParams = [...params];
+        if (mode === 'client') {
+            if (status === 'active') where.push('u.is_active = true');
+            if (status === 'inactive') where.push('u.is_active IS NOT TRUE');
+        } else if (BOOKING_STATUSES.includes(status)) {
+            params.push(status);
+            where.push(`b.status::text = $${params.length}`);
+        }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        params.push(limit, offset);
+        const pageParams = `LIMIT $${params.length - 1} OFFSET $${params.length}`;
+
+        let listSql;
+        let countSql;
+        if (mode === 'client') {
+            const from = `FROM client_profiles cp
+                JOIN users u ON u.user_id = cp.user_id
+                LEFT JOIN ${clientOverdueTableSql()} od ON od.client_id = cp.client_profile_id`;
+            listSql = `
+                WITH rows AS (
+                    SELECT cp.client_profile_id, cp.client_code, cp.honorific, cp.full_name, cp.client_type,
+                           cp.primary_address, u.is_active, cp.created_at, u.email, u.mobile_number,
+                           COALESCE(od.overdue, 0)::float AS overdue
+                    ${from}
+                    ${whereSql}
+                )
+                SELECT rows.*,
+                       (SELECT MAX(ss.created_at) FROM saved_statements ss
+                         WHERE ss.client_id = rows.client_profile_id AND ss.delivery_method = 'DOWNLOAD') AS last_downloaded_at,
+                       (SELECT COUNT(*)::int FROM saved_statements ss WHERE ss.client_id = rows.client_profile_id) AS history_count,
+                       COUNT(*) OVER()::int AS total_count
+                FROM rows
+                ORDER BY ${orderSql}, client_profile_id
+                ${pageParams}`;
+            countSql = `
+                SELECT COUNT(*)::int AS "ALL",
+                       COUNT(*) FILTER (WHERE u.is_active = true)::int AS active,
+                       COUNT(*) FILTER (WHERE u.is_active IS NOT TRUE)::int AS inactive,
+                       COUNT(*) FILTER (WHERE COALESCE(od.overdue, 0) > 0)::int AS with_overdue,
+                       COALESCE(SUM(od.overdue), 0)::float AS total_overdue
+                ${from} ${countWhere}`;
+        } else {
+            const from = `FROM bookings b
+                LEFT JOIN client_profiles c ON c.client_profile_id = b.client_id
+                LEFT JOIN users uc ON uc.user_id = c.user_id
+                LEFT JOIN patient_profiles p ON p.patient_id = b.patient_id
+                LEFT JOIN staff_profiles s ON s.staff_profile_id = b.assigned_staff_id
+                LEFT JOIN users us ON us.user_id = s.user_id
+                LEFT JOIN ${bookingOverdueTableSql()} od ON od.booking_id = b.booking_id`;
+            listSql = `
+                WITH rows AS (
+                    SELECT b.booking_id, b.booking_code, b.service_type, b.service_model, b.start_date, b.status, b.created_at,
+                           c.client_profile_id, c.client_code,
+                           NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name,
+                           uc.mobile_number AS client_mobile,
+                           p.patient_id, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') AS patient_name, p.age AS patient_age,
+                           s.staff_profile_id, s.full_name AS staff_name, us.mobile_number AS staff_mobile,
+                           COALESCE(od.overdue, 0)::float AS overdue
+                    ${from}
+                    ${whereSql}
+                )
+                SELECT rows.*,
+                       (SELECT MAX(ss.created_at) FROM saved_statements ss
+                         WHERE ss.booking_id = rows.booking_id AND ss.delivery_method = 'DOWNLOAD') AS last_downloaded_at,
+                       (SELECT COUNT(*)::int FROM saved_statements ss WHERE ss.booking_id = rows.booking_id) AS history_count,
+                       COUNT(*) OVER()::int AS total_count
+                FROM rows
+                ORDER BY ${orderSql}, booking_id
+                ${pageParams}`;
+            countSql = `
+                SELECT COUNT(*)::int AS "ALL",
+                       ${BOOKING_STATUSES.map((st) => `COUNT(*) FILTER (WHERE b.status::text = '${st}')::int AS "${st}"`).join(',\n                       ')},
+                       COUNT(*) FILTER (WHERE COALESCE(od.overdue, 0) > 0)::int AS with_overdue,
+                       COALESCE(SUM(od.overdue), 0)::float AS total_overdue
+                ${from} ${countWhere}`;
+        }
+
+        const [listRes, countRes, historyRes] = await Promise.all([
+            db.query(listSql, params),
+            db.query(countSql, countParams),
+            db.query('SELECT COUNT(*)::int AS n FROM saved_statements'),
+        ]);
+        const total = listRes.rows[0]?.total_count ?? 0;
+        return res.status(200).json({
+            status: 'success',
+            data: listRes.rows.map(({ total_count, ...r }) => r),
+            counts: { ...countRes.rows[0], statements_in_history: historyRes.rows[0].n },
+            pagination: { page, limit, total, total_pages: Math.max(1, Math.ceil(total / limit)) },
+        });
+    } catch (error) {
+        console.error('getStatementOverview error:', error);
+        return res.status(500).json({ message: 'Failed to load statements overview.' });
     }
 };

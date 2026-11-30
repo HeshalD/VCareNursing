@@ -549,6 +549,28 @@ function toPdfData(clientName, st) {
   };
 }
 
+/**
+ * A revoked day leaves its invoice on the ledger plus a "Reversal of …" credit note that cancels it.
+ * Statements leave out both, so the day reads as never billed. Only a full cancellation is dropped
+ * (credit note amount == invoice amount): the pair adds +R and −R, so every balance stays exactly
+ * the same. A partial reversal stays visible, because removing it would change the balance.
+ * Any refund row that came with it (bank refund) stays: it matches the payment that is still shown.
+ * Pure.
+ */
+function dropRevokedInvoices(classifiedRows) {
+  const invoices = new Map();
+  for (const r of classifiedRows) if (r.kind === KIND.INVOICE) invoices.set(String(r.transaction_id), r);
+  const drop = new Set();
+  for (const r of classifiedRows) {
+    if (r.kind !== KIND.CREDIT_NOTE || !r.reverses_transaction_id) continue;
+    const inv = invoices.get(String(r.reverses_transaction_id));
+    if (!inv || drop.has(inv) || inv.amount !== r.amount) continue;
+    drop.add(inv);
+    drop.add(r);
+  }
+  return drop.size ? classifiedRows.filter((r) => !drop.has(r)) : classifiedRows;
+}
+
 /** Loads + classifies + builds. `start`/`end` may be dates or ISO strings. */
 async function getClientStatementData(clientId, startValue, endValue) {
   const start = toColomboDay(startValue);
@@ -562,12 +584,12 @@ async function getClientStatementData(clientId, startValue, endValue) {
     if (u) unclassified.add(u);
   }
   if (unclassified.size) console.warn('[statement] unclassified ledger rows hidden:', [...unclassified].join(', '), 'client', clientId);
-  return { ...buildStatement(classified, { start, end }), start, end };
+  return { ...buildStatement(dropRevokedInvoices(classified), { start, end }), start, end };
 }
 
 module.exports = {
   KIND, LABEL,
   fmtMoney, fmtDay, toColomboDay, toCents,
-  classifyRow, buildStatement, mergeSharedReceipts, toPdfData,
+  classifyRow, buildStatement, mergeSharedReceipts, toPdfData, dropRevokedInvoices,
   loadLedgerRows, getClientStatementData,
 };

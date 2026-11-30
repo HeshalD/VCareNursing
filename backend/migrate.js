@@ -2411,6 +2411,11 @@ async function runMigration() {
   `);
 
   await db.query(`ALTER TABLE saved_statements ADD COLUMN IF NOT EXISTS statement_source VARCHAR(10) DEFAULT 'BOOKING'`);
+  // Booking-mode statements remember which booking row they were made from (per-row history on
+  // the admin Statements page). Older rows have none and show under the client only.
+  await db.query(`ALTER TABLE saved_statements ADD COLUMN IF NOT EXISTS booking_id UUID REFERENCES bookings(booking_id) ON DELETE SET NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_saved_statements_client_created ON saved_statements (client_id, created_at DESC)`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_saved_statements_booking_created ON saved_statements (booking_id, created_at DESC)`);
 
   await db.query(`CREATE SEQUENCE IF NOT EXISTS statement_code_seq START 1`);
   await db.query(`ALTER TABLE saved_statements ADD COLUMN IF NOT EXISTS statement_code VARCHAR(15) UNIQUE`);

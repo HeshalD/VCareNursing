@@ -336,6 +336,11 @@ const PERMISSIONS = {
   // than ATTENDANCE_REVOKE, which cancels the day and returns the money.
   BOOKING_CORRECT_AMOUNT:      { label: 'Correct Invoiced/Paid Amount',     module: 'Bookings', entity: 'Attendance', verb: 'Correct Amount',      category: 'action' },
   ATTENDANCE_CONFIRM_DAY:      { label: 'Confirm Day (Attendance + Salary + Invoice)', module: 'Bookings', entity: 'Attendance', verb: 'Confirm Day', category: 'action' },
+  // Undoing an accidental skip — puts a SKIPPED day back to undecided. Moves no money
+  // (paid/invoiced days use ATTENDANCE_REVOKE / BOOKING_CORRECT_AMOUNT instead).
+  // Super admin only until granted on the Permissions page; in no role template.
+  ATTENDANCE_REOPEN_DAY:       { label: 'Reopen a Skipped Staff Salary Day', module: 'Bookings', entity: 'Attendance', verb: 'Reopen Salary Day', category: 'action' },
+  INVOICE_REOPEN_DAY:          { label: 'Reopen a Skipped Client Invoice Day', module: 'Bookings', entity: 'Shift Occurrence & Invoicing', verb: 'Reopen Invoice Day', category: 'action' },
   // Moving a shift-based booking's start date earlier so the missed days can be confirmed.
   // Moves no money itself; super admin only until it is granted to other roles.
   BOOKING_CHANGE_START_DATE:   { label: 'Correct Booking Start Date',       module: 'Bookings', entity: 'Booking', verb: 'Correct Start Date',    category: 'action' },

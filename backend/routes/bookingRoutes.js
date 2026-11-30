@@ -227,6 +227,10 @@ router.patch('/:booking_id/attendance/time', protect, requirePermission('ATTENDA
 router.post('/attendance/:attendance_id/confirm-salary', protect, requirePermission('ATTENDANCE_CONFIRM_SALARY'), dailyAttendanceController.confirmSalary);
 // Revoke a wrongly auto-paid/invoiced LIVE_IN day.
 router.post('/:booking_id/attendance/revoke', protect, requirePermission('ATTENDANCE_REVOKE'), complaintLink('DAY_REVOKE', cl.revoke), dailyAttendanceController.revokeDays);
+// Undo an accidental skip (salary or client invoice) — SKIPPED days only, no money
+// moves. See services/reopenDecisions.js.
+router.post('/:booking_id/attendance/:attendance_id/reopen', protect, requirePermission('ATTENDANCE_REOPEN_DAY'), dailyAttendanceController.reopenSalaryDay);
+router.post('/:booking_id/invoices/day/:daily_invoice_id/reopen', protect, requirePermission('INVOICE_REOPEN_DAY'), dailyAttendanceController.reopenInvoiceDay);
 
 // Correct the AMOUNT on a day that was already decided — distinct from revoking
 // it (the day stays paid/invoiced; only the difference moves). See

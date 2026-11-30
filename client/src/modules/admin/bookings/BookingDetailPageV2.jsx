@@ -649,6 +649,13 @@ const BookingDetailPageV2 = () => {
   const [correctionAmount, setCorrectionAmount]  = useState('');
   const [correctionReason, setCorrectionReason]  = useState('');
   const [correctionBusy, setCorrectionBusy]      = useState(false);
+  // Reopening an accidentally skipped day (salary or client invoice) — puts a
+  // SKIPPED row back to undecided. See backend/services/reopenDecisions.js.
+  const [reopenTarget, setReopenTarget] = useState(null); // { kind:'SALARY'|'INVOICE', id, dateISO, who, status }
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopenBusy, setReopenBusy]     = useState(false);
+  const [reopenError, setReopenError]   = useState('');
+  const [payingAttendanceId, setPayingAttendanceId] = useState(null);
   const [correctionError, setCorrectionError]    = useState('');
   // The correction audit trail is surfaced through the day History panel (the
   // AMOUNT_CORRECTED activity-log entries) and the per-row "corrected" markers, so
@@ -838,6 +845,12 @@ const BookingDetailPageV2 = () => {
   // CareTimeline hides the bulk action for SHIFT_BASED itself (per-slot invoice rows
   // aren't correctable yet), so the gate here is purely the permission.
   const correctEnabled = hasPermission('BOOKING_CORRECT_AMOUNT');
+
+  // Undoing an accidental skip. Closed bookings are refused server-side too.
+  const bookingClosedForReopen = ['COMPLETED', 'TERMINATED', 'CANCELLED'].includes(bookingSummary.status);
+  const reopenSalaryEnabled  = !bookingClosedForReopen && hasPermission('ATTENDANCE_REOPEN_DAY');
+  const reopenInvoiceEnabled = !bookingClosedForReopen && hasPermission('INVOICE_REOPEN_DAY');
+  const confirmSalaryEnabled = hasPermission('ATTENDANCE_CONFIRM_SALARY');
 
   const correctDays = async ({ service_dates, target, invoice_amount, salary_amount, reason }) => {
     apiClient.setToken(adminToken);
@@ -1917,6 +1930,46 @@ const BookingDetailPageV2 = () => {
       setCorrectionError(err?.message || 'Failed to correct the amount');
     } finally {
       setCorrectionBusy(false);
+    }
+  };
+
+  // ── Reopen a skipped day ───────────────────────────────────────────────────
+  // Applies immediately, like a correction — the day is already decided.
+  const openReopen = (target) => { setReopenTarget(target); setReopenReason(''); setReopenError(''); };
+  const closeReopen = () => { setReopenTarget(null); setReopenReason(''); setReopenError(''); };
+
+  const submitReopen = async () => {
+    if (!reopenTarget || !reopenReason.trim()) return;
+    try {
+      setReopenBusy(true); setReopenError('');
+      apiClient.setToken(adminToken);
+      const payload = { reason: reopenReason.trim() };
+      if (reopenTarget.kind === 'INVOICE') {
+        await apiClient.reopenInvoiceDay(bookingId, reopenTarget.id, payload);
+      } else {
+        await apiClient.reopenSalaryDay(bookingId, reopenTarget.id, payload);
+      }
+      closeReopen();
+      await Promise.all([fetchDetail(), fetchDailyRecords()]);
+    } catch (err) {
+      setReopenError(err?.message || 'Failed to reopen the day');
+    } finally {
+      setReopenBusy(false);
+    }
+  };
+
+  // A reopened LIVE_IN mid-assignment day from the past: the nightly cron has
+  // already passed that date, so nothing will pay it automatically any more.
+  const payReopenedDay = async (record, amount) => {
+    try {
+      setPayingAttendanceId(record.attendance_id); setDayModalError('');
+      apiClient.setToken(adminToken);
+      await apiClient.confirmAttendanceSalary(record.attendance_id, true, amount);
+      await Promise.all([fetchDetail(), fetchDailyRecords()]);
+    } catch (err) {
+      setDayModalError(err?.message || 'Failed to pay this day');
+    } finally {
+      setPayingAttendanceId(null);
     }
   };
 
@@ -6758,6 +6811,8 @@ const BookingDetailPageV2 = () => {
           STAFF_LEFT_WITHOUT_NOTICE: 'Left Without Notice',
           STAFF_SALARY_CONFIRMED: 'Salary Calculated',
           STAFF_SALARY_SKIPPED: 'Salary Skipped',
+          STAFF_SALARY_REOPENED: 'Salary Reopened',
+          DAILY_INVOICE_REOPENED: 'Invoice Reopened',
           DAY_REVOKED: 'Revoked',
           DAY_CONFIRMED: 'Day Confirmed',
           DAILY_INVOICE_CONFIRMED: 'Invoice Confirmed',
@@ -6772,6 +6827,19 @@ const BookingDetailPageV2 = () => {
         // Shifts whose weekday pattern skips this date — shown greyed out, nothing to log or bill.
         const offSlotIds = [...new Set(dayModal.assignments.filter(a => a._notScheduled && !attendanceRecords.some(r => r.assignment_id === a.assignment_id && r.service_date?.slice(0, 10) === dayModal.dateISO)).map(a => a.shift_slot_id))].filter(id => !slotIds.includes(id));
         const invStatusLabel = (st) => (st === 'INVOICED' ? 'Invoiced' : st === 'REVOKED' ? 'Revoked' : 'Skipped');
+        // "Reopen" on a skipped client invoice row (whole day, shift, staff share or makeup).
+        const invoiceReopenButton = (rec, label) => (rec && rec.status === 'SKIPPED' && rec.daily_invoice_id && reopenInvoiceEnabled ? (
+          <button
+            onClick={() => openReopen({
+              kind: 'INVOICE', id: rec.daily_invoice_id, dateISO: dayModal.dateISO,
+              who: label || clientDetails.client_name || 'the client', status: 'Skipped',
+            })}
+            title="Skipped by mistake — put this invoice back to not decided"
+            className="px-2.5 py-1 text-[11px] font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 rounded transition"
+          >
+            Reopen
+          </button>
+        ) : null);
         const revokeCaption = (rec) => {
           const text = [rec?.revoke_reason, SETTLEMENT_ACTION_LABELS[rec?.settlement_action], rec?.revoked_by_name ? `by ${rec.revoked_by_name}` : null].filter(Boolean).join(' — ');
           return text ? <div className="mt-1 text-[10.5px] text-gray-500 max-w-[260px]">{text}</div> : null;
@@ -7167,6 +7235,31 @@ const BookingDetailPageV2 = () => {
                                           <button onClick={() => openRescheduleModal(a.shift_slot_id, true)} title="Hand today's shift to a different staff member — client still billed normally, that staff member's salary is calculated instead" className="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded transition">Cover Shift</button>
                                         )}
                                         {alreadyCovered && <span className="text-[10.5px] text-gray-400">Covered by another staff member</span>}
+                                        {/* Undo an accidental skip/absent — the server refuses leave-linked
+                                            and covered days, so those just explain why instead. */}
+                                        {!paid && !revoked && reopenSalaryEnabled && (
+                                          record.leave_request_id || alreadyCovered ? (
+                                            <span
+                                              title={record.leave_request_id
+                                                ? 'Linked to a staff leave request — change the leave from Staff Leaves instead'
+                                                : 'Cancel the cover/reschedule first, then reopen this day'}
+                                              className="px-2.5 py-1 text-[11px] font-semibold text-gray-400 bg-gray-50 rounded cursor-not-allowed"
+                                            >
+                                              Reopen
+                                            </span>
+                                          ) : (
+                                            <button
+                                              onClick={() => openReopen({
+                                                kind: 'SALARY', id: record.attendance_id, dateISO: dayModal.dateISO, who: staffName,
+                                                status: exceptionLabel || (isAbsent ? 'Absent' : 'Skipped'),
+                                              })}
+                                              title="Skipped by mistake — put this day back to not decided"
+                                              className="px-2.5 py-1 text-[11px] font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 rounded transition"
+                                            >
+                                              Reopen
+                                            </button>
+                                          )
+                                        )}
                                       </div>
                                       {!isFlatMarkDay && revoked && revokeCaption(record)}
                                     </td>
@@ -7484,6 +7577,12 @@ const BookingDetailPageV2 = () => {
                               // in/out time. Boundary days (and every SHIFT_BASED/VISITING day) keep
                               // the timed flow below since partial-day billing depends on the hour.
                               if (isFlatMarkDay) {
+                                // An undecided row on a day the nightly cron has already passed
+                                // (typically one that was skipped and then reopened). The cron
+                                // never comes back for it, so it has to be paid from here.
+                                const awaitingManualPay = record && record.salary_status === 'PENDING'
+                                  && dayModal.dateISO < toLocalDateStr(new Date());
+                                const flatRate = Number(a.daily_rate || 0);
                                 return (
                                   <tr key={a.assignment_id} style={{ ...rowBorder, background: '#fafafa' }}>
                                     <td className={tdCls}>
@@ -7494,10 +7593,24 @@ const BookingDetailPageV2 = () => {
                                       {shiftLabel && <span className="ml-2 text-[10px] font-semibold bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{shiftLabel}</span>}
                                     </td>
                                     <td className={tdCls} colSpan={5}>
-                                      <span className="text-xs text-gray-400">Salary is paid automatically — only mark an exception</span>
+                                      {awaitingManualPay ? (
+                                        <span className="text-xs text-amber-700">Not paid — this day is open again and the automatic run has already passed it</span>
+                                      ) : (
+                                        <span className="text-xs text-gray-400">Salary is paid automatically — only mark an exception</span>
+                                      )}
                                     </td>
                                     <td className={tdCls}>
                                       <div className="flex items-center gap-1.5 flex-wrap">
+                                        {awaitingManualPay && confirmSalaryEnabled && flatRate > 0 && (
+                                          <button
+                                            onClick={() => payReopenedDay(record, flatRate)}
+                                            disabled={payingAttendanceId === record.attendance_id}
+                                            title="Pay this staff member's daily rate for this day"
+                                            className="px-3 py-1 text-[11px] font-semibold text-white bg-gray-800 hover:bg-gray-900 rounded transition disabled:opacity-50"
+                                          >
+                                            {payingAttendanceId === record.attendance_id ? 'Paying…' : `Pay ${formatRs(flatRate)}`}
+                                          </button>
+                                        )}
                                         <button onClick={() => markAbsent(a)} title="No-show — skips their salary only" className="px-3 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded transition">Absent</button>
                                         <button onClick={() => openExceptionForm(a.assignment_id, 'ON_LEAVE')} title="Staff went on leave mid-assignment" className="px-2.5 py-1 text-[11px] font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 rounded transition">On Leave</button>
                                         <button onClick={() => openExceptionForm(a.assignment_id, 'LEFT_WITHOUT_NOTICE')} title="Staff left without telling anyone" className="px-2.5 py-1 text-[11px] font-semibold text-orange-700 bg-orange-50 hover:bg-orange-100 rounded transition">Left w/o Notice</button>
@@ -7632,6 +7745,7 @@ const BookingDetailPageV2 = () => {
                                         </button>
                                       )}
                                       {invoiced && <EditedAmountBadge record={assignmentInvoiceRecord} />}
+                                      {invoiceReopenButton(assignmentInvoiceRecord, `${clientDetails.client_name || 'Client'} — ${staffLabel}'s share`)}
                                     </div>
                                     {assignmentInvoiceRecord.status === 'REVOKED' && revokeCaption(assignmentInvoiceRecord)}
                                   </td>
@@ -7683,10 +7797,13 @@ const BookingDetailPageV2 = () => {
                                   <td className={tdCls + ' font-medium text-gray-900'}>{shiftLabel}</td>
                                   <td className={tdCls + ' tabular-nums'}>{invoiced ? `${formatRs(Number(slotInvoiceRecord.amount))}` : '—'}</td>
                                   <td className={tdCls}>
-                                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded ${invoiced ? 'bg-green-50 text-green-700' : slotInvoiceRecord.status === 'REVOKED' ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-500'}`}>
-                                      <span className={`w-1.5 h-1.5 rounded-full ${invoiced ? 'bg-green-500' : 'bg-gray-400'}`} />
-                                      {invStatusLabel(slotInvoiceRecord.status)}
-                                    </span>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded ${invoiced ? 'bg-green-50 text-green-700' : slotInvoiceRecord.status === 'REVOKED' ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-500'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${invoiced ? 'bg-green-500' : 'bg-gray-400'}`} />
+                                        {invStatusLabel(slotInvoiceRecord.status)}
+                                      </span>
+                                      {invoiceReopenButton(slotInvoiceRecord, `${clientDetails.client_name || 'Client'} — ${shiftLabel}`)}
+                                    </div>
                                     {slotInvoiceRecord.status === 'REVOKED' && revokeCaption(slotInvoiceRecord)}
                                   </td>
                                 </tr>
@@ -7784,6 +7901,7 @@ const BookingDetailPageV2 = () => {
                                         </button>
                                       )}
                                       <EditedAmountBadge record={invoiceRecord} />
+                                      {invoiceReopenButton(invoiceRecord)}
                                     </div>
                                   </td>
                                 </>
@@ -7850,6 +7968,7 @@ const BookingDetailPageV2 = () => {
                                 Correct
                               </button>
                             )}
+                            {invoiceReopenButton(auto)}
                           </>
                         ) : (
                           <span className="text-xs text-gray-500">Billed automatically overnight — nothing to decide for this day.</span>
@@ -7940,6 +8059,74 @@ const BookingDetailPageV2 = () => {
           Not to be confused with Revoke (CareTimeline), which cancels the day
           and hands the money back under a settlement choice.
       ══════════════════════════════════════════════════════ */}
+      {/* Reopen a skipped day — no money moves; the day just goes back to undecided. */}
+      {reopenTarget && (() => {
+        const isSalary = reopenTarget.kind === 'SALARY';
+        const isPastDay = reopenTarget.dateISO < toLocalDateStr(new Date());
+        return (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-xl bg-white shadow-2xl" style={{ border: '1px solid #e5e7eb' }}>
+              <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900">
+                    Reopen {isSalary ? 'staff salary' : 'client invoice'} for this day
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {formatDate(reopenTarget.dateISO)} · {reopenTarget.who} · currently {reopenTarget.status}
+                  </p>
+                </div>
+                <button aria-label="Close" onClick={closeReopen} className="p-1.5 rounded-lg hover:bg-gray-100 transition">
+                  <XCircle className="h-5 w-5 text-gray-400" />
+                </button>
+              </div>
+
+              <div className="px-5 py-4 space-y-4">
+                <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2.5 text-xs text-gray-600 space-y-1.5">
+                  <p>
+                    The &ldquo;{reopenTarget.status}&rdquo; decision is removed and this {isSalary ? 'salary' : 'invoice'} goes
+                    back to <strong>not decided</strong>. No money moves.
+                  </p>
+                  <p>
+                    {isPastDay
+                      ? `This day is in the past, so it won't be ${isSalary ? 'paid' : 'billed'} automatically — decide it again in this day's view afterwards.`
+                      : `If this day is normally ${isSalary ? 'paid' : 'billed'} automatically, tonight's run will handle it. Otherwise decide it in this day's view as usual.`}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">
+                    Reason <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    rows={2} autoFocus value={reopenReason}
+                    onChange={e => setReopenReason(e.target.value)}
+                    placeholder={isSalary ? 'e.g. pay box left unticked by mistake when assigning staff' : 'e.g. clicked Skip instead of Confirm'}
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+                  />
+                </div>
+
+                {reopenError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs text-rose-700">{reopenError}</div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-3">
+                <button onClick={closeReopen} className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                  Cancel
+                </button>
+                <button
+                  onClick={submitReopen}
+                  disabled={reopenBusy || !reopenReason.trim()}
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                >
+                  {reopenBusy ? 'Reopening…' : 'Reopen day'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {correctionTarget && (() => {
         const isSalary = correctionTarget.kind === 'SALARY';
         const delta = correctionDelta;

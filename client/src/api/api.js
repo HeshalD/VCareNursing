@@ -1991,6 +1991,21 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Undo an accidental skip — SKIPPED days only, no money moves.
+  async reopenSalaryDay(bookingId, attendanceId, { reason }) {
+    return this.request(`/bookings/${bookingId}/attendance/${attendanceId}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async reopenInvoiceDay(bookingId, dailyInvoiceId, { reason }) {
+    return this.request(`/bookings/${bookingId}/invoices/day/${dailyInvoiceId}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
   // ── Day drafts (Draft -> Preview -> Confirm staging for the Day Detail modal) ──
 
   async getBookingDayDrafts(bookingId) {
@@ -2519,9 +2534,18 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Filters: client_id, booking_id, source (BOOKING|CLIENT), search, page, limit.
   async getSavedStatements(params = {}) {
-    const qs = new URLSearchParams(params).toString();
+    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+    const qs = new URLSearchParams(clean).toString();
     return this.request(`/statement/saved${qs ? '?' + qs : ''}`);
+  }
+
+  // Admin Statements page list: mode (booking|client), sort (overdue_desc|overdue_asc|recent),
+  // search, status, page, limit. Rows carry overdue, last_downloaded_at and history_count.
+  async getStatementOverview(params = {}) {
+    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+    return this.request(`/statement/overview?${new URLSearchParams(clean).toString()}`);
   }
 
   // Admin Staff Management endpoints

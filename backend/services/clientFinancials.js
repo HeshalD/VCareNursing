@@ -277,7 +277,71 @@ async function queryBookingOverdueRows(clientId) {
   }));
 }
 
+// Every client's Overdue in ONE query, as a derived table (client_id, overdue). Same rules as
+// getClientFinancialTotals().balanceDue — booking balances owed + open overdue_invoices + unpaid
+// unbooked product invoices + registration fee outstanding, never negative — but set-based, so a
+// list of thousands of clients can be sorted by it (the per-client function takes ~10 ms × 7 queries
+// each). If you change a rule above, change it here too; scripts/checkClientOverdueSql.js compares them.
+const clientOverdueTableSql = () => `(
+  SELECT cp.client_profile_id AS client_id,
+         GREATEST(
+           COALESCE(bk.owed, 0) + COALESCE(oi.open_overdue, 0) + COALESCE(ub.owing, 0)
+           + CASE WHEN cp.reg_fee_status = 'WAIVED' OR ${TIER_SQL} = '${TIERS.INACTIVE}' THEN 0
+                  ELSE GREATEST(ROUND(COALESCE(rg.debit, 0) - COALESCE(rg.credit, 0), 2), 0) END,
+           0) AS overdue
+  FROM client_profiles cp
+  LEFT JOIN (
+    SELECT b.client_id, SUM(x.inv - x.paid) AS owed
+    FROM bookings b
+    JOIN (
+      SELECT t.booking_id,
+             COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0) AS inv,
+             COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0) AS paid
+      FROM transactions t WHERE t.booking_id IS NOT NULL GROUP BY t.booking_id
+    ) x ON x.booking_id = b.booking_id
+    WHERE x.inv > x.paid
+    GROUP BY b.client_id
+  ) bk ON bk.client_id = cp.client_profile_id
+  LEFT JOIN (
+    SELECT o.client_id,
+           SUM(o.amount) FILTER (WHERE o.status = 'OVERDUE' AND NOT (o.source_type = 'REGISTRATION_FEE' AND rd.client_id IS NOT NULL)) AS open_overdue
+    FROM overdue_invoices o
+    LEFT JOIN (SELECT DISTINCT client_id FROM transactions
+               WHERE category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT') rd ON rd.client_id = o.client_id
+    GROUP BY o.client_id
+  ) oi ON oi.client_id = cp.client_profile_id
+  LEFT JOIN (
+    SELECT i.client_id, SUM(${invoiceOverdueSql('i')}) AS owing
+    FROM invoices i
+    WHERE ${unbookedDueInvoiceSql('i')} AND ${invoiceOverdueSql('i')} > 0.005
+    GROUP BY i.client_id
+  ) ub ON ub.client_id = cp.client_profile_id
+  LEFT JOIN (
+    SELECT client_id,
+           SUM(amount) FILTER (WHERE transaction_type = 'DEBIT'  AND booking_id IS NULL) AS debit,
+           SUM(amount) FILTER (WHERE transaction_type = 'CREDIT' AND booking_id IS NULL) AS credit
+    FROM transactions WHERE category::text = 'REGISTRATION_FEE' GROUP BY client_id
+  ) rg ON rg.client_id = cp.client_profile_id
+)`;
+
+// Every booking's overdue in ONE query, as a derived table (booking_id, overdue). Same figure the
+// booking page shows (bookingSettlement.getBookingFinancialTotals): revoked days netted out, so
+// overdue = invoiced − paid + reversed, never negative.
+const bookingOverdueTableSql = () => `(
+  SELECT t.booking_id,
+         GREATEST(
+           COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0)
+           - COALESCE(SUM(t.amount) FILTER (WHERE t.transaction_type = 'CREDIT' AND COALESCE(t.category::text, '') <> 'STAFF_SALARY'), 0)
+           + COALESCE(SUM(t.amount) FILTER (WHERE t.transaction_type = 'CREDIT' AND t.category::text = 'WALLET_REFUND' AND t.notes LIKE 'Reversal of %'), 0),
+           0) AS overdue
+  FROM transactions t
+  WHERE t.booking_id IS NOT NULL
+  GROUP BY t.booking_id
+)`;
+
 module.exports = {
+  clientOverdueTableSql,
+  bookingOverdueTableSql,
   NON_PAYMENT_CREDIT_CATEGORIES,
   NON_CHARGE_DEBIT_CATEGORIES,
   BOOKING_NON_CHARGE_DEBIT_CATEGORIES,

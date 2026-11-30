@@ -8,7 +8,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyRow, buildStatement, toColomboDay, fmtMoney } = require('../services/statementLedger');
+const { classifyRow, buildStatement, toColomboDay, fmtMoney, dropRevokedInvoices } = require('../services/statementLedger');
 
 const { raw, classify, day, invoice, zohoRows } = require('./fixtures/zohoStatement');
 
@@ -238,4 +238,28 @@ test('plain wording; allocation lines are hidden unless asked for', () => {
   // the detailed version prints them
   const detailed = buildStatement(rows(), { start: '2026-07-01', end: '2026-07-31' }, { showAllocations: true });
   assert.match(detailed.ledger[1].details, /LKR4,500\.00 for payment of INV-1\nLKR1,500\.00 in excess payments$/);
+});
+
+test('a fully revoked day is left off the statement (invoice and its credit note), balances unchanged', () => {
+  const keep = invoice('2026-11-04', 4500, 'INV-6', { transaction_id: 'inv6' });
+  const inv = invoice('2026-11-05', 4500, 'INV-7', { transaction_id: 'inv7' });
+  const cn = raw({
+    eff_date: '2026-11-08', category: 'WALLET_REFUND', transaction_type: 'CREDIT', amount: 4500,
+    notes: 'Reversal of 2026-11-05 invoice (unpaid, charge cancelled) — Nopay',
+    reverses_transaction_id: 'inv7', reversed_service_date: '2026-11-05',
+  });
+  const all = classify([keep, inv, cn]);
+  const filtered = dropRevokedInvoices(all);
+  assert.deepEqual(filtered.map((r) => r.transaction_id), ['inv6']);
+  const range = { start: '2026-11-01', end: '2026-11-30' };
+  assert.equal(buildStatement(filtered, range).balance, buildStatement(all, range).balance);
+});
+
+test('a partial reversal stays on the statement', () => {
+  const inv = invoice('2026-11-05', 4500, 'INV-7', { transaction_id: 'inv7' });
+  const cn = raw({
+    eff_date: '2026-11-08', category: 'WALLET_REFUND', transaction_type: 'CREDIT', amount: 1000,
+    notes: 'Reversal of 2026-11-05 invoice — partial', reverses_transaction_id: 'inv7', reversed_service_date: '2026-11-05',
+  });
+  assert.equal(dropRevokedInvoices(classify([inv, cn])).length, 2);
 });
