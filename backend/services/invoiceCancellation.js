@@ -10,7 +10,8 @@
 //     lines is marked REJECTED);
 //   - who / when / why is kept in invoice_cancellations.
 // Anything that has money on it is refused: a paid or part-paid invoice must be refunded first. Rental
-// invoices (cancel the rental agreement) and the older combined invoice are not cancelled here.
+// invoices (cancel the rental agreement) and the older combined invoice are not cancelled here, unless
+// that older invoice's quotation has a single line (see soleQuoteLineSql).
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -19,6 +20,19 @@ const refuse = (message, statusCode = 409) => {
   err.statusCode = statusCode;
   return err;
 };
+
+// Some product invoices were saved without their line_item_id (e.g. transport charges converted to
+// products in Nov 2026). When the invoice's quotation has exactly ONE line, that line is clearly what it
+// billed, so it can still be cancelled. Returns SQL for that line's id (NULL when there is no single,
+// unclaimed, non-rental, non-registration-fee line). `alias` is the invoices row alias.
+const soleQuoteLineSql = (alias) => `(
+  SELECT MIN(sl.line_item_id::text)::uuid FROM quote_line_items sl
+  WHERE sl.quote_id = ${alias}.quote_id
+    AND (SELECT COUNT(*) FROM quote_line_items c WHERE c.quote_id = ${alias}.quote_id) = 1
+    AND sl.is_registration_fee IS NOT TRUE
+    AND sl.rental_billing_type IS NULL
+    AND NOT EXISTS (SELECT 1 FROM invoices oi WHERE oi.line_item_id = sl.line_item_id)
+)`;
 
 const cancelProductInvoice = async (client, { invoice_id, reason, actorUserId = null, actorName = null }) => {
   const why = String(reason || '').trim();
@@ -29,7 +43,13 @@ const cancelProductInvoice = async (client, { invoice_id, reason, actorUserId = 
   const invoice = invRes.rows[0];
 
   if (invoice.category !== 'PRODUCT') throw refuse('Only product invoices can be cancelled here. A rental is cancelled from its rental agreement.');
-  if (!invoice.line_item_id) throw refuse('This older invoice covers several items together, so it cannot be cancelled on its own.');
+  if (!invoice.line_item_id) {
+    const sole = (await client.query(`SELECT ${soleQuoteLineSql('i')} AS line_item_id FROM invoices i WHERE i.invoice_id = $1`, [invoice_id])).rows[0];
+    if (!sole?.line_item_id) throw refuse('This older invoice covers several items together, so it cannot be cancelled on its own.');
+    // Link it first, so the paid check and the line removal below work exactly as for a linked invoice.
+    await client.query(`UPDATE invoices SET line_item_id = $2 WHERE invoice_id = $1`, [invoice_id, sole.line_item_id]);
+    invoice.line_item_id = sole.line_item_id;
+  }
 
   const paidRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS paid FROM invoice_payments WHERE invoice_id = $1`, [invoice_id]);
   const allocRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS paid FROM quote_line_item_payments WHERE line_item_id = $1`, [invoice.line_item_id]);
@@ -94,4 +114,4 @@ const cancelProductInvoice = async (client, { invoice_id, reason, actorUserId = 
   };
 };
 
-module.exports = { cancelProductInvoice };
+module.exports = { cancelProductInvoice, soleQuoteLineSql };

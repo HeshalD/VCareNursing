@@ -135,6 +135,7 @@ const SETTLEMENT_ACTION_LABELS = {
   WALLET_REFUND_EXTEND: 'wallet refund + extended booking',
   BANK_REFUND: 'bank refund',
   NO_REFUND: 'write-off',
+  NO_CHARGE: 'never paid — charge cancelled',
 };
 const TIER_STYLE = {
   green: { bg: '#f0fdf4', col: '#166534', dot: '#22c55e' },
@@ -3943,6 +3944,7 @@ const BookingDetailPageV2 = () => {
                     pauses={bookingPauses}
                     revokeEnabled={revokeEnabled}
                     onRevokeDays={revokeDays}
+                    onPreviewRevoke={async (targets) => (await apiClient.previewRevokeDays(bookingId, targets))?.data}
                     correctEnabled={correctEnabled}
                     onCorrectDays={correctDays}
                     hospitalizationPeriods={hospitalizationPeriods}

@@ -1984,6 +1984,14 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Which of the selected days were never paid (those are cancelled with no charge on revoke).
+  async previewRevokeDays(bookingId, targets) {
+    return this.request(`/bookings/${bookingId}/attendance/revoke-preview`, {
+      method: 'POST',
+      body: JSON.stringify({ targets }),
+    });
+  }
+
   async revokeAttendanceDays(bookingId, { targets, reason, password, settlement_action }) {
     return this.request(`/bookings/${bookingId}/attendance/revoke`, {
       method: 'POST',

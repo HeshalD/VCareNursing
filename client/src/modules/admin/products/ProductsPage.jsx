@@ -1950,7 +1950,7 @@ function QuotesTab({ createTick, onCount }) {
                                           <CalendarDays className="h-3.5 w-3.5" />
                                         </button>
                                       )}
-                                      {!state.settled && can('INVOICE_CANCEL') && inv.category === 'PRODUCT' && inv.line_item_id && !(Number(inv.amount_paid) > 0.005) && (
+                                      {!state.settled && can('INVOICE_CANCEL') && inv.category === 'PRODUCT' && (inv.line_item_id || inv.has_cancel_line) && !(Number(inv.amount_paid) > 0.005) && (
                                         <button type="button" aria-label={`Cancel ${inv.invoice_code}`} title="Cancel this unpaid invoice" onClick={() => openInvoiceEdit({ kind: 'CANCEL', invoiceId: inv.invoice_id, currentAmount: inv.amount, label: inv.item_summary || 'Invoice', code: inv.invoice_code })} className={`${iconBtn} hover:text-red-700`}>
                                           <Ban className="h-3.5 w-3.5" />
                                         </button>

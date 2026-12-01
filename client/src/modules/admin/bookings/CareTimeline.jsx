@@ -127,6 +127,7 @@ const CareTimeline = ({
   pauses = [],           // [{ paused_date, resume_date, resumed_date }] — booking_pauses rows, any order
   revokeEnabled = false, // true only for LIVE_IN/SHIFT_BASED + the viewer has ATTENDANCE_REVOKE (or is Super Admin)
   onRevokeDays,          // async (targets: { service_date: string, shift_slot_id: string|null }[], reason: string, password: string, settlementAction: string) => void
+  onPreviewRevoke,       // async (targets) => { days: [{ service_date, shift_slot_id, amount, paid, unpaid }], all_unpaid, any_unpaid } — optional
   // Correcting the AMOUNT on already-settled days — a different act from revoking
   // them (the days stay paid/invoiced; only the difference moves). Permission-gated
   // rather than Super-Admin-only, so the two flags are independent.
@@ -149,6 +150,8 @@ const CareTimeline = ({
   const [revokeSettlementAction, setRevokeSettlementAction] = useState('WALLET_REFUND');
   const [revokeBusy,    setRevokeBusy]    = useState(false);
   const [revokeError,   setRevokeError]   = useState('');
+  // Which selected days were never paid (they are cancelled with no charge whatever is chosen).
+  const [revokePreview, setRevokePreview] = useState(null); // null | 'loading' | { days, all_unpaid, any_unpaid }
   // Bulk amount correction over the same day selection.
   const [showCorrectConfirm, setShowCorrectConfirm] = useState(false);
   const [correctTargetSide, setCorrectTargetSide]   = useState('INVOICE'); // 'INVOICE' | 'SALARY' | 'BOTH'
@@ -199,6 +202,29 @@ const CareTimeline = ({
     });
   };
 
+  // The selected days / shifts as revoke targets.
+  const revokeTargets = () => (isShiftBased
+    ? [...selectedShiftTargets].map((key) => {
+        const sep = key.indexOf('__');
+        return { service_date: key.slice(0, sep), shift_slot_id: key.slice(sep + 2) };
+      })
+    : [...selectedDates].map((d) => ({ service_date: d, shift_slot_id: null })));
+
+  // On reaching the details step, ask the server which selected days were never paid.
+  const revokeDetailsOpen = showRevokeConfirm && revokeStep === 'details';
+  useEffect(() => {
+    if (!revokeDetailsOpen || !onPreviewRevoke) { setRevokePreview(null); return undefined; }
+    let cancelled = false;
+    setRevokePreview('loading');
+    onPreviewRevoke(revokeTargets())
+      .then((data) => { if (!cancelled) setRevokePreview(data || null); })
+      .catch(() => { if (!cancelled) setRevokePreview(null); }); // the server still enforces it
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revokeDetailsOpen]);
+  const unpaidRevokeDays = revokePreview && revokePreview !== 'loading' ? revokePreview.days.filter((d) => d.unpaid) : [];
+  const allRevokeDaysUnpaid = !!(revokePreview && revokePreview !== 'loading' && revokePreview.all_unpaid);
+
   const submitRevoke = async () => {
     if (isShiftBased && selectedShiftTargets.size === 0) {
       setRevokeError('Select at least one shift');
@@ -211,13 +237,7 @@ const CareTimeline = ({
     setRevokeBusy(true);
     setRevokeError('');
     try {
-      const targets = isShiftBased
-        ? [...selectedShiftTargets].map((key) => {
-            const sep = key.indexOf('__');
-            return { service_date: key.slice(0, sep), shift_slot_id: key.slice(sep + 2) };
-          })
-        : [...selectedDates].map((d) => ({ service_date: d, shift_slot_id: null }));
-      await onRevokeDays?.(targets, revokeReason.trim(), revokePassword, revokeSettlementAction);
+      await onRevokeDays?.(revokeTargets(), revokeReason.trim(), revokePassword, revokeSettlementAction);
       exitSelectMode();
     } catch (err) {
       setRevokeError(err?.response?.data?.message || err?.message || 'Failed to revoke selected day(s)');
@@ -1925,6 +1945,26 @@ const CareTimeline = ({
             />
 
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#9A9488] mt-3 mb-1.5">Client invoice settlement</label>
+            {revokePreview === 'loading' && (
+              <p className="text-[11px] text-[#6F6A60] mb-1.5">Checking which of the selected days were paid…</p>
+            )}
+            {allRevokeDaysUnpaid ? (
+              // Nothing was paid: there is no money to refund, so the only outcome is cancelling the charge.
+              <div className="rounded-lg border border-[#137A6B] bg-[#E4F1ED] px-2.5 py-2">
+                <span className="block text-xs font-semibold text-[#2A2722]">Cancel the charge — no money moves</span>
+                <span className="block text-[11px] text-[#4A5A55] mt-0.5">
+                  The client never paid {unpaidRevokeDays.length === 1 ? 'this day' : 'these days'}, so the charge is simply cancelled.
+                  Nothing is refunded or added to the wallet.
+                </span>
+              </div>
+            ) : (
+            <>
+            {unpaidRevokeDays.length > 0 && (
+              <div className="mb-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                <b>Never paid:</b> {unpaidRevokeDays.map((d) => { const [y, m, dd] = String(d.service_date).slice(0, 10).split('-').map(Number); return fmtShort(new Date(y, m - 1, dd)); }).join(', ')}. {unpaidRevokeDays.length === 1 ? 'Its' : 'Their'} charge is cancelled with no money moving.
+                The choice below applies to the paid days only.
+              </div>
+            )}
             <div className="space-y-1.5">
               {[
                 { value: 'WALLET_REFUND', label: 'Wallet refund', desc: 'Credit offsets future invoices on this booking. No real money moves.' },
@@ -1951,6 +1991,8 @@ const CareTimeline = ({
                 </label>
               ))}
             </div>
+            </>
+            )}
 
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#9A9488] mt-3 mb-1">Confirm your password</label>
             <input

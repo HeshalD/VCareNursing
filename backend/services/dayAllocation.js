@@ -117,6 +117,15 @@ const allocateToDay = async (client, { daily_invoice_id, amount, transaction_id 
   await insertRow(client, { daily_invoice_id, amount, source, transaction_id, created_by, note });
 };
 
+/** How much of one day's invoice is paid (call reconcileBookingDays first so it is current). */
+const paidOnDay = async (client, daily_invoice_id) => {
+  const r = await client.query(
+    `SELECT COALESCE(SUM(amount), 0) AS paid FROM daily_invoice_payments WHERE daily_invoice_id = $1`,
+    [daily_invoice_id]
+  );
+  return Math.max(round2(parseFloat(r.rows[0].paid)), 0);
+};
+
 /** Frees everything allocated to one day (revoked, skipped, charge removed). */
 const releaseDay = async (client, daily_invoice_id, note = 'Released') => {
   const res = await client.query(
@@ -279,6 +288,7 @@ module.exports = {
   reconcileClientBookingDays,
   allocateToDay,
   releaseDay,
+  paidOnDay,
   dayPaymentState,
   dayPaidSql,
 };

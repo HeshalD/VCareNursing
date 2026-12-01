@@ -274,7 +274,7 @@ export default function ClientInvoicesPanel({
         resend: () => actions.resendProduct(inv),
         editRecord: inv,
         // An unpaid per-line product invoice can be cancelled (paid ones must be refunded first).
-        cancel: type === 'PRODUCT' && canEdit.CANCEL && onEdit && !inv.is_duplicate && inv.line_item_id && inv.category === 'PRODUCT'
+        cancel: type === 'PRODUCT' && canEdit.CANCEL && onEdit && !inv.is_duplicate && (inv.line_item_id || inv.has_cancel_line) && inv.category === 'PRODUCT'
           && !state.settled && !(Number(inv.amount_paid) > 0.005)
           ? () => onEdit({ kind: 'CANCEL', invoiceId: inv.invoice_id, currentAmount: inv.amount, label: inv.item_summary || 'Product', code: inv.invoice_code })
           : null,

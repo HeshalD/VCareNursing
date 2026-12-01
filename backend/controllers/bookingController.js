@@ -11,8 +11,8 @@ const { settleWalletForDeletedTransactions } = require('../services/walletLedger
 const { dayCorrectionJoin, dayCorrectionColumns } = require('../utils/editedAmount');
 const { sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendStaffNewAssignment, sendClientStaffSwapped, sendClientWelcomeNew, sendCandidateProfile } = require('../utils/metaWhatsapp');
 const { sendSms } = require('../utils/sms');
-const { reconcileBookingDays, releaseDay } = require('../services/dayAllocation');
-const { createServiceInvoice, calculateShiftSlotCharge, checkAndFlagBookingOverdue, reverseStaffSalary, reverseServiceInvoice } = require('../services/billingService');
+const { reconcileBookingDays, releaseDay, paidOnDay } = require('../services/dayAllocation');
+const { createServiceInvoice, calculateShiftSlotCharge, checkAndFlagBookingOverdue, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice } = require('../services/billingService');
 const {
     getBookingFinancialTotals,
     getBookingSettlementSnapshot,
@@ -5257,6 +5257,12 @@ const reverseDaysAfterAssignmentEnd = async (client, {
              FOR UPDATE`,
             [booking_id, end_date]
         );
+        // Which days were actually paid is decided before anything is reversed, from a fresh allocation.
+        await reconcileBookingDays(client, booking_id);
+        const paidBefore = new Map();
+        for (const inv of invRes.rows) {
+            if (inv.status === 'INVOICED') paidBefore.set(inv.daily_invoice_id, await paidOnDay(client, inv.daily_invoice_id));
+        }
         for (const inv of invRes.rows) {
             if (inv.status === 'PENDING') {
                 await client.query(
@@ -5270,20 +5276,27 @@ const reverseDaysAfterAssignmentEnd = async (client, {
                 continue;
             }
             const amount = Number(inv.amount || 0);
-            const reversalTransactionId = await reverseServiceInvoice(client, {
-                booking_id, client_id, amount,
-                notes: `Reversal of ${inv.service_date} invoice — ${pauseReason}`,
-                settlementAction: 'WALLET_REFUND',
-            });
+            // A day the client never paid is cancelled with no charge — there is nothing to refund.
+            const unpaid = amount > 0.005 && (paidBefore.get(inv.daily_invoice_id) || 0) <= 0.005;
+            const reversalTransactionId = unpaid
+                ? await cancelUnpaidServiceInvoice(client, {
+                    booking_id, client_id, amount, serviceDate: inv.service_date, reason: pauseReason,
+                })
+                : await reverseServiceInvoice(client, {
+                    booking_id, client_id, amount,
+                    notes: `Reversal of ${inv.service_date} invoice — ${pauseReason}`,
+                    settlementAction: 'WALLET_REFUND',
+                });
+            const dayAction = unpaid ? 'NO_CHARGE' : 'WALLET_REFUND';
             await client.query(
                 `UPDATE booking_daily_invoices
                  SET status = 'REVOKED', reversal_transaction_id = $1, revoked_at = NOW(), revoked_by_user_id = $2,
-                     revoked_by_name = $3, revoke_reason = $4, settlement_action = 'WALLET_REFUND', updated_at = NOW()
+                     revoked_by_name = $3, revoke_reason = $4, settlement_action = $6, updated_at = NOW()
                  WHERE daily_invoice_id = $5`,
-                [reversalTransactionId, userId, userName, pauseReason, inv.daily_invoice_id]
+                [reversalTransactionId, userId, userName, pauseReason, inv.daily_invoice_id, dayAction]
             );
             await releaseDay(client, inv.daily_invoice_id, 'Day revoked');
-            invoices.push({ service_date: inv.service_date, action: 'REFUNDED', amount });
+            invoices.push({ service_date: inv.service_date, action: unpaid ? 'CANCELLED_UNPAID' : 'REFUNDED', amount });
         }
         await reconcileBookingDays(client, booking_id);
     }

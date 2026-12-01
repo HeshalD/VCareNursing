@@ -17,7 +17,7 @@ const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
 const { editInvoiceAmount: editInvoiceAmountCore, editQuoteLineAmounts, getQuoteLinesForEdit } = require('../services/invoiceAmountEdits');
 const { ensureInvoiceCharge, linkProductQuoteToBooking } = require('../services/invoiceCharges');
-const { cancelProductInvoice: cancelProductInvoiceCore } = require('../services/invoiceCancellation');
+const { cancelProductInvoice: cancelProductInvoiceCore, soleQuoteLineSql } = require('../services/invoiceCancellation');
 const { parseInvoiceDate, setInvoiceDate } = require('../services/invoiceDate');
 const { bookingChargeSql, bookingSettledSql } = require('../services/clientFinancials');
 
@@ -308,7 +308,12 @@ exports.listInvoices = async (req, res) => {
                 WHEN i.rental_agreement_id IS NOT NULL THEN rp.name || ' — Unit ' || ru.unit_code
                 WHEN i.line_item_id IS NOT NULL THEN sli.description
                 ELSE qli_agg.items_summary
-              END AS item_summary
+              END AS item_summary,
+              -- Tied to one quotation line, so the Cancel action can apply: either linked, or an
+              -- unlinked product invoice whose quotation has a single line (see soleQuoteLineSql).
+              (i.line_item_id IS NOT NULL
+                OR (i.category = 'PRODUCT' AND i.rental_agreement_id IS NULL AND ${soleQuoteLineSql('i')} IS NOT NULL)
+              ) AS has_cancel_line
        FROM invoices i
        LEFT JOIN quotations q ON i.quote_id = q.quote_id
        LEFT JOIN client_profiles cp ON i.client_id = cp.client_profile_id

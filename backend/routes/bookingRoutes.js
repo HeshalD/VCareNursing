@@ -226,6 +226,7 @@ router.post('/:booking_id/attendance/exception', protect, requirePermission('ATT
 router.patch('/:booking_id/attendance/time', protect, requirePermission('ATTENDANCE_RECORD'), complaintLink('ATTENDANCE_EDIT', cl.attendanceTime), dailyAttendanceController.setAttendanceTime);
 router.post('/attendance/:attendance_id/confirm-salary', protect, requirePermission('ATTENDANCE_CONFIRM_SALARY'), dailyAttendanceController.confirmSalary);
 // Revoke a wrongly auto-paid/invoiced LIVE_IN day.
+router.post('/:booking_id/attendance/revoke-preview', protect, requirePermission('ATTENDANCE_REVOKE'), dailyAttendanceController.previewRevokeDays);
 router.post('/:booking_id/attendance/revoke', protect, requirePermission('ATTENDANCE_REVOKE'), complaintLink('DAY_REVOKE', cl.revoke), dailyAttendanceController.revokeDays);
 // Undo an accidental skip (salary or client invoice) — SKIPPED days only, no money
 // moves. See services/reopenDecisions.js.

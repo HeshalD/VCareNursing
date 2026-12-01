@@ -1,8 +1,8 @@
 // controllers/dailyAttendanceController.js
 const bcrypt = require('bcrypt');
 const db = require('../config/db');
-const { creditStaffSalary, reverseStaffSalary, reverseServiceInvoice } = require('../services/billingService');
-const { reconcileBookingDays, releaseDay } = require('../services/dayAllocation');
+const { creditStaffSalary, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice } = require('../services/billingService');
+const { reconcileBookingDays, releaseDay, paidOnDay } = require('../services/dayAllocation');
 const { maybeAutoCompleteVisitingBooking } = require('../services/visitingBookings');
 const { correctInvoiceAmount, correctSalaryAmount, getCorrectionsForBooking } = require('../services/amountCorrections');
 const { dayCorrectionJoin, dayCorrectionColumns } = require('../utils/editedAmount');
@@ -1217,6 +1217,65 @@ exports.confirmSalary = async (req, res) => {
  */
 const VALID_SETTLEMENT_ACTIONS = ['WALLET_REFUND', 'WALLET_REFUND_EXTEND', 'BANK_REFUND', 'NO_REFUND'];
 
+// How much of each target day's invoice the client actually paid, from the per-day payment
+// allocation (services/dayAllocation.js). The allocation is brought up to date first: it is only
+// refreshed when a booking changes, so on its own it can be stale. Must run in an open transaction.
+// Returns Map(daily_invoice_id → { service_date, shift_slot_id, amount, paid }) for INVOICED days.
+const loadDayPaidState = async (client, booking_id, targets) => {
+    await reconcileBookingDays(client, booking_id);
+    const state = new Map();
+    for (const { service_date, shift_slot_id = null } of targets) {
+        const r = await client.query(
+            `SELECT daily_invoice_id, amount FROM booking_daily_invoices
+             WHERE booking_id = $1 AND service_date = $2 AND shift_slot_id IS NOT DISTINCT FROM $3 AND status = 'INVOICED'`,
+            [booking_id, service_date, shift_slot_id]
+        );
+        for (const row of r.rows) {
+            state.set(row.daily_invoice_id, {
+                service_date, shift_slot_id,
+                amount: Number(row.amount || 0),
+                paid: await paidOnDay(client, row.daily_invoice_id),
+            });
+        }
+    }
+    return state;
+};
+const isUnpaidDay = (s) => !!s && s.amount > 0.005 && s.paid <= 0.005;
+
+/**
+ * @route   POST /api/bookings/:booking_id/attendance/revoke-preview
+ * @desc    For the revoke modal: which of the selected days were never paid (and so will be
+ *          cancelled with no charge whatever settlement is chosen). Read-only — the allocation
+ *          refresh runs in a transaction that is rolled back.
+ * @body    targets ({ service_date, shift_slot_id }[])
+ */
+exports.previewRevokeDays = async (req, res) => {
+    const { booking_id } = req.params;
+    const { targets } = req.body || {};
+    if (!Array.isArray(targets) || targets.length === 0 || targets.some(t => !t || !t.service_date)) {
+        return res.status(400).json({ status: 'error', message: 'targets (non-empty array of { service_date, shift_slot_id }) is required' });
+    }
+    const client = await db.pool.connect();
+    try {
+        await client.query('BEGIN');
+        const state = await loadDayPaidState(client, booking_id, targets);
+        await client.query('ROLLBACK');
+        const days = [...state.values()].map((s) => ({
+            service_date: s.service_date, shift_slot_id: s.shift_slot_id, amount: s.amount, paid: s.paid, unpaid: isUnpaidDay(s),
+        }));
+        res.status(200).json({
+            status: 'success',
+            data: { days, all_unpaid: days.length > 0 && days.every((d) => d.unpaid), any_unpaid: days.some((d) => d.unpaid) },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('Revoke preview error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to check the selected day(s)' });
+    } finally {
+        client.release();
+    }
+};
+
 exports.revokeDays = async (req, res) => {
     const { booking_id } = req.params;
     const { targets, reason, password, settlement_action } = req.body;
@@ -1283,9 +1342,13 @@ exports.revokeDays = async (req, res) => {
         const skipped = [];
         const salaryReversed = [];
         const invoiceReversed = [];
+        const cancelledUnpaid = []; // days never paid → cancelled with no charge (see cancelUnpaidInvoice)
         let walletRefunded = 0;
         let appliedToUnpaid = 0;
         const extendedDates = new Set();
+        // Decided BEFORE anything is reversed, from an up-to-date allocation: reversing one day can
+        // move payments between the others.
+        const paidState = await loadDayPaidState(client, booking_id, targets);
 
         for (const { service_date: serviceDate, shift_slot_id: shiftSlotId = null } of targets) {
             let touchedThisTarget = false;
@@ -1334,15 +1397,23 @@ exports.revokeDays = async (req, res) => {
             for (const invoice of invoiceRes.rows) {
                 if (invoice.status !== 'INVOICED') continue;
 
+                // A day the client never paid can only be cancelled with no charge.
+                const unpaid = isUnpaidDay(paidState.get(invoice.daily_invoice_id));
+                const dayAction = unpaid ? 'NO_CHARGE' : settlementAction;
                 const outcome = {};
-                const reversalTransactionId = await reverseServiceInvoice(client, {
-                    outcome,
-                    booking_id,
-                    client_id: booking.client_id,
-                    amount: invoice.amount,
-                    notes: `Reversal of ${serviceDate} invoice — ${reason}`,
-                    settlementAction
-                });
+                const reversalTransactionId = unpaid
+                    ? await cancelUnpaidServiceInvoice(client, {
+                        booking_id, client_id: booking.client_id, amount: invoice.amount, serviceDate, reason,
+                    })
+                    : await reverseServiceInvoice(client, {
+                        outcome,
+                        booking_id,
+                        client_id: booking.client_id,
+                        amount: invoice.amount,
+                        notes: `Reversal of ${serviceDate} invoice — ${reason}`,
+                        settlementAction
+                    });
+                if (unpaid) cancelledUnpaid.push(serviceDate);
 
                 await client.query(
                     `UPDATE booking_daily_invoices
@@ -1355,7 +1426,7 @@ exports.revokeDays = async (req, res) => {
                          settlement_action = $5,
                          updated_at = NOW()
                      WHERE daily_invoice_id = $6`,
-                    [reversalTransactionId, req.user?.user_id || null, decidedByName, reason, settlementAction, invoice.daily_invoice_id]
+                    [reversalTransactionId, req.user?.user_id || null, decidedByName, reason, dayAction, invoice.daily_invoice_id]
                 );
 
                 await releaseDay(client, invoice.daily_invoice_id, 'Day revoked');
@@ -1363,7 +1434,7 @@ exports.revokeDays = async (req, res) => {
                 appliedToUnpaid += outcome.appliedToUnpaid || 0;
                 invoiceReversed.push(serviceDate);
                 touchedThisTarget = true;
-                if (settlementAction === 'WALLET_REFUND_EXTEND') extendedDates.add(serviceDate);
+                if (dayAction === 'WALLET_REFUND_EXTEND') extendedDates.add(serviceDate);
             }
 
             if (touchedThisTarget) revoked.push(serviceDate);
@@ -1397,10 +1468,10 @@ exports.revokeDays = async (req, res) => {
             actionType: 'DAY_REVOKED',
             entityType: 'BOOKING',
             entityId: String(booking_id),
-            details: { service_dates: targets.map(t => t.service_date), targets, reason, settlement_action: settlementAction, salary_reversed: salaryReversed, invoice_reversed: invoiceReversed, skipped, extended_days: extendedDates.size, wallet_refunded: walletRefunded, applied_to_unpaid_invoices: appliedToUnpaid },
+            details: { service_dates: targets.map(t => t.service_date), targets, reason, settlement_action: settlementAction, salary_reversed: salaryReversed, invoice_reversed: invoiceReversed, cancelled_unpaid_no_charge: cancelledUnpaid, skipped, extended_days: extendedDates.size, wallet_refunded: walletRefunded, applied_to_unpaid_invoices: appliedToUnpaid },
         }).catch(err => console.error('Activity log failed:', err));
 
-        res.status(200).json({ status: 'success', data: { revoked, skipped, extended_days: extendedDates.size, wallet_refunded: walletRefunded, applied_to_unpaid_invoices: appliedToUnpaid } });
+        res.status(200).json({ status: 'success', data: { revoked, skipped, cancelled_unpaid: cancelledUnpaid, extended_days: extendedDates.size, wallet_refunded: walletRefunded, applied_to_unpaid_invoices: appliedToUnpaid } });
     } catch (error) {
         await client.query('ROLLBACK');
         console.error('Revoke days error:', error);

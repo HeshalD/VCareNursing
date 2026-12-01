@@ -378,6 +378,22 @@ const checkAndFlagBookingOverdue = async (client, booking_id) => {
   }
 };
 
+// An invoice for a day the client never paid is cancelled with no charge, whatever settlement was
+// chosen: there is no money to refund, write off or move to the wallet. One credit cancels the charge
+// ("(unpaid, charge cancelled)" — clientFinancials.refundedReversalSql counts it against the charge)
+// and nothing else changes: no wallet credit, no wallet draw, no amount_paid change. (Refunding an
+// unpaid day to the wallet created money the client never paid and spent it on their other unpaid
+// days — CL-05113 / BK-00334, 1 Dec 2026.) Returns the credit's transaction_id.
+const cancelUnpaidServiceInvoice = async (client, { booking_id, client_id, amount, serviceDate, reason }) => {
+  const r = await client.query(
+    `INSERT INTO transactions (client_id, booking_id, category, transaction_type, amount, status, notes, created_at)
+     VALUES ($1, $2, 'WALLET_REFUND', 'CREDIT', $3, 'COMPLETED', $4, NOW())
+     RETURNING transaction_id`,
+    [client_id, booking_id, amount, `Reversal of ${serviceDate} invoice (unpaid, charge cancelled) — ${reason}`]
+  );
+  return r.rows[0].transaction_id;
+};
+
 module.exports = {
   calculateLiveInCharge,
   calculateShiftCharge,
@@ -389,5 +405,6 @@ module.exports = {
   createServiceInvoice,
   reverseStaffSalary,
   reverseServiceInvoice,
+  cancelUnpaidServiceInvoice,
   checkAndFlagBookingOverdue
 };
