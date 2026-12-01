@@ -263,3 +263,16 @@ test('a partial reversal stays on the statement', () => {
   });
   assert.equal(dropRevokedInvoices(classify([inv, cn])).length, 2);
 });
+
+test('a day revoked AFTER the period is still left off that period\'s statement', () => {
+  const pay = raw({ eff_date: '2026-11-17', category: 'WALLET_TOPUP', transaction_type: 'CREDIT', amount: 9600, payment_method: 'BANK_TRANSFER' });
+  const d1 = invoice('2026-11-17', 4800, 'INV-1', { transaction_id: 'd1' });
+  const d2 = invoice('2026-11-18', 4800, 'INV-2', { transaction_id: 'd2' });
+  const d3 = invoice('2026-11-21', 4800, 'INV-3', { transaction_id: 'd3' });
+  const cn = raw({ eff_date: '2026-12-01', category: 'WALLET_REFUND', transaction_type: 'CREDIT', amount: 4800,
+    notes: 'Reversal of 2026-11-21 invoice (unpaid, charge cancelled) — leave', reverses_transaction_id: 'd3', reversed_service_date: '2026-11-21' });
+  const nov = buildStatement(dropRevokedInvoices(classify([pay, d1, d2, d3, cn])), { start: '2026-11-01', end: '2026-11-30' });
+  assert.equal(nov.balance, 0); // 2 standing days, both paid — the 21 Nov charge is gone
+  assert.equal(nov.invoiced, 9600);
+  assert.ok(!nov.ledger.some((r) => r.date === '2026-11-21'));
+});

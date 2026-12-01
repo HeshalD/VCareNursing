@@ -574,6 +574,8 @@ function toPdfData(clientName, st) {
 
 /**
  * A revoked day leaves its invoice on the ledger plus a "Reversal of …" credit note that cancels it.
+ * The pair is dropped even when the cancellation is dated after the statement period (the caller
+ * passes the whole ledger), so a period's statement never shows a day that was later revoked.
  * Statements leave out both, so the day reads as never billed. Only a full cancellation is dropped
  * (credit note amount == invoice amount): the pair adds +R and −R, so every balance stays exactly
  * the same. A partial reversal stays visible, because removing it would change the balance.
@@ -602,7 +604,12 @@ function dropRevokedInvoices(classifiedRows) {
 async function getClientStatementData(clientId, startValue, endValue, { bookingId = null } = {}) {
   const start = toColomboDay(startValue);
   const end = toColomboDay(endValue);
-  const raw = await loadLedgerRows(clientId, end, { bookingId });
+  // Everything is loaded, not just up to `end`: a day revoked AFTER the period still comes off the
+  // period's statement (dropRevokedInvoices needs the later cancellation to find the pair). The
+  // statement itself only shows entries up to `end` (buildStatement filters by date), so nothing
+  // else from after the period appears. E.g. CL-05113: 21–22 Nov were revoked on 1 Dec, and the
+  // November statement must read 14,800 (the days not charged), not 24,400.
+  const raw = await loadLedgerRows(clientId, '9999-12-31', { bookingId });
   const classified = [];
   const unclassified = new Set();
   for (const r of raw) {
