@@ -740,7 +740,304 @@ const getStaffOverAdvances = async (req, res) => {
   }
 };
 
+// GET /api/staff-wallet/staff-advances/:staffProfileId
+// Every approved advance for one staff member (regular + over), newest first.
+const getStaffAdvances = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT advance_id, advance_code, amount_requested AS amount, is_over_advance,
+              over_advance_reason AS reason, shortfall_amount, approved_at, requested_at,
+              reviewed_by_name AS recorded_by
+       FROM staff_advances
+       WHERE staff_profile_id = $1 AND status = 'APPROVED'
+       ORDER BY approved_at DESC NULLS LAST`,
+      [req.params.staffProfileId]
+    );
+    return res.json({ status: 'success', data: result.rows });
+  } catch (err) {
+    console.error('getStaffAdvances error:', err);
+    return res.status(500).json({ status: 'error', message: 'Server error' });
+  }
+};
+
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const colomboToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
+
+// PATCH /api/staff-wallet/advances/:advanceId/correct   { amount?, date?, reason }
+// Corrects the amount and/or date of an APPROVED advance in place. The wallet balance,
+// current earnings, wallet history and the money-out ledger row all follow; the ledger
+// row is stamped as edited. `date` is YYYY-MM-DD (time of day is kept). Needs ADVANCE_CORRECT.
+const correctAdvance = async (req, res) => {
+  const { advanceId } = req.params;
+  const { amount, date, reason } = req.body || {};
+  const trimmedReason = String(reason || '').trim();
+  if (!trimmedReason) {
+    return res.status(400).json({ status: 'error', message: 'A reason is required.' });
+  }
+  const hasAmount = amount !== undefined && amount !== null && amount !== '';
+  const hasDate = date !== undefined && date !== null && date !== '';
+  if (!hasAmount && !hasDate) {
+    return res.status(400).json({ status: 'error', message: 'Change the amount or the date.' });
+  }
+  let newAmount = null;
+  if (hasAmount) {
+    newAmount = round2(amount);
+    if (!Number.isFinite(newAmount) || newAmount <= 0) {
+      return res.status(400).json({ status: 'error', message: 'Enter a valid advance amount.' });
+    }
+  }
+  if (hasDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(date))) {
+      return res.status(400).json({ status: 'error', message: 'Enter a valid date.' });
+    }
+    if (String(date) > colomboToday()) {
+      return res.status(400).json({ status: 'error', message: 'The advance date cannot be in the future.' });
+    }
+  }
+
+  const client = await pool.connect();
+  try {
+    const actorName = await getReviewerName(req.user.user_id);
+    await client.query('BEGIN');
+
+    const advRes = await client.query(
+      `SELECT * FROM staff_advances WHERE advance_id = $1 AND status = 'APPROVED' FOR UPDATE`,
+      [advanceId]
+    );
+    if (!advRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ status: 'error', message: 'Approved advance not found' });
+    }
+    const advance = advRes.rows[0];
+    const staffProfileId = advance.staff_profile_id;
+    const oldAmount = round2(advance.amount_requested);
+    const finalAmount = hasAmount ? newAmount : oldAmount;
+    const delta = round2(finalAmount - oldAmount);
+
+    const oldDateRes = await client.query(
+      `SELECT to_char(approved_at AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS d FROM staff_advances WHERE advance_id = $1`,
+      [advanceId]
+    );
+    const oldDate = oldDateRes.rows[0]?.d || null;
+    const dateChanged = hasDate && String(date) !== oldDate;
+
+    if (delta === 0 && !dateChanged) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ status: 'error', message: 'Nothing changed.' });
+    }
+
+    if (delta !== 0) {
+      await client.query(`SELECT 1 FROM staff_profiles WHERE staff_profile_id = $1 FOR UPDATE`, [staffProfileId]);
+
+      // A normal advance may not take the wallet below zero (same rule as approving it);
+      // an over advance is allowed to, as that is what it is.
+      if (delta > 0 && !advance.is_over_advance) {
+        const w = await client.query(`SELECT balance FROM staff_wallet WHERE staff_profile_id = $1`, [staffProfileId]);
+        if (!w.rows.length || parseFloat(w.rows[0].balance) < delta) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            status: 'error',
+            message: 'Insufficient wallet balance for the higher amount. Give an over advance instead.',
+          });
+        }
+      }
+
+      await client.query(
+        `INSERT INTO staff_wallet (staff_profile_id, balance, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (staff_profile_id)
+         DO UPDATE SET balance = staff_wallet.balance + EXCLUDED.balance, updated_at = NOW()`,
+        [staffProfileId, -delta]
+      );
+      await client.query(
+        `UPDATE staff_profiles SET current_earnings = COALESCE(current_earnings, 0) - $1
+         WHERE staff_profile_id = $2`,
+        [delta, staffProfileId]
+      );
+      await client.query(
+        `UPDATE staff_wallet_transactions SET amount = $1
+         WHERE reference_id::text = $2 AND reason IN ('ADVANCE_DEDUCTION', 'OVER_ADVANCE')`,
+        [finalAmount, String(advanceId)]
+      );
+    }
+
+    // Money-out ledger row: amount + date, stamped as edited
+    const txSets = [];
+    const txParams = [String(advanceId)];
+    if (delta !== 0) {
+      txParams.push(finalAmount);
+      txSets.push(`original_amount = COALESCE(original_amount, amount)`, `amount = $${txParams.length}`);
+    }
+    if (dateChanged) {
+      txParams.push(String(date));
+      txSets.push(`created_at = (($${txParams.length}::date + (created_at AT TIME ZONE 'Asia/Colombo')::time) AT TIME ZONE 'Asia/Colombo')`);
+    }
+    txParams.push(req.user.user_id, actorName, trimmedReason);
+    const n = txParams.length;
+    await client.query(
+      `UPDATE transactions
+       SET ${txSets.join(', ')},
+           edited_at = NOW(), edited_by = $${n - 2}, edited_by_name = $${n - 1},
+           edit_reason = $${n}, edit_count = COALESCE(edit_count, 0) + 1
+       WHERE category = 'STAFF_ADVANCE' AND reference_number = $1`,
+      txParams
+    );
+
+    if (dateChanged) {
+      await client.query(
+        `UPDATE staff_wallet_transactions
+         SET created_at = (($2::date + (created_at AT TIME ZONE 'Asia/Colombo')::time) AT TIME ZONE 'Asia/Colombo')
+         WHERE reference_id::text = $1 AND reason IN ('ADVANCE_DEDUCTION', 'OVER_ADVANCE')`,
+        [String(advanceId), String(date)]
+      );
+    }
+
+    const earningsRes = await client.query(
+      `SELECT COALESCE(current_earnings, 0) AS current_earnings FROM staff_profiles WHERE staff_profile_id = $1`,
+      [staffProfileId]
+    );
+    const shortfall = advance.is_over_advance
+      ? Math.max(0, finalAmount - Math.max(0, parseFloat(earningsRes.rows[0].current_earnings) + finalAmount))
+      : advance.shortfall_amount;
+
+    const updated = await client.query(
+      `UPDATE staff_advances
+       SET amount_requested = $1,
+           shortfall_amount = $2,
+           approved_at = CASE WHEN $3::date IS NULL THEN approved_at
+                              ELSE (($3::date + (approved_at AT TIME ZONE 'Asia/Colombo')::time) AT TIME ZONE 'Asia/Colombo') END
+       WHERE advance_id = $4
+       RETURNING *`,
+      [finalAmount, shortfall, dateChanged ? String(date) : null, advanceId]
+    );
+    // Keep requested_at from sitting after the (possibly earlier) approval date
+    await client.query(
+      `UPDATE staff_advances SET requested_at = approved_at WHERE advance_id = $1 AND requested_at > approved_at`,
+      [advanceId]
+    );
+
+    await client.query('COMMIT');
+
+    try {
+      await logActivity({
+        actorUserId: req.user.user_id,
+        actorName,
+        actorRole: extractActorRole(req.user.role),
+        actionType: 'ADVANCE_CORRECTED',
+        entityType: 'STAFF_ADVANCE',
+        entityId: advanceId,
+        details: {
+          staff_profile_id: staffProfileId,
+          advance_code: advance.advance_code,
+          old_amount: oldAmount, new_amount: finalAmount,
+          old_date: oldDate, new_date: dateChanged ? String(date) : oldDate,
+          reason: trimmedReason,
+        },
+      });
+    } catch (logErr) {
+      console.error('Activity log failed (correctAdvance):', logErr.message);
+    }
+
+    return res.json({ status: 'success', message: 'Advance updated', data: updated.rows[0] });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+    console.error('correctAdvance error:', err);
+    return res.status(500).json({ status: 'error', message: 'Server error while updating the advance' });
+  } finally {
+    client.release();
+  }
+};
+
+// DELETE /api/staff-wallet/advances/:advanceId   { reason }
+// Deletes an APPROVED advance as if it was never given: the amount goes back to the
+// wallet balance and current earnings, and the wallet-history and money-out ledger rows
+// are removed. The activity log keeps the record. Needs ADVANCE_CORRECT.
+const deleteAdvance = async (req, res) => {
+  const { advanceId } = req.params;
+  const trimmedReason = String((req.body || {}).reason || '').trim();
+  if (!trimmedReason) {
+    return res.status(400).json({ status: 'error', message: 'A reason is required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    const actorName = await getReviewerName(req.user.user_id);
+    await client.query('BEGIN');
+
+    const advRes = await client.query(
+      `SELECT *, to_char(approved_at AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS approved_date
+       FROM staff_advances WHERE advance_id = $1 AND status = 'APPROVED' FOR UPDATE`,
+      [advanceId]
+    );
+    if (!advRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ status: 'error', message: 'Approved advance not found' });
+    }
+    const advance = advRes.rows[0];
+    const amount = round2(advance.amount_requested);
+
+    await client.query(`SELECT 1 FROM staff_profiles WHERE staff_profile_id = $1 FOR UPDATE`, [advance.staff_profile_id]);
+
+    await client.query(
+      `INSERT INTO staff_wallet (staff_profile_id, balance, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (staff_profile_id)
+       DO UPDATE SET balance = staff_wallet.balance + EXCLUDED.balance, updated_at = NOW()`,
+      [advance.staff_profile_id, amount]
+    );
+    await client.query(
+      `UPDATE staff_profiles SET current_earnings = COALESCE(current_earnings, 0) + $1
+       WHERE staff_profile_id = $2`,
+      [amount, advance.staff_profile_id]
+    );
+    await client.query(
+      `DELETE FROM staff_wallet_transactions
+       WHERE reference_id::text = $1 AND reason IN ('ADVANCE_DEDUCTION', 'OVER_ADVANCE')`,
+      [String(advanceId)]
+    );
+    await client.query(
+      `DELETE FROM transactions WHERE category = 'STAFF_ADVANCE' AND reference_number = $1`,
+      [String(advanceId)]
+    );
+    await client.query(`DELETE FROM staff_advances WHERE advance_id = $1`, [advanceId]);
+
+    await client.query('COMMIT');
+
+    try {
+      await logActivity({
+        actorUserId: req.user.user_id,
+        actorName,
+        actorRole: extractActorRole(req.user.role),
+        actionType: 'ADVANCE_DELETED',
+        entityType: 'STAFF_ADVANCE',
+        entityId: advanceId,
+        details: {
+          staff_profile_id: advance.staff_profile_id,
+          advance_code: advance.advance_code,
+          amount,
+          advance_date: advance.approved_date,
+          was_over_advance: !!advance.is_over_advance,
+          reason: trimmedReason,
+        },
+      });
+    } catch (logErr) {
+      console.error('Activity log failed (deleteAdvance):', logErr.message);
+    }
+
+    return res.json({ status: 'success', message: 'Advance deleted' });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+    console.error('deleteAdvance error:', err);
+    return res.status(500).json({ status: 'error', message: 'Server error while deleting the advance' });
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
+  getStaffAdvances,
+  correctAdvance,
+  deleteAdvance,
   giveOverAdvance,
   getStaffOverAdvances,
   getMySalarySheets,

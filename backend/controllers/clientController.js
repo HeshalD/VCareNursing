@@ -3115,6 +3115,130 @@ exports.getClientRegistrationAudit = async (req, res) => {
 };
 
 /**
+ * @route   DELETE /api/client/reg-fee-invoices/:invoice_id   { reason }
+ * @desc    Deletes an UNPAID (SENT) registration fee invoice, the unpaid fee charge it raised,
+ *          and its overdue row. If it was the client's only open invoice the client goes back to
+ *          PENDING. The charge has to go with it: the invoice-document cron recreates an invoice
+ *          for any fee charge that has none. A paid invoice is refused - reverse the payment first.
+ * @access  Private (REG_FEE_INVOICE_DELETE)
+ */
+exports.deleteRegFeeInvoice = async (req, res) => {
+  const { invoice_id } = req.params;
+  const reason = String((req.body || {}).reason || '').trim();
+  if (reason.length < 5) {
+    return res.status(400).json({ message: 'A reason (at least 5 characters) is required to delete a registration fee invoice.' });
+  }
+
+  const dbClient = await db.pool.connect();
+  try {
+    await dbClient.query('BEGIN');
+
+    const invRes = await dbClient.query(
+      `SELECT invoice_id, client_id, invoice_code, amount, status, created_at
+       FROM client_reg_fee_invoices WHERE invoice_id = $1 FOR UPDATE`,
+      [invoice_id]
+    );
+    if (invRes.rows.length === 0) {
+      await dbClient.query('ROLLBACK');
+      return res.status(404).json({ message: 'Invoice not found.' });
+    }
+    const inv = invRes.rows[0];
+
+    if (inv.status !== 'SENT') {
+      await dbClient.query('ROLLBACK');
+      return res.status(409).json({
+        message: inv.status === 'PAID'
+          ? 'This invoice is paid. Reverse the registration fee payment first (Client Payments → edit/void), then delete the invoice.'
+          : 'Only an unpaid registration fee invoice can be deleted.',
+      });
+    }
+
+    await dbClient.query(`SELECT 1 FROM client_profiles WHERE client_profile_id = $1 FOR UPDATE`, [inv.client_id]);
+
+    // Money already received toward this invoice (or a receipt waiting for review) must be dealt with first.
+    const paidRes = await dbClient.query(
+      `SELECT 1 FROM transactions
+       WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'CREDIT'
+         AND created_at >= $2 LIMIT 1`,
+      [inv.client_id, inv.created_at]
+    );
+    if (paidRes.rows.length > 0) {
+      await dbClient.query('ROLLBACK');
+      return res.status(409).json({ message: 'A registration fee payment is recorded against this client since the invoice was raised. Reverse the payment first.' });
+    }
+
+    // The one unpaid fee charge this invoice raised: same amount, nothing paid against it,
+    // nearest in time to the invoice.
+    const chargeRes = await dbClient.query(
+      `SELECT d.transaction_id FROM transactions d
+       WHERE d.client_id = $1 AND d.category::text = 'REGISTRATION_FEE' AND d.transaction_type = 'DEBIT'
+         AND d.amount = $2::numeric
+         AND NOT EXISTS (SELECT 1 FROM transactions c WHERE c.client_id = d.client_id AND c.quote_id IS NOT DISTINCT FROM d.quote_id
+                           AND d.quote_id IS NOT NULL AND c.category::text = 'REGISTRATION_FEE' AND c.transaction_type = 'CREDIT')
+       ORDER BY ABS(EXTRACT(EPOCH FROM (d.created_at - $3::timestamptz))) ASC
+       LIMIT 1
+       FOR UPDATE`,
+      [inv.client_id, inv.amount, inv.created_at]
+    );
+    const chargeId = chargeRes.rows[0]?.transaction_id || null;
+    if (chargeId) {
+      await dbClient.query(`DELETE FROM transactions WHERE transaction_id = $1`, [chargeId]);
+    }
+
+    await dbClient.query(
+      `DELETE FROM overdue_invoices WHERE source_type = 'REGISTRATION_FEE' AND source_id = $1`,
+      [invoice_id]
+    );
+    await dbClient.query(`DELETE FROM client_reg_fee_invoices WHERE invoice_id = $1`, [invoice_id]);
+
+    // No unpaid invoice left -> the client is no longer "invoiced" and the receipt link dies with it.
+    const left = await dbClient.query(
+      `SELECT 1 FROM client_reg_fee_invoices WHERE client_id = $1 AND status = 'SENT' LIMIT 1`,
+      [inv.client_id]
+    );
+    let statusReset = false;
+    if (left.rows.length === 0) {
+      const upd = await dbClient.query(
+        `UPDATE client_profiles
+         SET reg_fee_status = 'PENDING', reg_fee_invoiced_at = NULL,
+             reg_fee_receipt_token = NULL, reg_fee_receipt_token_expires_at = NULL
+         WHERE client_profile_id = $1 AND reg_fee_status = 'INVOICED'`,
+        [inv.client_id]
+      );
+      statusReset = upd.rowCount > 0;
+    }
+
+    await dbClient.query('COMMIT');
+
+    try {
+      const actorName = await getActorName(req.user.user_id);
+      await logActivity({
+        actorUserId: req.user.user_id,
+        actorName,
+        actorRole: extractActorRole(req.user.role),
+        actionType: 'REG_FEE_INVOICE_DELETED',
+        entityType: 'CLIENT',
+        entityId: String(inv.client_id),
+        details: {
+          invoice_code: inv.invoice_code, amount: inv.amount,
+          charge_removed: !!chargeId, status_reset_to_pending: statusReset, reason,
+        },
+      });
+    } catch (logErr) {
+      console.error('Activity log failed (delete reg fee invoice):', logErr.message);
+    }
+
+    return res.status(200).json({ status: 'success', message: 'Registration fee invoice deleted.', data: { charge_removed: !!chargeId, status_reset: statusReset } });
+  } catch (err) {
+    try { await dbClient.query('ROLLBACK'); } catch (e) { /* ignore */ }
+    console.error('Delete reg fee invoice error:', err);
+    return res.status(500).json({ message: 'Failed to delete the registration fee invoice.' });
+  } finally {
+    dbClient.release();
+  }
+};
+
+/**
  * @route   POST /api/client/reg-fee-invoices/:invoice_id/resend
  * @desc    Resend an already-sent registration fee invoice PDF over WhatsApp,
  *          reusing its existing PDF, bank details and receipt-upload token

@@ -12,6 +12,9 @@ const {
   getPendingAdvances,
   giveOverAdvance,
   getStaffOverAdvances,
+  getStaffAdvances,
+  correctAdvance,
+  deleteAdvance,
   getMyCurrentEarningsBreakdown,
   getMySalarySheets,
   getMyCareHistory,
@@ -32,6 +35,9 @@ router.post('/reject-advance/:advanceId', protect, requirePermission('ADVANCE_RE
 router.patch('/threshold/:staffProfileId', protect, requirePermission('ADVANCE_UPDATE_THRESHOLD'), updateAdvanceThreshold);
 router.get('/advances/pending', protect, requirePermission('VIEW_ADVANCE_REQUESTS'), getPendingAdvances);
 router.post('/give-over-advance/:staffProfileId', protect, requirePermission('ADVANCE_OVER_GIVE'), giveOverAdvance);
+router.get('/staff-advances/:staffProfileId', protect, requirePermission('VIEW_USER_MANAGEMENT'), getStaffAdvances);
+router.patch('/advances/:advanceId/correct', protect, requirePermission('ADVANCE_CORRECT'), correctAdvance);
+router.delete('/advances/:advanceId', protect, requirePermission('ADVANCE_CORRECT'), deleteAdvance);
 router.get('/over-advances/:staffProfileId', protect, requirePermission('VIEW_USER_MANAGEMENT'), getStaffOverAdvances);
 
 module.exports = router;

@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { PatientLink, StaffLink } from '../components/EntityLinks';
+import DeleteRegFeeInvoiceModal from '../components/DeleteRegFeeInvoiceModal';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import PhoneInput, { isValidPhoneNumber } from '../../../components/common/PhoneInput';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
@@ -918,6 +919,8 @@ const ClientDetailPage = () => {
   const canEditRegFee = hasPermission('CLIENT_EDIT');
   const canEditInvoiceAmount = hasPermission('INVOICE_EDIT_AMOUNT');
   const canCancelInvoice = hasPermission('INVOICE_CANCEL');
+  const canDeleteRegFeeInvoice = hasPermission('REG_FEE_INVOICE_DELETE');
+  const [regFeeDeleteTarget, setRegFeeDeleteTarget] = useState(null);
   const invoiceEditPermissions = useMemo(() => ({
     CARE: canEditCare,
     REG_FEE: canEditRegFee,
@@ -926,7 +929,8 @@ const ClientDetailPage = () => {
     COMBINED: canEditInvoiceAmount,
     CANCEL: canCancelInvoice,
     DATE: canEditInvoiceAmount,
-  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canCancelInvoice]);
+    REG_FEE_DELETE: canDeleteRegFeeInvoice,
+  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canCancelInvoice, canDeleteRegFeeInvoice]);
 
   // An edit can move the client's totals, wallet/ledger and every invoice list.
   const refreshAfterInvoiceEdit = async () => {
@@ -1703,6 +1707,13 @@ const ClientDetailPage = () => {
             onClose={() => setWalletPayTargets(null)}
             onPaid={refreshAfterInvoiceEdit}
           />
+          {regFeeDeleteTarget && (
+            <DeleteRegFeeInvoiceModal
+              invoice={regFeeDeleteTarget}
+              onClose={() => setRegFeeDeleteTarget(null)}
+              onDone={() => { setRegFeeDeleteTarget(null); refreshAfterInvoiceEdit(); }}
+            />
+          )}
           <ClientInvoicesPanel
             canEdit={invoiceEditPermissions}
             walletBalance={clientProfile?.wallet_balance}
@@ -1722,6 +1733,7 @@ const ClientDetailPage = () => {
             openPreview={openPreview}
             actions={{
               resendRegFee: handleResendRegFeeInvoice,
+              deleteRegFee: setRegFeeDeleteTarget,
               downloadDaily: handleDownloadDailyInvoice,
               resendDaily: handleResendDailyInvoice,
               downloadProduct: handleDownloadProductInvoice,

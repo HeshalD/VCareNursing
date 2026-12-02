@@ -2101,6 +2101,13 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/client/${clientId}/reg-fee-invoices`);
   }
 
+  async deleteRegFeeInvoice(invoiceId, reason) {
+    return this.request(`/client/reg-fee-invoices/${invoiceId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
   async resendRegFeeInvoice(invoiceId) {
     return this.request(`/client/reg-fee-invoices/${invoiceId}/resend`, { method: 'POST' });
   }
@@ -2640,6 +2647,24 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff-wallet/give-over-advance/${staffProfileId}`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  }
+
+  async getStaffAdvances(staffProfileId) {
+    return this.request(`/staff-wallet/staff-advances/${staffProfileId}`);
+  }
+
+  async correctAdvance(advanceId, payload) {
+    return this.request(`/staff-wallet/advances/${advanceId}/correct`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteAdvance(advanceId, reason) {
+    return this.request(`/staff-wallet/advances/${advanceId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason }),
     });
   }
 

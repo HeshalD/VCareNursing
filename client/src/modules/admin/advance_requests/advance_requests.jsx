@@ -15,7 +15,11 @@ import {
   ChevronRight,
   Loader2,
   X,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
+import { useAdminAuth } from '../../../context/AdminAuthContext';
+import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -56,6 +60,18 @@ const AdvanceRequests = () => {
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const { hasPermission } = useAdminAuth();
+  const canCorrect = hasPermission('ADVANCE_CORRECT');
+  const [editTarget, setEditTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const toCorrectionTarget = (r) => ({
+    advance_id: r.advance_id,
+    staff_name: r.full_name,
+    code: r.advance_code,
+    amount: r.amount_requested,
+    date: r.approved_at || r.requested_at,
+  });
 
   useEffect(() => {
     fetchAdvanceRequests();
@@ -285,6 +301,24 @@ const AdvanceRequests = () => {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+                          {request.status === 'APPROVED' && canCorrect && (
+                            <>
+                              <button
+                                onClick={() => setEditTarget(toCorrectionTarget(request))}
+                                className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                                title="Edit amount / date"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteTarget(toCorrectionTarget(request))}
+                                className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                title="Delete advance"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
                           {request.status === 'PENDING' && (
                             <>
                               <button
@@ -362,6 +396,21 @@ const AdvanceRequests = () => {
           </>
         )}
       </div>
+
+      {editTarget && (
+        <EditAdvanceModal
+          advance={editTarget}
+          onClose={() => setEditTarget(null)}
+          onDone={() => { setEditTarget(null); fetchAdvanceRequests(); }}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteAdvanceModal
+          advance={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDone={() => { setDeleteTarget(null); fetchAdvanceRequests(); }}
+        />
+      )}
 
       {/* Detail Modal */}
       {selectedRequest && (

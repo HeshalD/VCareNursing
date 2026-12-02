@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MessageSquareWarning } from 'lucide-react';
+import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
 import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffComplaintsPanel';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
@@ -655,6 +656,8 @@ const StaffDetailPageV2 = () => {
   const [deductionForm, setDeductionForm] = useState({ amount: '', reason: '' });
   const [deductionSubmitting, setDeductionSubmitting] = useState(false);
   const [overAdvances, setOverAdvances] = useState([]);
+  const [advanceEditTarget, setAdvanceEditTarget] = useState(null);
+  const [advanceDeleteTarget, setAdvanceDeleteTarget] = useState(null);
   const [overAdvanceForm, setOverAdvanceForm] = useState({ amount: '', reason: '' });
   const [overAdvanceConfirmOpen, setOverAdvanceConfirmOpen] = useState(false);
   const [overAdvancePassword, setOverAdvancePassword] = useState('');
@@ -834,7 +837,7 @@ const StaffDetailPageV2 = () => {
     else nextErrors.bonuses = bonusesRes.reason?.message;
 
     try {
-      const overRes = await runAdminRequest(() => apiClient.getStaffOverAdvances(staffProfileId));
+      const overRes = await runAdminRequest(() => apiClient.getStaffAdvances(staffProfileId));
       setOverAdvances(safeArray(overRes?.data));
     } catch {
       setOverAdvances([]);
@@ -2247,28 +2250,70 @@ const StaffDetailPageV2 = () => {
           </Card>
         )}
 
-        {overAdvances.length > 0 && (
-          <Card>
-            <CardHead title="Over advance history" sub="Advances given beyond earnings. Shown as negative amounts." />
-            <CardBody className="p-0">
-              <div className="px-5 pb-5 pt-4">
-                <TableHead cols="1fr 1.6fr 1fr 1fr">
-                  <span>Date</span><span>Reason</span><span>Recorded by</span><span className="text-right">Amount</span>
-                </TableHead>
-                {overAdvances.map((o) => (
-                  <TableRow key={o.advance_id} cols="1fr 1.6fr 1fr 1fr">
-                    <div className="text-xs text-slate-500">{formatDateTime(o.created_at)}</div>
-                    <div className="text-sm font-semibold text-slate-900">
-                      <span className="mr-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">Over advance</span>
-                      {o.reason || '-'}
-                    </div>
-                    <div className="text-sm text-slate-600">{o.recorded_by || 'Admin'}</div>
-                    <div className="text-right text-sm font-bold text-red-600">-{formatMoney(o.amount)}</div>
-                  </TableRow>
-                ))}
-              </div>
-            </CardBody>
-          </Card>
+        {overAdvances.length > 0 && (() => {
+          const canCorrectAdvance = hasPermission('ADVANCE_CORRECT');
+          const cols = canCorrectAdvance ? '1fr 1.6fr 1fr 1fr 0.5fr' : '1fr 1.6fr 1fr 1fr';
+          return (
+            <Card>
+              <CardHead title="Advance history" sub="Approved advances. Over advances are shown in amber." />
+              <CardBody className="p-0">
+                <div className="px-5 pb-5 pt-4">
+                  <TableHead cols={cols}>
+                    <span>Date</span><span>Reason</span><span>Recorded by</span><span className="text-right">Amount</span>
+                    {canCorrectAdvance && <span />}
+                  </TableHead>
+                  {overAdvances.map((o) => (
+                    <TableRow key={o.advance_id} cols={cols}>
+                      <div className="text-xs text-slate-500">{formatDateTime(o.approved_at)}</div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {o.is_over_advance && (
+                          <span className="mr-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">Over advance</span>
+                        )}
+                        {o.reason || (o.is_over_advance ? '-' : 'Salary advance')}
+                      </div>
+                      <div className="text-sm text-slate-600">{o.recorded_by || 'Admin'}</div>
+                      <div className="text-right text-sm font-bold text-red-600">-{formatMoney(o.amount)}</div>
+                      {canCorrectAdvance && (
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            title="Edit amount / date"
+                            onClick={() => setAdvanceEditTarget({ advance_id: o.advance_id, staff_name: profile.full_name, code: o.advance_code, amount: o.amount, date: o.approved_at })}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete advance"
+                            onClick={() => setAdvanceDeleteTarget({ advance_id: o.advance_id, staff_name: profile.full_name, code: o.advance_code, amount: o.amount, date: o.approved_at })}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </TableRow>
+                  ))}
+                </div>
+              </CardBody>
+            </Card>
+          );
+        })()}
+
+        {advanceEditTarget && (
+          <EditAdvanceModal
+            advance={advanceEditTarget}
+            onClose={() => setAdvanceEditTarget(null)}
+            onDone={async () => { setAdvanceEditTarget(null); await loadPage(); }}
+          />
+        )}
+        {advanceDeleteTarget && (
+          <DeleteAdvanceModal
+            advance={advanceDeleteTarget}
+            onClose={() => setAdvanceDeleteTarget(null)}
+            onDone={async () => { setAdvanceDeleteTarget(null); await loadPage(); }}
+          />
         )}
 
         <Popup

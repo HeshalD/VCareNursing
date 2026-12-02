@@ -118,6 +118,9 @@ const PERMISSIONS = {
   // Gives a staff member an advance that ignores the threshold and earnings limits (balance goes negative).
   // Requires the actor's password. Super admin only until granted to other internal staff.
   ADVANCE_OVER_GIVE:           { label: 'Give Over Advance (Beyond Earnings)', module: 'Advance Requests', entity: 'Advance', verb: 'Give Over Advance', category: 'action' },
+  // Edit the amount / date of an approved advance, or delete it (reverses the wallet, earnings and ledger
+  // entries). Used from the Advance Requests page and the staff details page. Super admin only until granted.
+  ADVANCE_CORRECT:             { label: 'Edit / Delete Staff Advance',      module: 'Advance Requests', entity: 'Advance', verb: 'Edit / Delete',       category: 'action' },
 
   // ── Client Management ─────────────────────────────────────────────────────
   CLIENT_EDIT:                 { label: 'Edit Client Profile',              module: 'User Management', entity: 'Client Account', verb: 'Edit Profile',        category: 'action' },
@@ -133,6 +136,9 @@ const PERMISSIONS = {
   CLIENT_DELETE_NOTE:          { label: 'Delete Client Note',               module: 'User Management', entity: 'Client Note',    verb: 'Delete',              category: 'action' },
   CLIENT_SEND_REG_FEE_INVOICE: { label: 'Send Registration Fee Invoice',    module: 'User Management', entity: 'Client Billing', verb: 'Send Reg. Fee Invoice', category: 'action' },
   CLIENT_WAIVE_REG_FEE:        { label: 'Waive Registration Fee',           module: 'User Management', entity: 'Client Billing', verb: 'Waive Reg. Fee',      category: 'action' },
+  // Deletes an UNPAID registration fee invoice together with the unpaid fee charge it raised (the
+  // charge must go too, or the invoice-document cron recreates the invoice). Paid invoices are blocked.
+  REG_FEE_INVOICE_DELETE:      { label: 'Delete Registration Fee Invoice',  module: 'User Management', entity: 'Client Billing', verb: 'Delete Reg. Fee Invoice', category: 'action' },
   REG_FEE_OVERRIDE:            { label: 'Override Registration Fee Check',  module: 'User Management', entity: 'Client Billing', verb: 'Override Reg. Fee Check', category: 'action' },
   CLIENT_RECORD_PAST_REG_FEE:  { label: 'Record Past Registration Fee',       module: 'User Management', entity: 'Client Billing', verb: 'Record Past Reg. Fee', category: 'action' },
   CLIENT_PROXY_CREATE:         { label: 'Proxy-Create Client Account',     module: 'User Management', entity: 'Client Account', verb: 'Create (Proxy)',      category: 'action' },

@@ -7594,9 +7594,16 @@ const BookingDetailPageV2 = () => {
                                 // An undecided row on a day the nightly cron has already passed
                                 // (typically one that was skipped and then reopened). The cron
                                 // never comes back for it, so it has to be paid from here.
-                                const awaitingManualPay = record && record.salary_status === 'PENDING'
-                                  && dayModal.dateISO < toLocalDateStr(new Date());
+                                const isPastDay = dayModal.dateISO < toLocalDateStr(new Date());
+                                const awaitingManualPay = record && record.salary_status === 'PENDING' && isPastDay;
+                                // A past day with no attendance row at all was never paid: the nightly
+                                // run is the only thing that creates one for a flat day, and it has
+                                // already passed (e.g. it skipped the day, or the staff was added after).
+                                const missedByCron = !record && isPastDay;
                                 const flatRate = Number(a.daily_rate || 0);
+                                // The salary the admin can see and change before paying — starts at the
+                                // assignment's daily rate (same input the Present draft row uses).
+                                const payAmountInput = salaryAmountInputs[a.assignment_id] ?? (a.daily_rate ?? '');
                                 return (
                                   <tr key={a.assignment_id} style={{ ...rowBorder, background: '#fafafa' }}>
                                     <td className={tdCls}>
@@ -7609,20 +7616,44 @@ const BookingDetailPageV2 = () => {
                                     <td className={tdCls} colSpan={5}>
                                       {awaitingManualPay ? (
                                         <span className="text-xs text-amber-700">Not paid — this day is open again and the automatic run has already passed it</span>
+                                      ) : missedByCron ? (
+                                        <span className="text-xs text-amber-700">Not paid — the automatic run did not pay this day. Mark present to pay it{flatRate > 0 ? ` (daily rate ${formatRs(flatRate)})` : ''}</span>
                                       ) : (
-                                        <span className="text-xs text-gray-400">Salary is paid automatically — only mark an exception</span>
+                                        <span className="text-xs text-gray-400">
+                                          Salary is paid automatically — only mark an exception
+                                          {flatRate > 0 && <span className="text-gray-500"> · {formatRs(flatRate)} / day (editable with Correct once paid)</span>}
+                                        </span>
                                       )}
                                     </td>
                                     <td className={tdCls}>
                                       <div className="flex items-center gap-1.5 flex-wrap">
-                                        {awaitingManualPay && confirmSalaryEnabled && flatRate > 0 && (
+                                        {awaitingManualPay && confirmSalaryEnabled && (
+                                          <>
+                                            <input
+                                              type="number" min="0" step="0.01"
+                                              value={payAmountInput}
+                                              onChange={e => setSalaryAmountInputs(p => ({ ...p, [a.assignment_id]: e.target.value }))}
+                                              onWheel={e => e.currentTarget.blur()}
+                                              className="rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:border-blue-500 w-24"
+                                              placeholder="Salary Rs." aria-label="Salary for this day (Rs.)"
+                                            />
+                                            <button
+                                              onClick={() => payReopenedDay(record, Number(payAmountInput))}
+                                              disabled={payingAttendanceId === record.attendance_id || !(Number(payAmountInput) > 0)}
+                                              title="Pay this staff member the amount entered for this day"
+                                              className="px-3 py-1 text-[11px] font-semibold text-white bg-gray-800 hover:bg-gray-900 rounded transition disabled:opacity-50"
+                                            >
+                                              {payingAttendanceId === record.attendance_id ? 'Paying…' : 'Pay'}
+                                            </button>
+                                          </>
+                                        )}
+                                        {missedByCron && confirmSalaryEnabled && (
                                           <button
-                                            onClick={() => payReopenedDay(record, flatRate)}
-                                            disabled={payingAttendanceId === record.attendance_id}
-                                            title="Pay this staff member's daily rate for this day"
-                                            className="px-3 py-1 text-[11px] font-semibold text-white bg-gray-800 hover:bg-gray-900 rounded transition disabled:opacity-50"
+                                            onClick={() => markPresentFlat(a)}
+                                            title="Mark this staff member present — then set the salary amount and confirm the day"
+                                            className="px-3 py-1 text-[11px] font-semibold text-white bg-gray-800 hover:bg-gray-900 rounded transition"
                                           >
-                                            {payingAttendanceId === record.attendance_id ? 'Paying…' : `Pay ${formatRs(flatRate)}`}
+                                            Present
                                           </button>
                                         )}
                                         <button onClick={() => markAbsent(a)} title="No-show — skips their salary only" className="px-3 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded transition">Absent</button>
