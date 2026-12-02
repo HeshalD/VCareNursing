@@ -25,7 +25,7 @@ router.patch(
 router.patch(
   '/:invoice_id/date',
   protect,
-  requirePermission('INVOICE_EDIT_AMOUNT'),
+  requirePermission('INVOICE_EDIT_DATE'),
   invoiceController.editInvoiceDate
 );
 

@@ -20,6 +20,7 @@ const { uploadBufferToS3 } = require('../config/s3Config');
 const { toE164, isValidPhone, toE164ListWithNames } = require('../utils/phone');
 const { resolveCity } = require('../utils/cityHelper');
 const { billingName } = require('../utils/clientName');
+const { parseInvoiceDate, DATE_TO_TIMESTAMP_SQL } = require('../services/invoiceDate');
 const { userHasPermission } = require('../middleware/authMiddleware');
 const { getClientFinancialTotals, getClientOverdueBreakdown, bookingChargeSql, bookingSettledSql, clientOverdueTableSql } = require('../services/clientFinancials');
 const { getClientFinancialBreakdown } = require('../services/clientFinancialBreakdown');
@@ -3112,6 +3113,119 @@ exports.getClientRegistrationAudit = async (req, res) => {
     console.error('Get client registration audit error:', err);
     res.status(500).json({ status: 'error', message: 'Failed to load the registration fee record.' });
   }
+};
+
+/**
+ * @route   PATCH /api/client/reg-fee-invoices/:invoice_id/date   { invoice_date: 'YYYY-MM-DD', reason? }
+ * @desc    Re-dates a registration fee invoice: the invoice, its PDF, its overdue row and the fee
+ *          charge it raised on the client's ledger all move to the new date. Payments keep their own
+ *          dates and the membership period is untouched. Not in the future.
+ * @access  Private (INVOICE_EDIT_DATE)
+ */
+exports.editRegFeeInvoiceDate = async (req, res) => {
+  const { invoice_id } = req.params;
+  const { invoice_date, reason } = req.body || {};
+  const dbClient = await db.pool.connect();
+  let committed = null;
+  try {
+    const s = String(invoice_date || '').trim();
+    if (!s) return res.status(400).json({ message: 'Invoice date is required.' });
+    let stored;
+    try { stored = parseInvoiceDate(s); } catch (e) { return res.status(400).json({ message: e.message }); }
+
+    await dbClient.query('BEGIN');
+    const invRes = await dbClient.query(
+      `SELECT ri.invoice_id, ri.client_id, ri.invoice_code, ri.amount, ri.status, ri.created_at, ri.bank_account_id,
+              to_char(ri.created_at AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS old_date
+       FROM client_reg_fee_invoices ri WHERE ri.invoice_id = $1 FOR UPDATE`,
+      [invoice_id]
+    );
+    if (invRes.rows.length === 0) {
+      await dbClient.query('ROLLBACK');
+      return res.status(404).json({ message: 'Invoice not found.' });
+    }
+    const inv = invRes.rows[0];
+    if (inv.old_date === s) {
+      await dbClient.query('ROLLBACK');
+      return res.status(400).json({ message: 'The invoice already has that date.' });
+    }
+
+    // The one fee charge this invoice raised: same amount, nearest in time to the invoice.
+    const chargeRes = await dbClient.query(
+      `SELECT transaction_id FROM transactions
+       WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT' AND amount = $2::numeric
+       ORDER BY ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))) ASC
+       LIMIT 1 FOR UPDATE`,
+      [inv.client_id, inv.amount, inv.created_at]
+    );
+    const chargeId = chargeRes.rows[0]?.transaction_id || null;
+
+    const newTs = stored === null
+      ? (await dbClient.query(`SELECT CURRENT_TIMESTAMP AS t`)).rows[0].t
+      : (await dbClient.query(`SELECT ${DATE_TO_TIMESTAMP_SQL('$1')} AS t`, [stored])).rows[0].t;
+
+    await dbClient.query(`UPDATE client_reg_fee_invoices SET created_at = $2 WHERE invoice_id = $1`, [invoice_id, newTs]);
+    if (chargeId) await dbClient.query(`UPDATE transactions SET created_at = $2 WHERE transaction_id = $1`, [chargeId, newTs]);
+    await dbClient.query(
+      `UPDATE overdue_invoices SET created_at = $2 WHERE source_type = 'REGISTRATION_FEE' AND source_id = $1`,
+      [invoice_id, newTs]
+    );
+    await dbClient.query('COMMIT');
+    committed = { inv, newTs, chargeId };
+  } catch (err) {
+    try { await dbClient.query('ROLLBACK'); } catch (e) { /* ignore */ }
+    console.error('Edit reg fee invoice date error:', err);
+    return res.status(500).json({ message: 'Failed to change the invoice date.' });
+  } finally {
+    dbClient.release();
+  }
+
+  // The PDF prints the invoice date, so rebuild it. A failure keeps the old PDF; the date change stands.
+  let pdfRegenerated = false;
+  try {
+    const { inv, newTs } = committed;
+    const c = (await db.query(
+      `SELECT cp.honorific, cp.full_name, cp.company_name, cp.display_name_source, cp.reg_fee_receipt_token,
+              ba.bank_name, ba.account_holder_name, ba.account_number, ba.branch_name
+       FROM client_profiles cp
+       LEFT JOIN bank_accounts ba ON ba.account_id = $2
+       WHERE cp.client_profile_id = $1`, [inv.client_id, inv.bank_account_id])).rows[0];
+    const unpaid = inv.status === 'SENT' && !!c.bank_name;
+    const url = await generateAndUploadRegFeeInvoice({
+      invoice_code: inv.invoice_code,
+      invoice_date: new Date(newTs).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Colombo' }),
+      client_name: billingName(c) || c.full_name,
+      amount: parseFloat(inv.amount).toFixed(2),
+      bank_name: unpaid ? c.bank_name : '',
+      account_holder_name: unpaid ? c.account_holder_name : '',
+      account_number: unpaid ? c.account_number : '',
+      branch_name: unpaid ? (c.branch_name || '—') : '—',
+      upload_url: unpaid && c.reg_fee_receipt_token ? `https://vcarenursing.com/client/pay-receipt/${c.reg_fee_receipt_token}` : '',
+    });
+    await db.query(`UPDATE client_reg_fee_invoices SET pdf_url = $2 WHERE invoice_id = $1`, [invoice_id, url]);
+    pdfRegenerated = true;
+  } catch (pdfErr) {
+    console.error('Re-dated reg fee invoice PDF failed:', pdfErr.message);
+  }
+
+  try {
+    await logActivity({
+      actorUserId: req.user.user_id,
+      actorName: await getActorName(req.user.user_id),
+      actorRole: extractActorRole(req.user.role),
+      actionType: 'INVOICE_DATE_EDITED',
+      entityType: 'CLIENT',
+      entityId: String(committed.inv.client_id),
+      details: {
+        kind: 'REGISTRATION_FEE', invoice_code: committed.inv.invoice_code,
+        old_date: committed.inv.old_date, new_date: String(invoice_date).trim(),
+        charge_moved: !!committed.chargeId, reason: reason ? String(reason).trim() : undefined,
+      },
+    });
+  } catch (logErr) {
+    console.error('Activity log failed (reg fee invoice date):', logErr.message);
+  }
+  return res.status(200).json({ status: 'success', data: { old_date: committed.inv.old_date, new_date: String(invoice_date).trim(), pdf_regenerated: pdfRegenerated } });
 };
 
 /**

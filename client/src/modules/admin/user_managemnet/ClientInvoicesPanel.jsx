@@ -223,6 +223,7 @@ export default function ClientInvoicesPanel({
         resend: () => actions.resendRegFee(inv.invoice_id),
         payTarget: !state.settled && inv.invoice_id === currentRegFee?.invoice_id && inv.status !== 'PAID' ? { type: 'REG_FEE' } : null,
         editRecord: inv,
+        editDate: canEdit.DATE && onEdit ? () => onEdit({ kind: 'DATE', regFee: true, invoiceId: inv.invoice_id, currentDate: toLocalISO(inv.created_at), label: 'Registration fee', code: inv.invoice_code }) : null,
         cancel: canEdit.REG_FEE_DELETE && actions.deleteRegFee && inv.status === 'SENT' ? () => actions.deleteRegFee(inv) : null,
         edit: inv.invoice_id === currentRegFee?.invoice_id
           ? edit('REG_FEE', { invoiceId: inv.invoice_id, currentAmount: inv.amount, label: 'Registration fee', code: inv.invoice_code })

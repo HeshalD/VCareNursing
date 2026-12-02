@@ -114,7 +114,7 @@ export function InvoiceDateModal({ target, onClose, onSaved }) {
     if (!valid || unchanged) return;
     setBusy(true); setError('');
     try {
-      await apiClient.editInvoiceDate(target.invoiceId, { invoice_date: date, reason: reason.trim() || undefined });
+      await (target.regFee ? apiClient.editRegFeeInvoiceDate : apiClient.editInvoiceDate).call(apiClient, target.invoiceId, { invoice_date: date, reason: reason.trim() || undefined });
       onSaved();
       onClose();
     } catch (err) {

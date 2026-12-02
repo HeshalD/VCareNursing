@@ -918,6 +918,7 @@ const ClientDetailPage = () => {
   const canEditCare = hasPermission('BOOKING_CORRECT_AMOUNT');
   const canEditRegFee = hasPermission('CLIENT_EDIT');
   const canEditInvoiceAmount = hasPermission('INVOICE_EDIT_AMOUNT');
+  const canEditInvoiceDate = hasPermission('INVOICE_EDIT_DATE');
   const canCancelInvoice = hasPermission('INVOICE_CANCEL');
   const canDeleteRegFeeInvoice = hasPermission('REG_FEE_INVOICE_DELETE');
   const [regFeeDeleteTarget, setRegFeeDeleteTarget] = useState(null);
@@ -928,9 +929,9 @@ const ClientDetailPage = () => {
     EXTRA: canEditInvoiceAmount,
     COMBINED: canEditInvoiceAmount,
     CANCEL: canCancelInvoice,
-    DATE: canEditInvoiceAmount,
+    DATE: canEditInvoiceDate,
     REG_FEE_DELETE: canDeleteRegFeeInvoice,
-  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canCancelInvoice, canDeleteRegFeeInvoice]);
+  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canEditInvoiceDate, canCancelInvoice, canDeleteRegFeeInvoice]);
 
   // An edit can move the client's totals, wallet/ledger and every invoice list.
   const refreshAfterInvoiceEdit = async () => {

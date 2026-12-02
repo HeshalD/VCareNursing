@@ -2101,6 +2101,13 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/client/${clientId}/reg-fee-invoices`);
   }
 
+  async editRegFeeInvoiceDate(invoiceId, { invoice_date, reason }) {
+    return this.request(`/client/reg-fee-invoices/${invoiceId}/date`, {
+      method: 'PATCH',
+      body: JSON.stringify({ invoice_date, reason }),
+    });
+  }
+
   async deleteRegFeeInvoice(invoiceId, reason) {
     return this.request(`/client/reg-fee-invoices/${invoiceId}`, {
       method: 'DELETE',

@@ -1945,7 +1945,7 @@ function QuotesTab({ createTick, onCount }) {
                                           <Pencil className="h-3.5 w-3.5" />
                                         </button>
                                       )}
-                                      {inv.status !== 'CANCELLED' && can('INVOICE_EDIT_AMOUNT') && (
+                                      {inv.status !== 'CANCELLED' && can('INVOICE_EDIT_DATE') && (
                                         <button type="button" aria-label={`Change date of ${inv.invoice_code}`} title="Change invoice date" onClick={() => openInvoiceEdit({ kind: 'DATE', invoiceId: inv.invoice_id, currentDate: toLocalISO(inv.created_at), label: inv.item_summary || 'Invoice', code: inv.invoice_code })} className={iconBtn}>
                                           <CalendarDays className="h-3.5 w-3.5" />
                                         </button>
