@@ -42,6 +42,15 @@ const bookingSettledSql = (alias = '') => {
   return `(${p}transaction_type = 'CREDIT' AND COALESCE(${p}category::text, '') <> 'STAFF_SALARY' AND NOT ${refundedReversalSql(alias)})`;
 };
 
+// A booking's own unpaid registration charge: registration DEBITs on the booking minus registration
+// CREDITs on the booking, never negative. Aggregate over a booking's transactions (alias `alias`).
+// It is the most an unlinked registration payment can pay off on that booking (applyRegistrationSurplus).
+const bookingRegNetSql = (alias = '') => {
+  const p = alias ? `${alias}.` : '';
+  return `GREATEST(COALESCE(SUM(${p}amount) FILTER (WHERE ${p}category::text = 'REGISTRATION_FEE' AND ${p}transaction_type = 'DEBIT'), 0)`
+    + ` - COALESCE(SUM(${p}amount) FILTER (WHERE ${p}category::text = 'REGISTRATION_FEE' AND ${p}transaction_type = 'CREDIT'), 0), 0)`;
+};
+
 // The "Reversal of …" credit a revoked day leaves behind (billingService.reverseServiceInvoice).
 // It is NOT a payment: it cancels the day's charge AND returns the payment that covered it (to
 // the wallet, or out of the system for a bank refund), and those two cancel each other. So the
@@ -126,16 +135,47 @@ async function queryRegistrationOutstanding(clientId) {
   const unlinkedCredit = parseFloat(row.unlinked_credit);
   const waived = row.reg_fee_status === 'WAIVED';
   const unpaid = waived ? 0 : Math.max(Math.round((unlinkedDebit - unlinkedCredit) * 100) / 100, 0);
+  // A fee payment recorded with no booking ("marked paid by admin", a receipt upload) while the
+  // fee's CHARGE was posted on a booking (booking conversion): the payment is more than the
+  // unlinked charges, and that surplus is what pays the booking's registration charge.
+  // getClientFinancialTotals applies it to the booking (see applyRegistrationSurplus), otherwise
+  // the booking reads as owing the fee and the payment is lost (CL-05738: Rs.10,000 overstated).
+  const unlinkedSurplus = Math.max(Math.round((unlinkedCredit - unlinkedDebit) * 100) / 100, 0);
   const overdueNow = tier !== TIERS.INACTIVE;
   return {
     outstanding: overdueNow ? unpaid : 0,
     notYetDue: overdueNow ? 0 : unpaid,
-    tier, unlinkedDebit, unlinkedCredit, waived,
+    tier, unlinkedDebit, unlinkedCredit, unlinkedSurplus, waived,
+  };
+}
+
+// Spend the registration payment surplus (above) on the registration charge sitting inside each
+// owing booking's balance: never more than that booking's own unpaid registration charge, never
+// more than the booking owes. Mutates the rows (balance_due down, amount_paid up), drops rows that
+// end fully paid, and returns { rows, applied, appliedByBooking }. The set-based twin is the `rs`
+// part of clientOverdueTableSql — keep the two in step.
+function applyRegistrationSurplus(rows, surplus) {
+  let left = surplus;
+  const appliedByBooking = {};
+  for (const row of rows) {
+    if (left <= 0.005) break;
+    const take = Math.round(Math.min(left, row.reg_net || 0, row.balance_due) * 100) / 100;
+    if (take <= 0) continue;
+    row.balance_due = Math.round((row.balance_due - take) * 100) / 100;
+    row.amount_paid = Math.round((row.amount_paid + take) * 100) / 100;
+    row.reg_surplus_applied = take;
+    appliedByBooking[row.booking_id] = take;
+    left -= take;
+  }
+  return {
+    rows: rows.filter((r) => r.balance_due > 0.005),
+    applied: Math.round((surplus - left) * 100) / 100,
+    appliedByBooking,
   };
 }
 
 async function getClientFinancialTotals(clientId) {
-  const [txResult, oiResult, overduePayments, legacyResult, reversalResult, unbookedInvoices, registration] = await Promise.all([
+  const [txResult, oiResult, bookingOverdueRows, legacyResult, reversalResult, unbookedInvoices, registration] = await Promise.all([
     db.query(
       `SELECT
          COALESCE(SUM(amount) FILTER (
@@ -195,6 +235,10 @@ async function getClientFinancialTotals(clientId) {
     queryRegistrationOutstanding(clientId)
   ]);
 
+  const { rows: overduePayments, applied, appliedByBooking } = applyRegistrationSurplus(bookingOverdueRows, registration.unlinkedSurplus);
+  registration.appliedToBookings = applied;
+  registration.appliedByBooking = appliedByBooking;
+
   const totalPaid = parseFloat(txResult.rows[0]?.total_paid || 0);
   const totalInvoiced = parseFloat(txResult.rows[0]?.total_invoiced || 0)
     + parseFloat(oiResult.rows[0]?.all_time_invoiced || 0)
@@ -249,6 +293,7 @@ async function queryBookingOverdueRows(clientId) {
        led.total_paid as amount_paid,
        led.total_invoiced - led.total_paid as balance_due,
        led.first_invoice_at as invoice_date,
+       led.reg_net,
        true as is_overdue
      FROM bookings b
      LEFT JOIN service_requests sr ON b.request_id = sr.request_id
@@ -258,7 +303,8 @@ async function queryBookingOverdueRows(clientId) {
        SELECT
          COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0) as total_invoiced,
          COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0) as total_paid,
-         MIN(t.created_at) FILTER (WHERE ${bookingChargeSql('t')}) as first_invoice_at
+         MIN(t.created_at) FILTER (WHERE ${bookingChargeSql('t')}) as first_invoice_at,
+         ${bookingRegNetSql('t')} as reg_net
        FROM transactions t
        WHERE t.booking_id = b.booking_id
      ) led ON true
@@ -274,6 +320,7 @@ async function queryBookingOverdueRows(clientId) {
     invoice_amount: parseFloat(row.invoice_amount || 0),
     amount_paid: parseFloat(row.amount_paid || 0),
     balance_due: parseFloat(row.balance_due || 0),
+    reg_net: parseFloat(row.reg_net || 0),
     days_overdue: row.invoice_date
       ? Math.max(Math.floor((Date.now() - new Date(row.invoice_date).getTime()) / 86400000), 0)
       : 0,
@@ -290,17 +337,21 @@ const clientOverdueTableSql = () => `(
   SELECT cp.client_profile_id AS client_id,
          GREATEST(
            COALESCE(bk.owed, 0) + COALESCE(oi.open_overdue, 0) + COALESCE(ub.owing, 0)
+           -- registration payment with no booking pays the fee charged on an owing booking
+           - LEAST(GREATEST(ROUND(COALESCE(rg.credit, 0) - COALESCE(rg.debit, 0), 2), 0), COALESCE(bk.reg_payable, 0))
            + CASE WHEN cp.reg_fee_status = 'WAIVED' OR ${TIER_SQL} = '${TIERS.INACTIVE}' THEN 0
                   ELSE GREATEST(ROUND(COALESCE(rg.debit, 0) - COALESCE(rg.credit, 0), 2), 0) END,
            0) AS overdue
   FROM client_profiles cp
   LEFT JOIN (
-    SELECT b.client_id, SUM(x.inv - x.paid) AS owed
+    SELECT b.client_id, SUM(x.inv - x.paid) AS owed,
+           SUM(LEAST(x.inv - x.paid, x.reg_net)) AS reg_payable
     FROM bookings b
     JOIN (
       SELECT t.booking_id,
              COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0) AS inv,
-             COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0) AS paid
+             COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0) AS paid,
+             ${bookingRegNetSql('t')} AS reg_net
       FROM transactions t WHERE t.booking_id IS NOT NULL GROUP BY t.booking_id
     ) x ON x.booking_id = b.booking_id
     WHERE x.inv > x.paid
@@ -351,6 +402,7 @@ module.exports = {
   BOOKING_NON_CHARGE_DEBIT_CATEGORIES,
   bookingChargeSql,
   bookingSettledSql,
+  bookingRegNetSql,
   refundedReversalSql,
   unbookedDueInvoiceSql,
   invoiceUnpaidSql,
