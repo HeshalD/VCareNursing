@@ -430,6 +430,12 @@ exports.getAdminClientDetail = async (req, res) => {
          q.status,
          q.estimate_date,
          q.created_at,
+         q.quote_type,
+         q.quote_purpose,
+         q.bill_products_now,
+         q.per_shift_rate,
+         q.rate_applied_at,
+         sr.service_model,
          sr.payer_name,
          sr.payer_mobile,
          COALESCE((SELECT NULLIF(CONCAT_WS(' ', NULLIF(pph.honorific, ''), pph.full_name), '') FROM patient_profiles pph WHERE pph.patient_id = sr.patient_id), sr.patient_name) AS patient_name,
@@ -446,9 +452,10 @@ exports.getAdminClientDetail = async (req, res) => {
            SELECT SUM(pt.amount_received)
            FROM payment_tracking pt
            WHERE pt.quote_id = q.quote_id AND pt.status = 'VERIFIED'
-         ), 0) AS total_paid
+         ), 0)
+         + COALESCE((SELECT SUM(wa.amount) FROM quote_wallet_applications wa WHERE wa.quote_id = q.quote_id), 0) AS total_paid
        FROM quotations q
-       JOIN service_requests sr ON q.request_id = sr.request_id
+       JOIN quote_parties sr ON sr.quote_id = q.quote_id
        LEFT JOIN bookings b ON q.booking_id = b.booking_id
        LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
        LEFT JOIN client_profiles cp ON sr.client_id = cp.client_profile_id
@@ -1292,7 +1299,7 @@ exports.getClientServiceHistory = async (req, res) => {
         sr.service_type,
         sr.status as request_status
       FROM quotations q
-      JOIN service_requests sr ON q.request_id = sr.request_id
+      JOIN quote_parties sr ON sr.quote_id = q.quote_id
       WHERE sr.client_id = $1
       ORDER BY q.created_at DESC
     `, [client_id]);
@@ -1307,7 +1314,7 @@ exports.getClientServiceHistory = async (req, res) => {
         sr.payer_mobile
       FROM payment_slips ps
       JOIN quotations q ON ps.quote_id = q.quote_id
-      JOIN service_requests sr ON q.request_id = sr.request_id
+      JOIN quote_parties sr ON sr.quote_id = q.quote_id
       WHERE sr.client_id = $1
       ORDER BY ps.created_at DESC
     `, [client_id]);
@@ -2364,10 +2371,11 @@ exports.updateRegFeeStatus = async (req, res) => {
       `UPDATE client_profiles
        SET reg_fee_status = $1, is_registration_fee_paid = $2,
            reg_fee_paid_at = $3, reg_fee_expires_at = $4,
-           reg_fee_pre_system = ($6::boolean AND $1::text = 'PAID')
+           reg_fee_pre_system = $6
        WHERE client_profile_id = $5
        RETURNING reg_fee_status, is_registration_fee_paid, reg_fee_expires_at`,
-      [status, feePaid, paidAt, expiresAt, client_id, isPreSystem]
+      // $1 must be used only once: reusing it with a cast makes Postgres deduce two types and fail.
+      [status, feePaid, paidAt, expiresAt, client_id, isPreSystem && status === 'PAID']
     );
 
     if (updated.rows.length === 0) {

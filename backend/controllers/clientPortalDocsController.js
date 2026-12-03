@@ -39,6 +39,7 @@ exports.listQuotations = async (req, res) => {
                     sr.service_type, COALESCE((SELECT NULLIF(CONCAT_WS(' ', NULLIF(pph.honorific, ''), pph.full_name), '') FROM patient_profiles pph WHERE pph.patient_id = sr.patient_id), sr.patient_name) AS patient_name,
                     COALESCE((SELECT SUM(pt.amount_received) FROM payment_tracking pt
                               WHERE pt.quote_id = q.quote_id AND pt.status = 'VERIFIED'), 0)
+                    + COALESCE((SELECT SUM(wa.amount) FROM quote_wallet_applications wa WHERE wa.quote_id = q.quote_id), 0)
                     + COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip
                                 JOIN invoices i ON i.invoice_id = ip.invoice_id
                                 WHERE i.quote_id = q.quote_id), 0) AS amount_paid,

@@ -125,6 +125,8 @@ const CHECKS = [
       JOIN quotations sq ON sq.quote_id = pq.linked_quote_id AND sq.quote_type = 'SERVICE'
       LEFT JOIN service_requests sr ON sr.request_id = sq.request_id
       WHERE pq.quote_type = 'PRODUCT' AND COALESCE(pq.status, '') <> 'REJECTED'
+        -- A booking quotation's products wait for acceptance or payment unless marked "bill now".
+        AND (sq.quote_purpose <> 'BOOKING' OR sq.bill_products_now)
         AND EXISTS (SELECT 1 FROM quote_line_items li WHERE li.quote_id = pq.quote_id)
         AND (EXISTS (SELECT 1 FROM bookings b WHERE b.booking_id = sq.booking_id OR b.request_id = sq.request_id)
              OR EXISTS (SELECT 1 FROM payment_tracking p WHERE p.quote_id = sq.quote_id AND p.status = 'VERIFIED'))
@@ -205,7 +207,7 @@ const CHECKS = [
       SELECT b.booking_id AS id, b.booking_code AS label, b.client_id, b.daily_rate, b.shift_rate,
              qt.estimate_number AS est, rl.item_subtype, rl.unit_price
       FROM bookings b
-      JOIN quotations qt ON qt.booking_id = b.booking_id AND qt.quote_type = 'SERVICE'
+      JOIN quotations qt ON qt.booking_id = b.booking_id AND qt.quote_type = 'SERVICE' AND qt.quote_purpose <> 'BOOKING'
       JOIN quote_line_items rl ON rl.quote_id = qt.quote_id AND rl.item_subtype IN ('RATE_DAILY', 'RATE_SHIFT')
       WHERE b.status IN ${LIVE_STATUSES}
         AND ((rl.item_subtype = 'RATE_DAILY' AND COALESCE(b.daily_rate, 0) > 0 AND abs(b.daily_rate - rl.unit_price) > 0.005)

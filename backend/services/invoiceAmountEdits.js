@@ -170,7 +170,7 @@ const getQuoteLinesForEdit = async (client, quote_id) => {
     [quote_id]
   );
   const paidRes = await client.query(
-    `SELECT COALESCE(SUM(amount_received), 0) AS paid FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
+    `SELECT COALESCE(SUM(amount_received), 0) + COALESCE((SELECT SUM(amount) FROM quote_wallet_applications WHERE quote_id = $1), 0) AS paid FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
     [quote_id]
   );
 
@@ -253,7 +253,7 @@ const editQuoteLineAmounts = async (client, { quote_id, items, reason, actorUser
   const oldTotal = round2(quote.total_amount);
   const newTotal = round2(oldTotal + delta);
   const paidRes = await client.query(
-    `SELECT COALESCE(SUM(amount_received), 0) AS paid FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
+    `SELECT COALESCE(SUM(amount_received), 0) + COALESCE((SELECT SUM(amount) FROM quote_wallet_applications WHERE quote_id = $1), 0) AS paid FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
     [quote_id]
   );
   const paid = round2(paidRes.rows[0].paid);
@@ -277,7 +277,9 @@ const editQuoteLineAmounts = async (client, { quote_id, items, reason, actorUser
 
   // Same sync paymentTrackingController.recordPayment does: the booking's
   // "quoted" figure follows the quotation's total.
-  if (quote.booking_id) {
+  if (quote.quote_purpose === 'BOOKING') {
+    // A booking quotation never rewrites the booking's quoted figure.
+  } else if (quote.booking_id) {
     await client.query(`UPDATE bookings SET amount_quotated = $2 WHERE booking_id = $1`, [quote.booking_id, newTotal]);
   } else if (quote.request_id) {
     await client.query(`UPDATE bookings SET amount_quotated = $2 WHERE request_id = $1`, [quote.request_id, newTotal]);

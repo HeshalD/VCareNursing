@@ -215,6 +215,14 @@ module.exports = (data) => {
           </table>
         </div>
 
+        ${data.booking_note ? `
+        <div class="notes-section">
+          <h4>Booking ${data.booking_note.booking_code}</h4>
+          <p>Care and shift charges on this estimate are an advance payment. Each day or shift is invoiced as it is served and paid from this advance.</p>
+          ${data.booking_note.arrears > 0 ? `<p><strong>Outstanding on this booking: LKR ${Number(data.booking_note.arrears).toLocaleString('en-US', {minimumFractionDigits: 2})}.</strong> Payments clear this amount first.</p>` : ''}
+        </div>
+        ` : ''}
+
         <!-- Notes -->
         <div class="notes-section">
           <h4>Notes</h4>

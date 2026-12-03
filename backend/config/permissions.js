@@ -111,6 +111,9 @@ const PERMISSIONS = {
   PRESET_DELETE:                { label: 'Delete Preset Item',              module: 'Quotations', entity: 'Preset Item',      verb: 'Delete',                   category: 'action' },
   QUOTATION_ACCEPT:            { label: 'Accept Quote on Client\'s Behalf', module: 'Quotations', entity: 'Quotation',        verb: 'Accept (on Client\'s Behalf)', category: 'action' },
 
+  // Quotations for ongoing bookings: apply wallet money that is reserved for the client's OTHER bookings.
+  QUOTATION_USE_RESERVED_WALLET: { label: 'Use Reserved Wallet Money on a Quotation', module: 'Quotations', entity: 'Quotation', verb: 'Use Reserved Wallet Money', category: 'action' },
+
   // ── Advance Requests ──────────────────────────────────────────────────────
   ADVANCE_APPROVE:             { label: 'Approve Advance Request',          module: 'Advance Requests', entity: 'Advance Request', verb: 'Approve',            category: 'action' },
   ADVANCE_REJECT:              { label: 'Reject Advance Request',           module: 'Advance Requests', entity: 'Advance Request', verb: 'Reject',             category: 'action' },

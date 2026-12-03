@@ -78,7 +78,9 @@ async function creditSalespersonForBooking(executor, { booking_id, salesperson_i
   // has actually paid. Computed on demand from payment_tracking so this stays
   // a real, booking-specific figure regardless of wallet draw timing.
   const quoteRes = await executor.query(
-    `SELECT quote_id FROM quotations WHERE booking_id = $1`,
+    // The quotation the booking was created from comes first; later booking quotations don't replace it.
+    `SELECT quote_id FROM quotations WHERE booking_id = $1 AND quote_type = 'SERVICE'
+     ORDER BY (quote_purpose = 'BOOKING'), created_at`,
     [booking_id]
   );
   const quoteId = quoteRes.rows[0]?.quote_id || null;

@@ -56,6 +56,9 @@ async function migrate(retries = 5, delay = 3000) {
 async function runMigration() {
   console.log('Starting database migration...');
 
+  // quote_parties (re-created at the end) depends on columns that steps below may alter.
+  await db.query(`DROP VIEW IF EXISTS quote_parties`);
+
   // Keep running idempotent schema reconciliation even on existing databases.
   // This ensures older deployments receive enum updates and new columns.
   const tableCheck = await db.query(`
@@ -4590,7 +4593,57 @@ async function runMigration() {
     )
   `);
 
+  await migrateBookingQuotations();
+
   console.log('Migration completed successfully!');
+}
+
+// Quotations raised directly against an ongoing booking (quote_purpose = 'BOOKING'). They have no
+// service request, so quote_parties gives every quotation the same "who is this for" columns a
+// service request would: queries join the view instead of service_requests.
+async function migrateBookingQuotations() {
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS quote_purpose VARCHAR(20) NOT NULL DEFAULT 'REQUEST'`);
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS bill_products_now BOOLEAN NOT NULL DEFAULT false`);
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS rate_applied_at TIMESTAMP WITH TIME ZONE`);
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS rate_applied_by UUID REFERENCES users(user_id) ON DELETE SET NULL`);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS quote_wallet_applications (
+      application_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      quote_id            UUID NOT NULL REFERENCES quotations(quote_id) ON DELETE CASCADE,
+      booking_id          UUID NOT NULL REFERENCES bookings(booking_id) ON DELETE CASCADE,
+      client_id           UUID NOT NULL REFERENCES client_profiles(client_profile_id) ON DELETE CASCADE,
+      amount              NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+      from_unreserved     NUMERIC(12,2) NOT NULL DEFAULT 0,
+      from_other_bookings NUMERIC(12,2) NOT NULL DEFAULT 0,
+      source_breakdown    JSONB NOT NULL DEFAULT '[]'::jsonb,
+      reason              TEXT,
+      applied_by          UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      applied_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_quote_wallet_applications_quote ON quote_wallet_applications(quote_id)`);
+  await db.query(`DROP VIEW IF EXISTS quote_parties`);
+  await db.query(`
+    CREATE VIEW quote_parties AS
+    SELECT q.quote_id, sr.request_id, sr.client_id, sr.payer_name, sr.payer_mobile, sr.patient_id, sr.patient_name,
+           sr.service_type::text AS service_type, sr.service_model::text AS service_model,
+           sr.status::text AS status, sr.active_quote_id, sr.service_request_code, sr.created_at
+    FROM quotations q
+    JOIN service_requests sr ON sr.request_id = q.request_id
+    UNION ALL
+    SELECT q.quote_id, NULL::uuid, q.client_id,
+           CASE WHEN cp.display_name_source = 'COMPANY_NAME' AND NULLIF(cp.company_name, '') IS NOT NULL
+                THEN cp.company_name ELSE cp.full_name END,
+           u.mobile_number, b.patient_id, pp.full_name,
+           b.service_type::text, b.service_model::text,
+           NULL::text, NULL::uuid, NULL, q.created_at
+    FROM quotations q
+    JOIN bookings b ON b.booking_id = q.booking_id
+    JOIN client_profiles cp ON cp.client_profile_id = q.client_id
+    LEFT JOIN users u ON u.user_id = cp.user_id
+    LEFT JOIN patient_profiles pp ON pp.patient_id = b.patient_id
+    WHERE q.request_id IS NULL AND q.quote_purpose = 'BOOKING' AND q.quote_type = 'SERVICE'
+  `);
 }
 
 // Upserts the curated city list. Idempotent: re-running refreshes name/coordinates

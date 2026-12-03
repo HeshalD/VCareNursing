@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { attachRegisterSession } = require('../middleware/registerSession');
 const quoteController = require('../controllers/quoteController');
+const bookingQuoteController = require('../controllers/bookingQuoteController');
 const paymentTrackingController = require('../controllers/paymentTrackingController');
 const invoiceController = require('../controllers/invoiceController');
 const { protect, restrictTo, requirePermission } = require('../middleware/authMiddleware');
@@ -62,6 +63,12 @@ router.get('/client/:client_id', protect, quoteController.getClientQuotes);
  * @access  Private (Any authenticated user)
  */
 router.get('/presets', protect, quoteController.getPresetItems);
+
+// Quotations raised directly on an ongoing booking.
+router.get('/booking/options/:client_id', protect, requirePermission('QUOTATION_CREATE'), bookingQuoteController.listQuotableBookings);
+router.get('/:quote_id/wallet-options', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), bookingQuoteController.getWalletOptions);
+router.post('/:quote_id/apply-wallet', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), bookingQuoteController.applyWallet);
+router.post('/:quote_id/apply-rate', protect, requirePermission('BOOKING_UPDATE_RATE'), bookingQuoteController.applyRate);
 
 /**
  * @route   POST /api/quotes/presets

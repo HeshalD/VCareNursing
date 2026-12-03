@@ -159,6 +159,58 @@ const takeFromWallet = async (client, { client_id, booking_id = null, amount, al
   return { drawn, fromOwn, fromUnreserved, fromOthers, others };
 };
 
+// Reserves wallet money for a booking WITHOUT spending it (an advance paid from the wallet):
+// wallet_balance is unchanged, only the reservations move. Takes unreserved money first and then,
+// only when the admin allows it, other bookings' reservations (largest first). The booking's own
+// existing reservation is not counted again. Returns what was reserved.
+const reserveForBooking = async (client, { client_id, booking_id, amount, allowOtherEarmarks = false }) => {
+  const result = { reserved: 0, fromUnreserved: 0, fromOthers: 0, others: [] };
+  if (!(amount > 0)) return result;
+
+  const walletRes = await client.query(
+    `SELECT COALESCE(wallet_balance, 0) AS wallet_balance FROM client_profiles WHERE client_profile_id = $1 FOR UPDATE`,
+    [client_id]
+  );
+  const walletBalance = parseFloat(walletRes.rows[0]?.wallet_balance || 0);
+  const unreserved = Math.max(0, walletBalance - await getEarmarkedTotal(client, client_id));
+  const cents = (n) => Math.round(n * 100) / 100;
+
+  result.fromUnreserved = cents(Math.min(amount, unreserved));
+  let left = cents(amount - result.fromUnreserved);
+
+  if (allowOtherEarmarks && left > 0.005) {
+    const otherRes = await client.query(
+      `SELECT booking_id, booking_code, wallet_earmarked FROM bookings
+       WHERE client_id = $1 AND booking_id <> $2 AND COALESCE(wallet_earmarked, 0) > 0
+       ORDER BY wallet_earmarked DESC, booking_id FOR UPDATE`,
+      [client_id, booking_id]
+    );
+    // A reservation can never move more money than the wallet really holds.
+    let backed = cents(Math.max(walletBalance - unreserved, 0));
+    for (const o of otherRes.rows) {
+      const take = cents(Math.min(left, parseFloat(o.wallet_earmarked), backed));
+      if (take <= 0.005) continue;
+      await client.query(
+        `UPDATE bookings SET wallet_earmarked = GREATEST(COALESCE(wallet_earmarked, 0) - $1, 0) WHERE booking_id = $2`,
+        [take, o.booking_id]
+      );
+      result.others.push({ booking_id: o.booking_id, booking_code: o.booking_code, amount: take });
+      result.fromOthers = cents(result.fromOthers + take);
+      left = cents(left - take);
+      backed = cents(backed - take);
+    }
+  }
+
+  result.reserved = cents(result.fromUnreserved + result.fromOthers);
+  if (result.reserved > 0.005) {
+    await client.query(
+      `UPDATE bookings SET wallet_earmarked = COALESCE(wallet_earmarked, 0) + $1 WHERE booking_id = $2`,
+      [result.reserved, booking_id]
+    );
+  }
+  return result;
+};
+
 // Draws up to maxAmount from the client's wallet to fund a booking's amount_paid (see
 // takeFromWallet for which money is used). Returns the amount actually drawn (0 if nothing was
 // available). Pass `outcome` to receive the full breakdown.
@@ -270,6 +322,7 @@ const settleQuoteBookingFromWallet = async (client, { quote_id, client_id, verif
 };
 
 module.exports = {
+  reserveForBooking,
   creditClientWallet,
   drawWalletForBooking,
   takeFromWallet,

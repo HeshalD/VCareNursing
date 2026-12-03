@@ -15,6 +15,15 @@ const { parsePaymentDate } = require('../utils/paymentDate');
 const { creditClientWallet, settleQuoteBookingFromWallet } = require('../services/walletService');
 const { reconcileBookingDays } = require('../services/dayAllocation');
 const { payFromWallet } = require('../services/walletPayments');
+const bookingQuotes = require('../services/bookingQuotes');
+
+// Who a quotation payment is for. A booking quotation already knows its client; one raised from a
+// service request may need the client account created first.
+async function paymentParty(client, quotation) {
+  if (!bookingQuotes.isBookingQuote(quotation)) return getOrCreateClientProfileForQuotation(client, quotation);
+  const res = await client.query(`SELECT payer_name, payer_mobile FROM quote_parties WHERE quote_id = $1`, [quotation.quote_id]);
+  return { client_id: quotation.client_id, client_profile_created: false, temp_password: null, ...res.rows[0] };
+}
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -241,7 +250,9 @@ const recordPayment = async (req, res) => {
         booking_id,
         total_amount,
         request_id,
-        status
+        status,
+        client_id,
+        quote_purpose
       FROM quotations
       WHERE quote_id = $1
     `, [quote_id]);
@@ -260,7 +271,7 @@ const recordPayment = async (req, res) => {
     const resolvedBankAccountId = await resolveBankAccountId(payment_method, bank_account_id);
 
     // Bootstrap a client profile if this quotation belongs to a brand-new customer
-    const clientBootstrap = await getOrCreateClientProfileForQuotation(client, quotation);
+    const clientBootstrap = await paymentParty(client, quotation);
     const client_id = clientBootstrap.client_id;
 
     // Get total paid so far (sum from payment_tracking)
@@ -272,6 +283,9 @@ const recordPayment = async (req, res) => {
 
     const total_paid_so_far = parseFloat(paidCheck.rows[0].total_paid);
     const new_total = total_paid_so_far + parseFloat(amount_received);
+    // Wallet money already applied to a booking quotation counts towards its total, but not
+    // towards the registration fee (which only cash payments settle).
+    const wallet_applied = await bookingQuotes.walletApplied(client, quote_id);
 
     // Payment no longer gets capped/rejected against the quotation total — every
     // service-charge rupee (registration fee aside, split out below) is credited to
@@ -332,7 +346,10 @@ const recordPayment = async (req, res) => {
     // at payment time — it all becomes wallet credit below. Keep amount_quotated
     // (and last_payment_date, for display) in sync either way a booking is found:
     // via quotation.booking_id once linked, or via request_id before it is.
-    if (quotation.booking_id) {
+    if (bookingQuotes.isBookingQuote(quotation)) {
+      // A booking quotation never rewrites the booking's quoted figure.
+      await client.query(`UPDATE bookings SET last_payment_date = $2 WHERE booking_id = $1`, [quotation.booking_id, payment.payment_date]);
+    } else if (quotation.booking_id) {
       await client.query(
         `UPDATE bookings SET amount_quotated = $2, last_payment_date = $3 WHERE booking_id = $1`,
         [quotation.booking_id, quotation.total_amount, payment.payment_date]
@@ -448,7 +465,7 @@ const recordPayment = async (req, res) => {
       }
     }
 
-    const remaining_balance = quotation.total_amount - new_total;
+    const remaining_balance = quotation.total_amount - new_total - wallet_applied;
 
     // Registration fee as a quote line item (see ModularQuoteBuilder's "Add
     // Registration Fee") is treated as the first "bucket" any payment on this
@@ -767,7 +784,7 @@ const recordAllocatedPayment = async (req, res) => {
     }
 
     const quoteCheck = await client.query(`
-      SELECT q.quote_id, q.booking_id, q.total_amount, q.request_id, q.status,
+      SELECT q.quote_id, q.booking_id, q.total_amount, q.request_id, q.status, q.client_id, q.quote_purpose,
              pq.quote_id as product_quote_id
       FROM quotations q
       LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
@@ -793,7 +810,7 @@ const recordAllocatedPayment = async (req, res) => {
     // CASH payments have no client-supplied bank account — route them to Petty Cash instead.
     const resolvedBankAccountId = await resolveBankAccountId(payment_method, bank_account_id);
 
-    const clientBootstrap = await getOrCreateClientProfileForQuotation(client, quotation);
+    const clientBootstrap = await paymentParty(client, quotation);
     const client_id = clientBootstrap.client_id;
 
     const paidCheck = await client.query(`
@@ -810,7 +827,8 @@ const recordAllocatedPayment = async (req, res) => {
     const regFeeItem = regFeeItemRes.rows[0] || null;
     const regFeeAmount = regFeeItem ? parseFloat(regFeeItem.amount) : 0;
     const regFeeRemaining = regFeeItem ? Math.max(regFeeAmount - total_paid_so_far, 0) : 0;
-    const serviceTotalRemaining = Math.max(parseFloat(quotation.total_amount) - total_paid_so_far, 0);
+    const serviceTotalRemaining = Math.max(
+      parseFloat(quotation.total_amount) - total_paid_so_far - await bookingQuotes.walletApplied(client, quote_id), 0);
     const serviceOnlyRemaining = Math.max(serviceTotalRemaining - regFeeRemaining, 0);
 
     // Custom charges are paid through their own rows, so the plain "service charges"
@@ -928,7 +946,9 @@ const recordAllocatedPayment = async (req, res) => {
       // Service-charge money no longer touches booking_payment_tracking/amount_paid
       // here either — it becomes wallet credit below (see serviceAlloc handling).
       // Keep amount_quotated/last_payment_date in sync regardless.
-      if (quotation.booking_id) {
+      if (bookingQuotes.isBookingQuote(quotation)) {
+        await client.query(`UPDATE bookings SET last_payment_date = $2 WHERE booking_id = $1`, [quotation.booking_id, payment.payment_date]);
+      } else if (quotation.booking_id) {
         await client.query(
           `UPDATE bookings SET amount_quotated = $2, last_payment_date = $3 WHERE booking_id = $1`,
           [quotation.booking_id, quotation.total_amount, payment.payment_date]
@@ -1714,7 +1734,9 @@ const getPaymentProgress = async (req, res) => {
       SELECT 
         quote_id,
         estimate_number,
-        total_amount
+        total_amount,
+        booking_id,
+        quote_purpose
       FROM quotations
       WHERE quote_id = $1
     `, [quote_id]);
@@ -1738,8 +1760,20 @@ const getPaymentProgress = async (req, res) => {
       WHERE quote_id = $1 AND status = 'VERIFIED'
     `, [quote_id]);
 
-    const total_paid = parseFloat(paymentSummary.rows[0].total_paid);
+    const wallet_applied = await bookingQuotes.walletApplied(db, quote_id);
+    const total_paid = parseFloat(paymentSummary.rows[0].total_paid) + wallet_applied;
     const remaining_amount = total_amount - total_paid;
+
+    // For a booking quotation the payment screen shows what the money clears first.
+    let booking_quote = null;
+    if (bookingQuotes.isBookingQuote(quotation)) {
+      const b = await db.query('SELECT booking_code FROM bookings WHERE booking_id = $1', [quotation.booking_id]);
+      booking_quote = {
+        booking_id: quotation.booking_id,
+        booking_code: b.rows[0]?.booking_code || null,
+        arrears: await bookingQuotes.bookingArrears(db, quotation.booking_id),
+      };
+    }
 
     // Get recent payments
     const recentPayments = await db.query(`
@@ -1772,8 +1806,10 @@ const getPaymentProgress = async (req, res) => {
       estimate_number: quotation.estimate_number,
       total_amount: total_amount,
       total_paid: total_paid,
+      wallet_applied,
+      booking_quote,
       remaining_amount: remaining_amount,
-      percent_paid: ((total_paid / total_amount) * 100).toFixed(2),
+      percent_paid: (total_amount > 0 ? (total_paid / total_amount) * 100 : 0).toFixed(2),
       payment_count: parseInt(paymentSummary.rows[0].payment_count),
       custom_items: await getCustomChargeStatus(db, quote_id),
       can_assign_staff: can_assign_staff,

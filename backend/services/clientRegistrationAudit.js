@@ -198,7 +198,9 @@ async function getClientRegistrationAudit(clientId) {
   if (overpaid > EPS) add('OVERPAID', `${overpaid.toFixed(2)} more was paid than invoiced. Decide whether to refund it or hold it as wallet credit.`);
   if (waived && (hasDebit || overdueRowsTotal > 0) && paidTotal > EPS) add('WAIVED_BUT_PAID', 'The fee is waived but a payment is recorded against it.');
   if (!waived && owed > EPS && ['PAID'].includes(status)) add('STATUS_LEDGER_MISMATCH', `Status says PAID but ${owed.toFixed(2)} is still owed on the ledger.`);
-  if (debits.length > 1 && (profile.reg_fee_status !== 'EXPIRED')) add('DUPLICATE_DEBIT', `${debits.length} registration charges exist for this client.`);
+  // A renewal is a second charge about a year later; only charges closer than that are duplicates.
+  const closeDebits = debits.some((d, i) => i > 0 && new Date(d.date) - new Date(debits[i - 1].date) < 330 * 86400000);
+  if (closeDebits && (profile.reg_fee_status !== 'EXPIRED')) add('DUPLICATE_DEBIT', `${debits.length} registration charges exist for this client.`);
   const pdfs = invoiceRes.rows;
 
   // ── Contribution to the headline figures (same rules as clientFinancials.js) ──

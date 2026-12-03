@@ -49,8 +49,13 @@ const CHECKS = [
     code: 'DUPLICATE_INVOICE',
     label: 'More than one registration charge',
     severity: 'high',
-    where: `(SELECT COUNT(*) FROM transactions r WHERE r.client_id = cp.client_profile_id
-              AND r.category::text = 'REGISTRATION_FEE' AND r.transaction_type = 'DEBIT') > 1
+    // A renewal is a second charge about a year later; two charges closer than that are duplicates.
+    where: `EXISTS (SELECT 1 FROM transactions a JOIN transactions z
+                      ON z.client_id = a.client_id AND z.transaction_id <> a.transaction_id
+                    WHERE a.client_id = cp.client_profile_id
+                      AND a.category::text = 'REGISTRATION_FEE' AND a.transaction_type = 'DEBIT'
+                      AND z.category::text = 'REGISTRATION_FEE' AND z.transaction_type = 'DEBIT'
+                      AND z.created_at >= a.created_at AND z.created_at < a.created_at + INTERVAL '330 days')
             AND cp.reg_fee_status <> 'EXPIRED'`,
   },
   {

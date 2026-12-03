@@ -43,12 +43,21 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
   const [createdQuote, setCreatedQuote] = useState(null);
   const [createdProductQuote, setCreatedProductQuote] = useState(null);
   const [existingServiceModel, setExistingServiceModel] = useState(null); // edit mode only — from getQuoteWithLineItems
+  // Quotations raised directly on an ongoing booking (no service request).
+  const [bookings, setBookings] = useState([]);
+  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [existingBookingQuote, setExistingBookingQuote] = useState(false); // edit mode only
+  const [billProductsNow, setBillProductsNow] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setStep('pick');
       setQuoteKind(null);
       setSelectedRequestId(null);
+      setSelectedBooking(null);
+      setExistingBookingQuote(false);
+      setExistingServiceModel(null);
+      setBillProductsNow(false);
       setLineItems([]);
       setProductLineItems([]);
       setTermsConditions('The initial estimated amount is non-refundable.');
@@ -69,6 +78,9 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
     } else {
       setStep('pick');
       fetchServiceRequests();
+      apiClient.getQuotableBookings(clientId)
+        .then((res) => setBookings(Array.isArray(res?.data) ? res.data : []))
+        .catch(() => setBookings([]));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, quoteId]);
@@ -94,15 +106,19 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
   const isRentalLine = (it) => products.find((p) => p.product_id === it.product_id)?.product_type === 'RENTAL';
 
   const hasRegistrationFeeItem = lineItems.some((i) => i.is_registration_fee);
+  const isBookingQuote = isEditMode ? existingBookingQuote : !!selectedBooking;
   const registrationFeeAlreadySettled = ['PAID', 'WAIVED'].includes(clientProfile?.reg_fee_status);
-  const canAddRegistrationFee = !hasRegistrationFeeItem && !registrationFeeAlreadySettled;
+  // A booking quotation carries the registration fee only to renew an expired registration.
+  const canAddRegistrationFee = !hasRegistrationFeeItem && (isBookingQuote
+    ? clientProfile?.reg_fee_status === 'EXPIRED'
+    : !registrationFeeAlreadySettled);
 
   // Dedicated rate line items — item_subtype is what quoteController reads to
   // populate quotations.daily_rate/per_shift_rate; one of each per quote.
   // In edit mode the model comes from the quote itself (existingServiceModel);
   // in create mode it comes from whichever service request was picked.
   const selectedRequest = serviceRequests.find((r) => r.request_id === selectedRequestId);
-  const activeServiceModel = existingServiceModel || selectedRequest?.service_model;
+  const activeServiceModel = existingServiceModel || selectedBooking?.service_model || selectedRequest?.service_model;
   const isShiftBased = activeServiceModel === 'SHIFT_BASED';
   const isDailyModel = ['LIVE_IN', 'VISITING'].includes(activeServiceModel);
   const hasShiftRateItem = lineItems.some((i) => i.item_subtype === 'RATE_SHIFT');
@@ -110,16 +126,22 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
   const canAddShiftRate = isShiftBased && !hasShiftRateItem;
   const canAddDailyRate = isDailyModel && !hasDailyRateItem;
 
+  // A booking quotation starts from the booking's current billing rate.
+  const rateItem = (description, item_subtype, currentRate, sort_order) => {
+    const rate = Number(currentRate) > 0 ? Number(currentRate) : '';
+    return { item_type: 'CHARGE', description, quantity: 7, unit_price: rate, amount: rate ? rate * 7 : 0, item_subtype, sort_order };
+  };
+
   const addShiftRateItem = () =>
     setLineItems((prev) => [
       ...prev,
-      { item_type: 'CHARGE', description: 'Shift Rate', quantity: 7, unit_price: '', amount: 0, item_subtype: 'RATE_SHIFT', sort_order: prev.length },
+      rateItem('Shift Rate', 'RATE_SHIFT', selectedBooking?.shift_rate, prev.length),
     ]);
 
   const addDailyRateItem = () =>
     setLineItems((prev) => [
       ...prev,
-      { item_type: 'CHARGE', description: 'Care Rate', quantity: 7, unit_price: '', amount: 0, item_subtype: 'RATE_DAILY', sort_order: prev.length },
+      rateItem('Care Rate', 'RATE_DAILY', selectedBooking?.daily_rate, prev.length),
     ]);
 
   const addRegistrationFeeItem = () => {
@@ -202,6 +224,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
       setLineItems(Array.isArray(quote.line_items) ? quote.line_items : []);
       setTermsConditions(quote.terms_conditions || 'The initial estimated amount is non-refundable.');
       setExistingServiceModel(quote.service_model || null);
+      setExistingBookingQuote(quote.quote_purpose === 'BOOKING');
     } catch (err) {
       setError(err?.message || 'Failed to load quotation details');
     } finally {
@@ -306,9 +329,15 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
       return;
     }
 
-    if (lineItems.length === 0) { setError('Add at least one line item.'); return; }
-    const { subtotal } = calculateTotals();
-    if (subtotal <= 0) { setError('Quote total must be greater than zero.'); return; }
+    // A booking quotation may be products only.
+    const productsOnly = isBookingQuote && lineItems.length === 0;
+    if (productsOnly) {
+      if (!isEditMode && validProductLineItems.length === 0) { setError('Add at least one line item.'); return; }
+    } else {
+      if (lineItems.length === 0) { setError('Add at least one line item.'); return; }
+      const { subtotal } = calculateTotals();
+      if (subtotal <= 0) { setError('Quote total must be greater than zero.'); return; }
+    }
     if (unpickedProductLines > 0) { setError(UNPICKED_MSG); return; }
     if (!validateRentalEndDates(validProductLineItems)) return;
 
@@ -322,7 +351,9 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
         onClose();
       } else {
         const res = await apiClient.createModularQuotation({
-          request_id: selectedRequestId,
+          ...(selectedBooking
+            ? { quote_purpose: 'BOOKING', booking_id: selectedBooking.booking_id, bill_products_now: billProductsNow && validProductLineItems.length > 0 }
+            : { request_id: selectedRequestId }),
           line_items: lineItems,
           terms_conditions: termsConditions,
         });
@@ -399,6 +430,36 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                 </div>
               </button>
 
+              {bookings.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-sm text-gray-600">Or quote for an ongoing booking:</p>
+                  {bookings.map((b) => (
+                    <button
+                      key={b.booking_id}
+                      type="button"
+                      onClick={() => { setSelectedBooking(b); setSelectedRequestId(null); setLineItems([]); setQuoteKind('SERVICE'); setStep('build'); }}
+                      className="w-full rounded-lg border border-violet-200 bg-white px-4 py-3.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">
+                            {b.booking_code}{b.patient_name ? ` · ${b.patient_name}` : ''}
+                          </p>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            {(b.service_model || '').replace(/_/g, ' ')}
+                            {b.service_model === 'SHIFT_BASED'
+                              ? ` · LKR ${fmt(b.shift_rate)} per shift`
+                              : ` · LKR ${fmt(b.daily_rate)} per day`}
+                            {b.arrears > 0 && <span className="font-semibold text-amber-700"> · LKR {fmt(b.arrears)} outstanding</span>}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">{b.status}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <p className="text-sm text-gray-600">
                 Or select the service request this quotation should be attached to:
               </p>
@@ -456,7 +517,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Total Amount</span>
                   <span className="font-bold text-blue-600">
-                    LKR {Number(createdQuote?.total_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    LKR {Number(Number(createdQuote?.total_amount || 0) + Number(createdProductQuote?.total_amount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -578,6 +639,15 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
           ) : (
             /* Build step — service line item editor (Zoho-style table, matches ModularQuoteBuilder) */
             <div className="space-y-5">
+              {selectedBooking && (
+                <div className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-xs text-violet-900 space-y-1">
+                  <p className="font-semibold">Quotation for booking {selectedBooking.booking_code}</p>
+                  <p>Care and shift charges are an advance: each day is invoiced from the booking&apos;s rate as it is served. A different quoted rate takes effect only when you apply it from the Quotations tab.</p>
+                  {selectedBooking.arrears > 0 && (
+                    <p className="font-semibold text-amber-800">LKR {fmt(selectedBooking.arrears)} is outstanding on this booking. Payments clear it first.</p>
+                  )}
+                </div>
+              )}
               {/* No presets or free-form charges: a quotation is built only from the registration
                   fee, the care/shift rate, discounts and catalogue products (transport is the
                   "Transport Charges" product). */}
@@ -680,7 +750,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                       </button>
                       <span className="text-gray-200 select-none">|</span>
                     </>
-                  ) : registrationFeeAlreadySettled && (
+                  ) : !isBookingQuote && registrationFeeAlreadySettled && (
                     <span className="text-[11px] text-gray-400">Registration fee already settled for this client</span>
                   )}
                   {canAddShiftRate && (
@@ -789,6 +859,16 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                 </div>
               </div>
 
+              {selectedBooking && productLineItems.length > 0 && (
+                <label className="flex items-start gap-2 text-xs text-gray-700">
+                  <input type="checkbox" className="mt-0.5" checked={billProductsNow} onChange={(e) => setBillProductsNow(e.target.checked)} />
+                  <span>
+                    <span className="font-semibold">Already delivered, bill now.</span> The products are invoiced to the booking straight away.
+                    Leave unticked to invoice them when the client accepts or pays.
+                  </span>
+                </label>
+              )}
+
               {error && (
                 <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {error}
@@ -817,7 +897,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
               {!isEditMode && (
                 <button
                   type="button"
-                  onClick={() => setStep('pick')}
+                  onClick={() => { setStep('pick'); setSelectedBooking(null); setSelectedRequestId(null); setLineItems([]); setError(''); }}
                   className="text-xs text-gray-500 hover:text-gray-700"
                 >
                   ← Back
@@ -838,7 +918,9 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                     submitting ||
                     (quoteKind === 'PRODUCT'
                       ? validProductLineItems.length === 0
-                      : lineItems.length === 0 || totals.subtotal <= 0)
+                      : isBookingQuote && lineItems.length === 0
+                        ? !isEditMode && validProductLineItems.length === 0
+                        : lineItems.length === 0 || totals.subtotal <= 0)
                   }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >

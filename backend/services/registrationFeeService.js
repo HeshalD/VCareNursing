@@ -152,12 +152,21 @@ async function chargeRegistrationFeeForBooking(client, {
 // invoice gets its own ledger DEBIT even though a SENT overdue_invoices row now exists. Once the
 // debit exists, the headline totals count the debit and skip the overdue row (never twice).
 async function recordRegFeeInvoiceDebit(client, { client_id, amount, at = null, notes, quote_id = null, ignoreOverdueInvoice = false }) {
+  // Renewal: once a registration term has run out, only charges raised after it ran out belong to
+  // the new term, so the renewal gets its own charge. A backdated record from before the expiry
+  // still sees every earlier charge.
   const res = await client.query(
-    `SELECT
-       EXISTS (SELECT 1 FROM overdue_invoices WHERE client_id = $1 AND source_type = 'REGISTRATION_FEE') AS in_overdue,
-       EXISTS (SELECT 1 FROM transactions WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE'
-               AND transaction_type = 'DEBIT') AS has_debit`,
-    [client_id]
+    `WITH term AS (
+       SELECT (SELECT reg_fee_expires_at FROM client_profiles
+               WHERE client_profile_id = $1 AND reg_fee_expires_at < NOW()
+                 AND ($2::timestamptz IS NULL OR $2::timestamptz >= reg_fee_expires_at)) AS ended
+     )
+     SELECT
+       EXISTS (SELECT 1 FROM overdue_invoices, term WHERE client_id = $1 AND source_type = 'REGISTRATION_FEE'
+               AND (term.ended IS NULL OR invoiced_at >= term.ended)) AS in_overdue,
+       EXISTS (SELECT 1 FROM transactions, term WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE'
+               AND transaction_type = 'DEBIT' AND (term.ended IS NULL OR transactions.created_at >= term.ended)) AS has_debit`,
+    [client_id, at]
   );
   const { in_overdue, has_debit } = res.rows[0];
   if (has_debit || (in_overdue && !ignoreOverdueInvoice)) return false;

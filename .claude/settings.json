@@ -21,7 +21,8 @@
       "Bash(node \"C:/Users/HESHAL/AppData/Local/Temp/claude/d--Projects-VCareNursing/a986d1b0-556c-4ef0-91a7-208a28608bb6/scratchpad/wa-socket-test.js\")",
       "Bash(node ./.wa-ui-smoke.tmp.mjs)",
       "Bash(sed -i 's#^import { createServer } from '\\\\''vite'\\\\'';#globalThis.localStorage = { getItem: \\(\\) => null, setItem\\(\\) {}, removeItem\\(\\) {} };\\\\nimport { createServer } from '\\\\''vite'\\\\'';#' C:/Users/HESHAL/AppData/Local/Temp/claude/d--Projects-VCareNursing/a986d1b0-556c-4ef0-91a7-208a28608bb6/scratchpad/wa-ui-smoke.mjs)",
-      "Bash(sed -i 's#^const html = \\(el\\) => renderToString\\(React.createElement\\(MemoryRouter, null, el\\)\\);#const html = \\(el\\) => renderToString\\(React.createElement\\(MemoryRouter, null, el\\)\\).replace\\(/<!-- -->/g, '\\\\'''\\\\''\\).replace\\(/\\\\&\\\\#x27;/g, \"'\\\\''\"\\);#' C:/Users/HESHAL/AppData/Local/Temp/claude/d--Projects-VCareNursing/a986d1b0-556c-4ef0-91a7-208a28608bb6/scratchpad/wa-ui-smoke.mjs)"
+      "Bash(sed -i 's#^const html = \\(el\\) => renderToString\\(React.createElement\\(MemoryRouter, null, el\\)\\);#const html = \\(el\\) => renderToString\\(React.createElement\\(MemoryRouter, null, el\\)\\).replace\\(/<!-- -->/g, '\\\\'''\\\\''\\).replace\\(/\\\\&\\\\#x27;/g, \"'\\\\''\"\\);#' C:/Users/HESHAL/AppData/Local/Temp/claude/d--Projects-VCareNursing/a986d1b0-556c-4ef0-91a7-208a28608bb6/scratchpad/wa-ui-smoke.mjs)",
+      "Bash(netstat -ano)"
     ]
   }
 }

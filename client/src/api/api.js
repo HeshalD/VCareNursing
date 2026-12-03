@@ -3177,6 +3177,26 @@ Add the registration fee to the quotation, or settle it from the client page.`);
   }
 
   // Product quotes (quote_type = 'PRODUCT' — no service_request involved)
+  // Quotations raised directly on an ongoing booking.
+  async getQuotableBookings(clientId) {
+    return this.request(`/quotes/booking/options/${clientId}`);
+  }
+
+  async getQuoteWalletOptions(quoteId) {
+    return this.request(`/quotes/${quoteId}/wallet-options`);
+  }
+
+  async applyWalletToQuote(quoteId, data) {
+    return this.request(`/quotes/${quoteId}/apply-wallet`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async applyQuoteRate(quoteId) {
+    return this.request(`/quotes/${quoteId}/apply-rate`, { method: 'POST' });
+  }
+
   async createProductQuotation(quoteData) {
     return this.request('/quotes/create-modular', {
       method: 'POST',

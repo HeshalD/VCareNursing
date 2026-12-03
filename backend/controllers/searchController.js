@@ -136,7 +136,7 @@ const GROUPS = [
                  ${rankOf(['q.estimate_number', 'q.invoice_code'])} AS rank
           FROM quotations q
           LEFT JOIN service_requests sr ON sr.request_id = q.request_id
-          LEFT JOIN client_profiles cp ON cp.client_profile_id = sr.client_id
+          LEFT JOIN client_profiles cp ON cp.client_profile_id = COALESCE(sr.client_id, q.client_id)
           WHERE ${matchAny(['q.estimate_number', 'q.invoice_code'])}
           ORDER BY rank, q.created_at DESC LIMIT $5`,
     map: (r) => ({

@@ -86,6 +86,7 @@ import WalletPayModal from './WalletPayModal';
 import RegistrationAuditPanel from './RegistrationAuditPanel';
 import useInvoiceAmountEditor from './useInvoiceAmountEditor';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
+import BookingQuoteActions from './BookingQuoteActions';
 
 const money = new Intl.NumberFormat('en-LK', {
   style: 'currency',
@@ -1875,6 +1876,9 @@ const ClientDetailPage = () => {
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                       <span className="font-semibold text-gray-900 text-sm">{quote.estimate_number || 'Quotation'}</span>
                       <StatusBadge status={effectiveStatus} />
+                      {quote.quote_purpose === 'BOOKING' && (
+                        <span className="rounded bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Booking quote</span>
+                      )}
                       <span className="font-bold text-gray-800 text-sm">{formatMoney(combinedTotal)}</span>
                       {quote.qty_days && <span className="text-sm text-gray-500">{quote.qty_days} days</span>}
                       {quote.service_request_code && (
@@ -1952,6 +1956,14 @@ const ClientDetailPage = () => {
                           </table>
                         </div>
                       </div>
+                    )}
+
+                    {quote.quote_purpose === 'BOOKING' && (
+                      <BookingQuoteActions
+                        clientId={clientId}
+                        quote={quote}
+                        onChanged={refreshAfterPaymentChange}
+                      />
                     )}
 
                     {canAction && (

@@ -81,6 +81,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
   const [productsRemaining, setProductsRemaining] = useState(0);
   const [customItems, setCustomItems] = useState([]); // [{ line_item_id, description, amount, paid, remaining }]
   const [combinedRemaining, setCombinedRemaining] = useState(0);
+  // Set for a quotation raised on an ongoing booking: { booking_code, arrears, wallet_applied }.
+  const [bookingQuote, setBookingQuote] = useState(null);
 
   const [bankAccounts, setBankAccounts] = useState([]);
   const [amountReceived, setAmountReceived] = useState('');
@@ -354,7 +356,10 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
       );
 
       const serviceRemaining = Math.max(parseFloat(progressRes?.remaining_amount ?? quote?.total_amount ?? 0), 0);
-      const regInfo = getRegFeeInfo(progressRes?.total_paid, quote?.line_items);
+      const walletApplied = parseFloat(progressRes?.wallet_applied) || 0;
+      setBookingQuote(progressRes?.booking_quote ? { ...progressRes.booking_quote, wallet_applied: walletApplied } : null);
+      // Only money actually received settles the registration fee; wallet money does not.
+      const regInfo = getRegFeeInfo((parseFloat(progressRes?.total_paid) || 0) - walletApplied, quote?.line_items);
       setRegFeeInfo(regInfo);
       const customList = Array.isArray(progressRes?.custom_items) ? progressRes.custom_items : [];
       setCustomItems(customList);
@@ -557,7 +562,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
     setError('');
 
     // Nudge staff to create the combined invoice before finishing the allocation.
-    if (!combinedInvoiceResult) {
+    if (!bookingQuote && !combinedInvoiceResult) {
       setConfirmCombinedOpen(true);
       return;
     }
@@ -677,6 +682,20 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
           <form onSubmit={step === 2 ? handleSubmit : (e) => e.preventDefault()} className="px-5 py-4 space-y-5">
             {error && (
               <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700">{error}</div>
+            )}
+
+            {bookingQuote && (
+              <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2.5 text-xs text-violet-900 space-y-1">
+                <p className="font-semibold">Quotation for booking {bookingQuote.booking_code}</p>
+                {bookingQuote.arrears > 0.005 ? (
+                  <p className="text-amber-800">
+                    {money(bookingQuote.arrears)} is outstanding on this booking. Care money paid now clears that first; only the rest is held for upcoming care.
+                  </p>
+                ) : (
+                  <p>Care money is held for this booking and used as each day is invoiced.</p>
+                )}
+                {bookingQuote.wallet_applied > 0.005 && <p>{money(bookingQuote.wallet_applied)} has already been applied from the wallet.</p>}
+              </div>
             )}
 
             {step === 1 ? (
@@ -932,6 +951,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                   </div>
                 )}
 
+                {!bookingQuote && (
                 <div>
                   <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Combined Invoice</p>
                   <p className="mb-2 text-[11px] text-slate-500">
@@ -958,6 +978,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                     </button>
                   )}
                 </div>
+                )}
 
                 {vendorItems.length > 0 && (
                   <div>

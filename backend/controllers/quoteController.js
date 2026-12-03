@@ -15,6 +15,7 @@ const { generateAndUploadRegFeeInvoice } = require('../utils/regFeeInvoicePdf');
 const { createVendorBillCore, applyVendorBillPayment } = require('./vendorController');
 const { ensureInvoiceCharge, linkProductQuoteToBooking, payBookingProductInvoicesFromWallet } = require('../services/invoiceCharges');
 const { unbilledLinesSql, saleStatusOf } = require('../services/productBilling');
+const bookingQuotes = require('../services/bookingQuotes');
 
 // Estimate numbers are EST-NNNN. The 4-digit space is small, so check for a
 // collision (retrying) and widen to 5 digits if it is nearly exhausted.
@@ -45,6 +46,18 @@ async function safeLog(params) {
   } catch (err) {
     console.error('Activity log error:', err);
   }
+}
+
+// A booking quotation's PDF says which booking it is for, that it is an advance, and what is
+// already outstanding there (payments clear that first).
+async function addBookingNote(data) {
+    if (!bookingQuotes.isBookingQuote(data) || !data.booking_id) return data;
+    const b = await db.query('SELECT booking_code FROM bookings WHERE booking_id = $1', [data.booking_id]);
+    data.booking_note = {
+        booking_code: b.rows[0]?.booking_code || '',
+        arrears: await bookingQuotes.bookingArrears(db, data.booking_id),
+    };
+    return data;
 }
 
 exports.createQuotation = async (req, res) => {
@@ -119,7 +132,7 @@ exports.getQuoteByRequest = async (req, res) => {
                    s.status as request_status, s.active_quote_id,
                    pq.quote_id as product_quote_id
             FROM quotations q
-            JOIN service_requests s ON q.request_id = s.request_id
+            JOIN quote_parties s ON s.quote_id = q.quote_id
             LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
             WHERE q.request_id = $1
             ORDER BY q.created_at DESC
@@ -185,7 +198,7 @@ exports.getQuotesByRequest = async (req, res) => {
                        WHERE li.quote_id = q.quote_id
                    ), '[]') as line_items
             FROM quotations q
-            JOIN service_requests s ON q.request_id = s.request_id
+            JOIN quote_parties s ON s.quote_id = q.quote_id
             LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
             WHERE q.request_id = $1
@@ -217,7 +230,7 @@ exports.getClientQuotes = async (req, res) => {
                    NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
                    u.mobile_number as client_mobile
             FROM quotations q
-            JOIN service_requests sr ON q.request_id = sr.request_id
+            JOIN quote_parties sr ON sr.quote_id = q.quote_id
             LEFT JOIN client_profiles cp ON sr.client_id = cp.client_profile_id
             LEFT JOIN users u ON cp.user_id = u.user_id
             WHERE sr.client_id = $1
@@ -255,7 +268,7 @@ exports.generateAndSendPDF = async (req, res) => {
                     ) ORDER BY li.sort_order
                 ) FILTER (WHERE li.line_item_id IS NOT NULL), '[]') AS line_items
             FROM quotations q
-            JOIN service_requests s ON q.request_id = s.request_id
+            JOIN quote_parties s ON s.quote_id = q.quote_id
             LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quote_line_items li ON q.quote_id = li.quote_id
             WHERE q.quote_id = $1
@@ -274,6 +287,7 @@ exports.generateAndSendPDF = async (req, res) => {
         if (product_quote_id) {
             await mergeProductQuoteIntoData(data, product_quote_id);
         }
+        await addBookingNote(data);
 
         // 2. Generate PDF Buffer
         const html = estimateTemplate(await withTermsUrl(data));
@@ -298,7 +312,8 @@ exports.generateAndSendPDF = async (req, res) => {
         }
 
         // 8. Update service request status to PENDING and set active_quote_id
-        await db.query("UPDATE service_requests SET status = 'PENDING', active_quote_id = $1 WHERE request_id = $2", [quote_id, data.request_id]);
+        // (a booking quotation has no service request and must not touch one)
+        if (data.request_id) await db.query("UPDATE service_requests SET status = 'PENDING', active_quote_id = $1 WHERE request_id = $2", [quote_id, data.request_id]);
 
         // Priority Membership leads from the website have no client account yet. As soon as
         // the quotation reaches them, create it so payment and everything after runs as usual.
@@ -336,7 +351,7 @@ exports.generateAndSendPDF = async (req, res) => {
                 `SELECT li.amount, li.salesperson_id, sr.client_id
                  FROM quote_line_items li
                  JOIN quotations q ON q.quote_id = li.quote_id
-                 JOIN service_requests sr ON sr.request_id = q.request_id
+                 JOIN quote_parties sr ON sr.quote_id = q.quote_id
                  WHERE li.quote_id = $1 AND li.is_registration_fee = true AND li.salesperson_id IS NOT NULL
                  LIMIT 1`,
                 [quote_id]
@@ -377,7 +392,7 @@ exports.generateAndSendPDF = async (req, res) => {
         try {
             const feeLine = await db.query(
                 `SELECT 1 FROM quote_line_items WHERE quote_id = $1 AND is_registration_fee = true LIMIT 1`, [quote_id]);
-            if (feeLine.rows.length === 0) {
+            if (feeLine.rows.length === 0 && data.request_id) {
                 const who = await db.query(`SELECT client_id FROM service_requests WHERE request_id = $1`, [data.request_id]);
                 registration_warning = await warnIfRegistrationIncomplete(req, {
                     clientId: who.rows[0]?.client_id, action: 'QUOTE_SENT_WITHOUT_REG_FEE',
@@ -418,7 +433,7 @@ exports.generatePdfOnly = async (req, res) => {
                     ) ORDER BY li.sort_order
                 ) FILTER (WHERE li.line_item_id IS NOT NULL), '[]') AS line_items
              FROM quotations q
-             JOIN service_requests s ON q.request_id = s.request_id
+             JOIN quote_parties s ON s.quote_id = q.quote_id
              LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quote_line_items li ON q.quote_id = li.quote_id
              WHERE q.quote_id = $1
@@ -432,6 +447,7 @@ exports.generatePdfOnly = async (req, res) => {
         if (product_quote_id) {
             await mergeProductQuoteIntoData(data, product_quote_id);
         }
+        await addBookingNote(data);
         const html = estimateTemplate(await withTermsUrl(data));
         const pdfBuffer = await html_to_pdf.generatePdf({ content: html }, { format: 'A4' });
         const pdfKey = `estimates/Estimate_${data.estimate_number}_${Date.now()}.pdf`;
@@ -439,7 +455,9 @@ exports.generatePdfOnly = async (req, res) => {
 
         // Match generateAndSendPDF: generating the quote PDF (download or send)
         // moves the service request into PENDING and links this as its active quote.
-        await db.query("UPDATE service_requests SET status = 'PENDING', active_quote_id = $1 WHERE request_id = $2", [quote_id, data.request_id]);
+        if (data.request_id) {
+            await db.query("UPDATE service_requests SET status = 'PENDING', active_quote_id = $1 WHERE request_id = $2", [quote_id, data.request_id]);
+        }
 
         res.status(200).json({ status: 'success', pdf_url: pdfUrl });
     } catch (error) {
@@ -576,6 +594,11 @@ const customChargeRejection = (item) =>
 // is not guaranteed to be used. Returns the result of attachLinkedProductsToBooking, or null when the
 // quotation has no booking yet (then the products are invoiced at booking creation or first payment).
 async function invoiceCompanionIfBooked(serviceQuoteId, actorUserId) {
+    // A booking quotation's products are billed on acceptance or payment, unless the admin said
+    // they have already been delivered.
+    const parent = await db.query(`SELECT quote_purpose, bill_products_now FROM quotations WHERE quote_id = $1`, [serviceQuoteId]);
+    if (bookingQuotes.isBookingQuote(parent.rows[0]) && !parent.rows[0].bill_products_now) return null;
+
     const found = await db.query(
         `SELECT COALESCE(sq.booking_id,
                           (SELECT bk.booking_id FROM bookings bk WHERE bk.request_id = sq.request_id ORDER BY bk.created_at DESC LIMIT 1)) AS booking_id
@@ -608,9 +631,12 @@ exports.createModularQuotation = async (req, res) => {
     const isProductQuote = quote_type === 'PRODUCT';
     // Optional: the booking a stand-alone product sale belongs to (its invoices are tied to it on acceptance).
     const saleBookingId = isProductQuote && !linked_quote_id ? (req.body.booking_id || null) : null;
+    // A quotation raised directly on an ongoing booking (no service request).
+    const isBookingService = !isProductQuote && req.body.quote_purpose === 'BOOKING';
 
     try {
-        if (!line_items || !Array.isArray(line_items) || line_items.length === 0) {
+        // A booking quotation may be products only, so its own line list may be empty.
+        if (!line_items || !Array.isArray(line_items) || (line_items.length === 0 && !isBookingService)) {
             return res.status(400).json({ message: 'At least one line item is required' });
         }
 
@@ -625,8 +651,8 @@ exports.createModularQuotation = async (req, res) => {
         let linkedServiceQuote = null;
         if (isProductQuote && linked_quote_id) {
             const sq = await db.query(
-                `SELECT q.quote_id, q.quote_type, sr.client_id AS request_client_id
-                 FROM quotations q LEFT JOIN service_requests sr ON sr.request_id = q.request_id
+                `SELECT q.quote_id, q.quote_type, q.quote_purpose, q.booking_id, q.client_id, sr.client_id AS request_client_id
+                 FROM quotations q LEFT JOIN quote_parties sr ON sr.quote_id = q.quote_id
                  WHERE q.quote_id = $1`,
                 [linked_quote_id]
             );
@@ -645,11 +671,24 @@ exports.createModularQuotation = async (req, res) => {
             if (!client_id && !walk_in_customer_id) client_id = linkedServiceQuote.request_client_id || null;
         }
 
+        // The booking this quotation is raised on: chosen for a booking quotation, inherited by its
+        // companion product quotation.
+        let quoteBooking = null;
+        if (isBookingService) {
+            if (!req.body.booking_id) return res.status(400).json({ message: 'Choose the booking this quotation is for.' });
+            quoteBooking = await bookingQuotes.loadQuotableBooking(db, req.body.booking_id);
+            client_id = quoteBooking.client_id;
+        }
+        const companionOfBooking = bookingQuotes.isBookingQuote(linkedServiceQuote);
+        if (companionOfBooking) client_id = linkedServiceQuote.client_id;
+        const purpose = isBookingService || companionOfBooking ? 'BOOKING' : 'REQUEST';
+        const quoteBookingId = quoteBooking?.booking_id || (companionOfBooking ? linkedServiceQuote.booking_id : saleBookingId);
+
         if (isProductQuote) {
             if (!client_id && !walk_in_customer_id && !linkedServiceQuote) {
                 return res.status(400).json({ message: 'A PRODUCT quote requires either client_id or walk_in_customer_id' });
             }
-        } else if (!request_id) {
+        } else if (!request_id && !isBookingService) {
             return res.status(400).json({ message: 'request_id is required for SERVICE quotes' });
         }
 
@@ -660,8 +699,7 @@ exports.createModularQuotation = async (req, res) => {
                 return res.status(400).json({ message: 'A booking can only be chosen for a registered client.' });
             }
             const ownBooking = await db.query(
-                `SELECT 1 FROM bookings b JOIN service_requests sr ON sr.request_id = b.request_id
-                 WHERE b.booking_id = $1 AND sr.client_id = $2`,
+                `SELECT 1 FROM bookings WHERE booking_id = $1 AND client_id = $2`,
                 [saleBookingId, client_id]
             );
             if (ownBooking.rows.length === 0) {
@@ -704,7 +742,12 @@ exports.createModularQuotation = async (req, res) => {
         // once payments reach it (see paymentTrackingController.recordPayment) —
         // reject up front if this client's registration is already settled, so
         // an admin can't accidentally re-charge/re-trigger it via a new quote.
-        if (!isProductQuote && line_items.some(i => i.is_registration_fee)) {
+        // A booking quotation carries the registration fee only to renew an expired registration.
+        if (isBookingService && line_items.some(i => i.is_registration_fee) && quoteBooking.reg_fee_status !== 'EXPIRED') {
+            return res.status(409).json({ message: 'A booking quotation can include the registration fee only when the client\'s registration has expired.' });
+        }
+
+        if (!isProductQuote && !isBookingService && line_items.some(i => i.is_registration_fee)) {
             const clientCheck = await db.query(
                 `SELECT cp.reg_fee_status FROM service_requests sr
                  JOIN client_profiles cp ON cp.client_profile_id = sr.client_id
@@ -864,19 +907,22 @@ exports.createModularQuotation = async (req, res) => {
         const quoteQuery = `
             INSERT INTO quotations (
                 estimate_number, request_id, registration_fee, daily_rate, qty_days, per_shift_rate, qty_shifts, transport_fee,
-                sub_total, total_amount, terms_conditions, quote_type, client_id, walk_in_customer_id, linked_quote_id, booking_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                sub_total, total_amount, terms_conditions, quote_type, client_id, walk_in_customer_id, linked_quote_id, booking_id,
+                quote_purpose, bill_products_now
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
             RETURNING *;
         `;
 
         const quoteResult = await db.query(quoteQuery, [
-            estimateNumber, isProductQuote ? null : request_id, registration_fee, daily_rate, qty_days, per_shift_rate, qty_shifts, transport_fee,
+            estimateNumber, isProductQuote || isBookingService ? null : request_id, registration_fee, daily_rate, qty_days, per_shift_rate, qty_shifts, transport_fee,
             sub_total, sub_total, terms_conditions || 'The initial estimated amount is non-refundable.',
             isProductQuote ? 'PRODUCT' : 'SERVICE',
-            isProductQuote ? (client_id || null) : null,
+            isProductQuote || isBookingService ? (client_id || null) : null,
             isProductQuote ? (walk_in_customer_id || null) : null,
             isProductQuote ? (linked_quote_id || null) : null,
-            saleBookingId,
+            quoteBookingId || null,
+            purpose,
+            isBookingService && !!req.body.bill_products_now,
         ]);
 
         const quote_id = quoteResult.rows[0].quote_id;
@@ -961,6 +1007,9 @@ exports.createModularQuotation = async (req, res) => {
         });
 
     } catch (error) {
+        if (error instanceof bookingQuotes.BookingQuoteError) {
+            return res.status(error.statusCode).json({ message: error.message });
+        }
         console.error('Modular Quote Error:', error);
         res.status(500).json({ message: 'Failed to generate quotation', error: error.message });
     }
@@ -989,7 +1038,7 @@ exports.getQuoteWithLineItems = async (req, res) => {
                     ) ORDER BY li.sort_order
                 ) FILTER (WHERE li.line_item_id IS NOT NULL), '[]') as line_items
             FROM quotations q
-            JOIN service_requests s ON q.request_id = s.request_id
+            JOIN quote_parties s ON s.quote_id = q.quote_id
             LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quote_line_items li ON q.quote_id = li.quote_id
             LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
@@ -1016,8 +1065,18 @@ exports.updateQuoteLineItems = async (req, res) => {
     const { quote_id } = req.params;
     const { line_items, terms_conditions } = req.body;
 
-    if (!Array.isArray(line_items) || line_items.length === 0) {
+    const target = (await db.query(`SELECT quote_purpose, client_id FROM quotations WHERE quote_id = $1`, [quote_id])).rows[0];
+    const bookingQuote = bookingQuotes.isBookingQuote(target);
+
+    if (!Array.isArray(line_items) || (line_items.length === 0 && !bookingQuote)) {
         return res.status(400).json({ message: 'A quotation needs at least one line item.' });
+    }
+
+    if (bookingQuote && line_items.some((i) => i.is_registration_fee)) {
+        const reg = await db.query(`SELECT reg_fee_status FROM client_profiles WHERE client_profile_id = $1`, [target.client_id]);
+        if (reg.rows[0]?.reg_fee_status !== 'EXPIRED') {
+            return res.status(409).json({ message: 'A booking quotation can include the registration fee only when the client\'s registration has expired.' });
+        }
     }
 
     // Line items can only change before any payment is recorded against the quotation (a pending
@@ -1026,7 +1085,7 @@ exports.updateQuoteLineItems = async (req, res) => {
         `SELECT COUNT(*)::int AS n FROM payment_tracking WHERE quote_id = $1 AND status <> 'REJECTED'`,
         [quote_id]
     );
-    if (paid.rows[0].n > 0) {
+    if (paid.rows[0].n > 0 || await bookingQuotes.walletApplied(db, quote_id) > 0) {
         return res.status(409).json({ message: 'A payment has already been recorded against this quotation, so its line items can no longer be changed.' });
     }
 
@@ -1647,11 +1706,15 @@ async function ensureRegFeeInvoiceRecord(serviceQuoteId, { clientId, registratio
 // quotation was edited (services/invoiceAmountEdits.js) — same invoice number
 // and date, no paid-in-full requirement.
 async function ensureCombinedInvoice(serviceQuoteId, { allowUnpaid = false, regenerate = false } = {}) {
+    // A booking quotation is an advance: its days are invoiced one by one, so it gets no invoice.
+    const kind = await db.query('SELECT quote_purpose FROM quotations WHERE quote_id = $1', [serviceQuoteId]);
+    if (bookingQuotes.isBookingQuote(kind.rows[0])) return null;
+
     const existing = await db.query(
         `SELECT q.invoice_code, q.invoice_pdf_url, q.total_amount,
                 s.payer_name, s.payer_mobile
          FROM quotations q
-         JOIN service_requests s ON q.request_id = s.request_id
+         JOIN quote_parties s ON s.quote_id = q.quote_id
          WHERE q.quote_id = $1`,
         [serviceQuoteId]
     );
@@ -1694,7 +1757,7 @@ async function ensureCombinedInvoice(serviceQuoteId, { allowUnpaid = false, rege
                 ) ORDER BY li.sort_order
             ) FILTER (WHERE li.line_item_id IS NOT NULL), '[]') AS line_items
         FROM quotations q
-        JOIN service_requests s ON q.request_id = s.request_id
+        JOIN quote_parties s ON s.quote_id = q.quote_id
         LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quote_line_items li ON q.quote_id = li.quote_id
         WHERE q.quote_id = $1
@@ -1774,7 +1837,7 @@ exports.renderQuotePdfBuffer = async (quote_id) => {
                     ) ORDER BY li.sort_order
                 ) FILTER (WHERE li.line_item_id IS NOT NULL), '[]') AS line_items
              FROM quotations q
-             JOIN service_requests s ON q.request_id = s.request_id
+             JOIN quote_parties s ON s.quote_id = q.quote_id
              LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             LEFT JOIN quote_line_items li ON q.quote_id = li.quote_id
              WHERE q.quote_id = $1
@@ -1782,6 +1845,12 @@ exports.renderQuotePdfBuffer = async (quote_id) => {
             [quote_id]
         );
         data = result.rows[0];
+        // The portal download shows the companion products too for a booking quotation.
+        if (data && bookingQuotes.isBookingQuote(data)) {
+            const pq = await db.query(`SELECT quote_id FROM quotations WHERE linked_quote_id = $1 AND quote_type = 'PRODUCT' LIMIT 1`, [quote_id]);
+            if (pq.rows[0]) await mergeProductQuoteIntoData(data, pq.rows[0].quote_id);
+            await addBookingNote(data);
+        }
     }
     if (!data) return null;
     const buffer = await html_to_pdf.generatePdf({ content: estimateTemplate(await withTermsUrl(data)) }, { format: 'A4' });
@@ -1836,7 +1905,7 @@ exports.listCombinedInvoices = async (req, res) => {
                    CASE WHEN cp.display_name_source = 'COMPANY_NAME' AND NULLIF(cp.company_name, '') IS NOT NULL
                         THEN cp.company_name ELSE NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') END AS billed_to_name
             FROM quotations q
-            JOIN service_requests s ON q.request_id = s.request_id
+            JOIN quote_parties s ON s.quote_id = q.quote_id
             LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
             ${where}
             ORDER BY q.invoice_generated_at DESC
