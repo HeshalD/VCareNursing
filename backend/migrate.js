@@ -744,6 +744,9 @@ async function runMigration() {
       ON staff_bank_accounts(staff_profile_id);
     `);
 
+    // 3-digit LankaClear branch code, needed by the bank's bulk CEFT salary file.
+    await db.query(`ALTER TABLE staff_bank_accounts ADD COLUMN IF NOT EXISTS branch_code VARCHAR(3);`);
+
     await db.query(`
       CREATE TABLE IF NOT EXISTS staff_payments_tracking (
         staff_payment_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,

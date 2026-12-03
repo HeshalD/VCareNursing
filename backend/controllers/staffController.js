@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { buildCeftExport } = require('../services/ceftExport');
 const bcrypt = require('bcrypt');
 const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
@@ -97,6 +98,13 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
         ORDER BY created_at
     `, params);
 
+    const bonusesRes = await db.query(`
+        SELECT amount, notes AS reason, created_at
+        FROM transactions
+        WHERE staff_profile_id = $1 AND category = 'STAFF_BONUS' ${plainMonthFilter}
+        ORDER BY created_at
+    `, params);
+
     const advancesRes = await db.query(`
         SELECT amount, notes, created_at
         FROM transactions
@@ -125,11 +133,12 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
             db.query(`
                 SELECT
                     COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
+                    COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
                 FROM transactions
                 WHERE staff_profile_id = $1
-                  AND category IN ('STAFF_SALARY', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+                  AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
                   AND (
                       EXTRACT(YEAR  FROM created_at)::int < $2
                    OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
@@ -149,7 +158,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
         const pre = preTxnRes.rows[0];
         previous_leftover = Math.max(
             0,
-            parseFloat(pre.pre_gross) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
+            parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
         );
     }
 
@@ -166,7 +175,8 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     const _totalDeductions   = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalAdvances     = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalPriorPayouts = priorPayoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
-    const _monthNet          = Math.max(0, _grossTotal - _totalDeductions - _totalAdvances - _totalPriorPayouts);
+    const _totalBonuses      = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
+    const _monthNet          = Math.max(0, _grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts);
     const _netPayable        = _monthNet + previous_leftover;
     const formattedNetPayable = lkrFmt.format(_netPayable);
 
@@ -181,6 +191,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
         month_label: monthLabel,
         generated_at: paymentDate,
         breakdown: breakdownRes.rows,
+        bonuses: bonusesRes.rows,
         deductions: deductionsRes.rows,
         advances: advancesRes.rows,
         prior_payouts: priorPayoutsRes.rows,
@@ -243,7 +254,7 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     const joinMonthFilter = `AND EXTRACT(YEAR FROM t.created_at) = $2 AND EXTRACT(MONTH FROM t.created_at) = $3`;
     const plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3`;
 
-    const [breakdownRes, deductionsRes, advancesRes] = await Promise.all([
+    const [breakdownRes, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
         db.query(`
             SELECT COALESCE(SUM(t.amount), 0) AS total_salary_earned
             FROM booking_staff_assignments bsa
@@ -259,6 +270,7 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
         `, params),
         db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_DEDUCTION' ${plainMonthFilter} ORDER BY created_at`, params),
         db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_ADVANCE' ${plainMonthFilter} ORDER BY created_at`, params),
+        db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_BONUS' ${plainMonthFilter} ORDER BY created_at`, params),
     ]);
 
     const priorPayoutsRes = await db.query(`
@@ -274,11 +286,12 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
         db.query(`
             SELECT
                 COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
+                COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
             FROM transactions
             WHERE staff_profile_id = $1
-              AND category IN ('STAFF_SALARY', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+              AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
               AND (EXTRACT(YEAR FROM created_at)::int < $2 OR (EXTRACT(YEAR FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3))
         `, [payout.staff_profile_id, monthYear.year, monthYear.month]),
         db.query(`
@@ -292,13 +305,14 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
 
     const pre = preTxnRes.rows[0];
     const previous_leftover = Math.max(0,
-        parseFloat(pre.pre_gross) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
+        parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
     );
     const _grossTotal        = breakdownRes.rows.reduce((s, r) => s + parseFloat(r.total_salary_earned || 0), 0);
     const _totalDeductions   = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalAdvances     = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalPriorPayouts = priorPayoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
-    const _netPayable        = Math.max(0, _grossTotal - _totalDeductions - _totalAdvances - _totalPriorPayouts) + previous_leftover;
+    const _totalBonuses      = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
+    const _netPayable        = Math.max(0, _grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts) + previous_leftover;
 
     const formattedAmount     = lkrFmt.format(payout.amount_paid);
     const formattedNetPayable = lkrFmt.format(_netPayable);
@@ -1139,6 +1153,38 @@ exports.getPayoutsSummary = async (req, res) => {
     }
 };
 
+// GET /staff/salaries/ceft-export?from&to&remarks&sender_mobile — rows for the bank's bulk file.
+// No dates = all time. Read-only: no payout is recorded.
+exports.getStaffCeftExport = async (req, res) => {
+    const { from, to, remarks, sender_mobile } = req.query;
+    const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s)) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+    if ((from || to) && !(isDay(from) && isDay(to) && from <= to)) {
+        return res.status(400).json({ status: 'error', message: 'Give both a start and an end date, start first' });
+    }
+    try {
+        const data = await buildCeftExport(db, { from: from || null, to: to || null, remarks, senderMobile: sender_mobile });
+        try {
+            const actorNameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]);
+            const actorRole = Array.isArray(req.user?.role) ? req.user.role[0] : req.user?.role;
+            await logActivity({
+                actorUserId: req.user.user_id,
+                actorName: actorNameRes.rows[0]?.full_name || 'Admin',
+                actorRole: String(actorRole).replace(/\{|\}/g, '').split(',')[0].trim(),
+                actionType: 'STAFF_CEFT_FILE_EXPORTED',
+                entityType: 'STAFF_PAYOUT',
+                entityId: from ? `${from}_${to}` : 'ALL_TIME',
+                details: { from: from || null, to: to || null, ready: data.ready.length, skipped: data.skipped.length },
+            });
+        } catch (logErr) {
+            console.error('Activity log failed (getStaffCeftExport):', logErr.message);
+        }
+        return res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        console.error('getStaffCeftExport Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error building the bank file' });
+    }
+};
+
 // --- Staff bank account management ---
 // List staff bank accounts
 exports.getStaffBankAccounts = async (req, res) => {
@@ -1161,10 +1207,13 @@ exports.getStaffBankAccounts = async (req, res) => {
 // Create a staff bank account (owner or admin)
 exports.createStaffBankAccount = async (req, res) => {
     const { staff_profile_id } = req.params;
-    const { account_holder_name, bank_name, branch_name, account_number, currency } = req.body;
+    const { account_holder_name, bank_name, branch_name, branch_code, account_number, currency } = req.body;
 
     if (!account_holder_name || !bank_name || !account_number) {
         return res.status(400).json({ status: 'error', message: 'Missing required bank account fields' });
+    }
+    if (branch_code && !/^\d{3}$/.test(String(branch_code).trim())) {
+        return res.status(400).json({ status: 'error', message: 'Branch code must be exactly 3 digits' });
     }
 
     try {
@@ -1175,9 +1224,9 @@ exports.createStaffBankAccount = async (req, res) => {
         if (staffRes.rows.length === 0) return res.status(404).json({ status: 'error', message: 'Staff not found' });
 
         const insertRes = await db.query(
-            `INSERT INTO staff_bank_accounts (staff_profile_id, account_holder_name, bank_name, branch_name, account_number, currency, is_verified, is_active)
-             VALUES ($1,$2,$3,$4,$5,$6,false,true) RETURNING *`,
-            [staff_profile_id, account_holder_name, bank_name, branch_name || null, account_number, currency || 'LKR']
+            `INSERT INTO staff_bank_accounts (staff_profile_id, account_holder_name, bank_name, branch_name, account_number, currency, is_verified, is_active, branch_code)
+             VALUES ($1,$2,$3,$4,$5,$6,false,true,$7) RETURNING *`,
+            [staff_profile_id, account_holder_name, bank_name, branch_name || null, account_number, currency || 'LKR', String(branch_code || '').trim() || null]
         );
 
         try {
@@ -1208,7 +1257,11 @@ exports.createStaffBankAccount = async (req, res) => {
 // Update a staff bank account (owner or admin)
 exports.updateStaffBankAccount = async (req, res) => {
     const { staff_profile_id, staff_bank_account_id } = req.params;
-    const { account_holder_name, bank_name, branch_name, account_number, currency, is_verified, is_active } = req.body;
+    const { account_holder_name, bank_name, branch_name, branch_code, account_number, currency, is_verified, is_active } = req.body;
+
+    if (branch_code && !/^\d{3}$/.test(String(branch_code).trim())) {
+        return res.status(400).json({ status: 'error', message: 'Branch code must be exactly 3 digits' });
+    }
 
     try {
         if (!(await _canAccessStaffRecord(req, staff_profile_id, 'STAFF_EDIT_BANK_ACCOUNT'))) {
@@ -1231,12 +1284,13 @@ exports.updateStaffBankAccount = async (req, res) => {
                 account_number = COALESCE($4, account_number),
                 currency = COALESCE($5, currency),
                 is_verified = COALESCE($6, is_verified),
-                is_active = COALESCE($7, is_active)
+                is_active = COALESCE($7, is_active),
+                branch_code = NULLIF(COALESCE($9, branch_code), '')
             WHERE staff_bank_account_id = $8
             RETURNING *
         `;
 
-        const updateRes = await db.query(updateQuery, [account_holder_name, bank_name, branch_name, account_number, currency, is_verified, is_active, staff_bank_account_id]);
+        const updateRes = await db.query(updateQuery, [account_holder_name, bank_name, branch_name, account_number, currency, is_verified, is_active, staff_bank_account_id, branch_code == null ? null : String(branch_code).trim()]);
 
         try {
             const actorNameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]);
@@ -4434,8 +4488,8 @@ exports.getStaffSalariesOverview = async (req, res) => {
             LEFT JOIN LATERAL (
                 SELECT staff_bank_account_id, bank_name, account_number, account_holder_name
                 FROM staff_bank_accounts
-                WHERE staff_profile_id = sp.staff_profile_id
-                ORDER BY created_at ASC LIMIT 1
+                WHERE staff_profile_id = sp.staff_profile_id AND is_active IS NOT FALSE
+                ORDER BY created_at DESC LIMIT 1
             ) sba ON true
             ${showAll ? '' : 'WHERE sp.current_earnings > 0'}
             ORDER BY sp.current_earnings DESC
@@ -4510,7 +4564,7 @@ exports.getStaffBookingSalaryBreakdown = async (req, res) => {
             ORDER BY bsa.service_start_date DESC
         `, [staff_profile_id]);
 
-        const [payoutsRes, deductionsRes, advancesRes] = await Promise.all([
+        const [payoutsRes, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
             db.query(`
                 SELECT
                     spt.staff_payment_id,
@@ -4543,23 +4597,32 @@ exports.getStaffBookingSalaryBreakdown = async (req, res) => {
                 WHERE staff_profile_id = $1 AND category = 'STAFF_ADVANCE'
                 ORDER BY created_at
             `, [staff_profile_id]),
+            db.query(`
+                SELECT amount, notes AS reason, created_at
+                FROM transactions
+                WHERE staff_profile_id = $1 AND category = 'STAFF_BONUS'
+                ORDER BY created_at
+            `, [staff_profile_id]),
         ]);
 
         const gross_total = breakdownRes.rows.reduce((s, r) => s + parseFloat(r.total_salary_earned || 0), 0);
         const total_deductions = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_advances = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_paid_out = payoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
-        const net_current_earnings = Math.max(0, gross_total - total_deductions - total_advances - total_paid_out);
+        const total_bonuses = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
+        const net_current_earnings = Math.max(0, gross_total + total_bonuses - total_deductions - total_advances - total_paid_out);
 
         res.status(200).json({
             status: 'success',
             data: {
                 staff: staffRes.rows[0],
                 breakdown: breakdownRes.rows,
+                bonuses: bonusesRes.rows,
                 deductions: deductionsRes.rows,
                 advances: advancesRes.rows,
                 payouts: payoutsRes.rows,
                 gross_total,
+                total_bonuses,
                 total_deductions,
                 total_advances,
                 total_paid_out,
@@ -4640,6 +4703,14 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
             ORDER BY created_at
         `, [staff_profile_id, parseInt(year), parseInt(month)]);
 
+        const bonusesRes = await db.query(`
+            SELECT amount, notes AS reason, created_at
+            FROM transactions
+            WHERE staff_profile_id = $1 AND category = 'STAFF_BONUS'
+              AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3
+            ORDER BY created_at
+        `, [staff_profile_id, parseInt(year), parseInt(month)]);
+
         const advancesRes = await db.query(`
             SELECT amount, notes, created_at
             FROM transactions
@@ -4662,11 +4733,12 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
             db.query(`
                 SELECT
                     COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
+                    COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
                 FROM transactions
                 WHERE staff_profile_id = $1
-                  AND category IN ('STAFF_SALARY', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+                  AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
                   AND (
                       EXTRACT(YEAR  FROM created_at)::int < $2
                    OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
@@ -4688,12 +4760,13 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
         const total_deductions = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_advances = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_payouts = payoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
-        const month_net = Math.max(0, gross_total - total_deductions - total_advances - total_payouts);
+        const total_bonuses = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
+        const month_net = Math.max(0, gross_total + total_bonuses - total_deductions - total_advances - total_payouts);
 
         const pre = preTxnRes.rows[0];
         const previous_leftover = Math.max(
             0,
-            parseFloat(pre.pre_gross) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)
+            parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)
         );
 
         const month_total = month_net + previous_leftover;
@@ -4703,10 +4776,12 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
             data: {
                 staff: staffRes.rows[0],
                 breakdown: breakdownRes.rows,
+                bonuses: bonusesRes.rows,
                 deductions: deductionsRes.rows,
                 advances: advancesRes.rows,
                 payouts: payoutsRes.rows,
                 gross_total,
+                total_bonuses,
                 total_deductions,
                 total_advances,
                 total_payouts,

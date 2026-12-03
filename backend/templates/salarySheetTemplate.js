@@ -7,15 +7,17 @@ module.exports = (data) => {
     const methodLabel = { BANK_TRANSFER: 'Bank Transfer', CASH: 'Cash', CHEQUE: 'Cheque' };
 
     const breakdown = data.breakdown || [];
+    const bonuses = data.bonuses || [];
     const deductions = data.deductions || [];
     const advances = data.advances || [];
     const priorPayouts = data.prior_payouts || [];
     const previousLeftover = parseFloat(data.previous_leftover || 0);
     const grossTotal = breakdown.reduce((s, b) => s + parseFloat(b.total_salary_earned || 0), 0);
+    const totalBonuses = bonuses.reduce((s, b) => s + parseFloat(b.amount || 0), 0);
     const totalDeductions = deductions.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
     const totalAdvances = advances.reduce((s, a) => s + parseFloat(a.amount || 0), 0);
     const totalPriorPayouts = priorPayouts.reduce((s, p) => s + parseFloat(p.amount_paid || 0), 0);
-    const monthNet = Math.max(0, grossTotal - totalDeductions - totalAdvances - totalPriorPayouts);
+    const monthNet = Math.max(0, grossTotal + totalBonuses - totalDeductions - totalAdvances - totalPriorPayouts);
     const netPayable = Math.max(0, monthNet + previousLeftover);
 
     const bookingSections = breakdown.map(b => {
@@ -122,6 +124,9 @@ module.exports = (data) => {
         .adj-table tr:last-child td { border-bottom: none; }
         .adj-table .adj-total td { font-weight: bold; background: #fef2f2; border-top: 1px solid #fde8e8; }
         .adj-block.advance .adj-table .adj-total td { background: #eff6ff; border-color: #dbeafe; }
+        .adj-block.bonus { border-color: #ccfbf1; }
+        .adj-block.bonus .adj-header { background: #f0fdfa; border-color: #ccfbf1; color: #137A6B; }
+        .adj-block.bonus .adj-table .adj-total td { background: #f0fdfa; border-color: #ccfbf1; }
         .adj-block.payout { border-color: #fde68a; }
         .adj-block.payout .adj-header { background: #fffbeb; border-color: #fde68a; color: #b45309; }
         .adj-block.payout .adj-table .adj-total td { background: #fffbeb; border-color: #fde68a; }
@@ -197,6 +202,28 @@ module.exports = (data) => {
         ? bookingSections
         : '<p style="color:#9ca3af;font-style:italic;margin-bottom:20px;">No booking earnings found.</p>'}
 
+    ${bonuses.length > 0 ? `
+    <div class="section-title" style="margin-top:24px;">Bonuses</div>
+    <div class="adj-block bonus">
+        <div class="adj-header">Bonuses</div>
+        <table class="adj-table">
+            <tbody>
+                ${bonuses.map(b => `
+                <tr>
+                    <td>${b.reason || 'Bonus'}</td>
+                    <td>${fmtDate(b.created_at)}</td>
+                    <td style="text-align:right;color:#137A6B;">+ LKR ${fmt(b.amount)}</td>
+                </tr>`).join('')}
+            </tbody>
+            <tfoot>
+                <tr class="adj-total">
+                    <td colspan="2">Total Bonuses</td>
+                    <td style="text-align:right;color:#137A6B;">+ LKR ${fmt(totalBonuses)}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>` : ''}
+
     ${deductions.length > 0 ? `
     <div class="section-title" style="margin-top:24px;">Deductions</div>
     <div class="adj-block">
@@ -269,6 +296,7 @@ module.exports = (data) => {
                 <td>Gross Earnings (${data.month_label})</td>
                 <td>LKR ${fmt(grossTotal)}</td>
             </tr>
+            ${totalBonuses > 0 ? `<tr><td>Add: Bonuses</td><td>+ LKR ${fmt(totalBonuses)}</td></tr>` : ''}
             ${totalDeductions > 0 ? `<tr class="deduction-row"><td>Less: Deductions</td><td>- LKR ${fmt(totalDeductions)}</td></tr>` : ''}
             ${totalAdvances > 0 ? `<tr class="advance-row"><td>Less: Advances</td><td>- LKR ${fmt(totalAdvances)}</td></tr>` : ''}
             ${totalPriorPayouts > 0 ? `<tr class="payout-row"><td>Less: Already Paid This Month</td><td>- LKR ${fmt(totalPriorPayouts)}</td></tr>` : ''}

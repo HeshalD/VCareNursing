@@ -1437,6 +1437,11 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request('/staff/salaries/full-export');
   }
 
+  async getStaffCeftExport(params = {}) {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+    return this.request(`/staff/salaries/ceft-export${qs ? `?${qs}` : ''}`);
+  }
+
   async getStaffBookingSalaryBreakdown(staffProfileId) {
     return this.request(`/staff/${staffProfileId}/booking-salary-breakdown`);
   }

@@ -243,6 +243,14 @@ router.get(
   staffController.getStaffSalariesExportData
 );
 
+// Admin: Rows for the bank's bulk CEFT salary file (read-only)
+router.get(
+  '/salaries/ceft-export',
+  protect,
+  requirePermission('STAFF_EXPORT_SALARY'),
+  staffController.getStaffCeftExport
+);
+
 // Admin: Salary sheet PDF ledger
 router.get(
   '/salary-sheets/ledger',

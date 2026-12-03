@@ -620,7 +620,7 @@ const StaffDetailPageV2 = () => {
   });
   const [bankModal, setBankModal] = useState({
     isOpen: false, mode: 'add', editing: null,
-    form: { account_holder_name: '', bank_name: '', branch_name: '', account_number: '', currency: 'LKR' },
+    form: { account_holder_name: '', bank_name: '', branch_name: '', branch_code: '', account_number: '', currency: 'LKR' },
     saving: false, error: '',
   });
   const [deletingBankId, setDeletingBankId] = useState(null);
@@ -1237,7 +1237,7 @@ const StaffDetailPageV2 = () => {
 
   const openAddBankModal = () => setBankModal({
     isOpen: true, mode: 'add', editing: null,
-    form: { account_holder_name: '', bank_name: '', branch_name: '', account_number: '', currency: 'LKR' },
+    form: { account_holder_name: '', bank_name: '', branch_name: '', branch_code: '', account_number: '', currency: 'LKR' },
     saving: false, error: '',
   });
 
@@ -1247,6 +1247,7 @@ const StaffDetailPageV2 = () => {
       account_holder_name: account.account_holder_name || '',
       bank_name: account.bank_name || '',
       branch_name: account.branch_name || '',
+      branch_code: account.branch_code || '',
       account_number: account.account_number || '',
       currency: account.currency || 'LKR',
     },
@@ -2971,6 +2972,7 @@ const StaffDetailPageV2 = () => {
             { label: 'Account Holder Name', key: 'account_holder_name', placeholder: 'e.g. John Perera', required: true },
             { label: 'Bank Name',            key: 'bank_name',           placeholder: 'e.g. Commercial Bank', required: true },
             { label: 'Branch Name',          key: 'branch_name',         placeholder: 'e.g. Colombo 03', required: false },
+            { label: 'Branch Code (3 digits)',  key: 'branch_code',         placeholder: 'e.g. 001', required: false },
           ].map(({ label, key, placeholder, required }) => (
             <div key={key}>
               <label className="block text-xs font-medium text-slate-600 mb-1">

@@ -12,6 +12,8 @@ import { formatMobileNumber } from '../../../utils/phoneFormat';
 import apiClient from '../../../api/api';
 import EditedAmountBadge from '../components/EditedAmountBadge';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
+import CeftExportModal from './CeftExportModal';
+import { useAdminAuth } from '../../../context/AdminAuthContext';
 
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 2 });
 const fmt = (v) => money.format(Number(v || 0));
@@ -210,6 +212,30 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                 </div>
               )}
 
+              {/* Bonuses */}
+              {data?.bonuses?.length > 0 && (
+                <div className="rounded-xl border border-emerald-200 overflow-hidden">
+                  <div className="bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 uppercase tracking-wide border-b border-emerald-200">Bonuses (All Time)</div>
+                  <table className="min-w-full text-sm">
+                    <tbody className="divide-y divide-slate-100">
+                      {data.bonuses.map((b, i) => (
+                        <tr key={i} className="bg-white">
+                          <td className="px-4 py-2.5 text-slate-700">{b.reason || 'Bonus'}</td>
+                          <td className="px-4 py-2.5 text-slate-400 text-xs">{fmtDate(b.created_at)}</td>
+                          <td className="px-4 py-2.5 text-right font-semibold text-emerald-600">+ {fmt(b.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-emerald-200 bg-emerald-50">
+                        <td colSpan={2} className="px-4 py-2.5 text-xs font-semibold text-emerald-700 uppercase">Total Bonuses</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-emerald-700">+ {fmt(data.total_bonuses)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+
               {/* Deductions */}
               {data?.deductions?.length > 0 && (
                 <div className="rounded-xl border border-rose-200 overflow-hidden">
@@ -297,6 +323,12 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                     <span>Gross Earnings</span>
                     <span className="font-semibold text-slate-800">{fmt(data.gross_total)}</span>
                   </div>
+                  {data.total_bonuses > 0 && (
+                    <div className="flex items-center justify-between mb-1 text-sm text-emerald-700">
+                      <span>Add: Bonuses</span>
+                      <span className="font-semibold">+ {fmt(data.total_bonuses)}</span>
+                    </div>
+                  )}
                   {data.total_deductions > 0 && (
                     <div className="flex items-center justify-between mb-1 text-sm text-rose-600">
                       <span>Less: Deductions</span>
@@ -667,10 +699,10 @@ const SinglePayModal = ({ staff, companyAccounts, onClose, onSuccess }) => {
                     <Loader2 className="w-4 h-4 animate-spin" /><span className="text-sm">Loading…</span>
                   </div>
                 )}
-                {!previewLoading && preview && preview.previous_leftover === 0 && preview?.breakdown?.length === 0 && !preview?.deductions?.length && !preview?.advances?.length && !preview?.payouts?.length && (
-                  <p className="text-center text-sm text-slate-400 italic py-6">No earnings, deductions, advances, or payouts recorded for {selectedMonth.label}.</p>
+                {!previewLoading && preview && preview.previous_leftover === 0 && preview?.breakdown?.length === 0 && !preview?.bonuses?.length && !preview?.deductions?.length && !preview?.advances?.length && !preview?.payouts?.length && (
+                  <p className="text-center text-sm text-slate-400 italic py-6">No earnings, bonuses, deductions, advances, or payouts recorded for {selectedMonth.label}.</p>
                 )}
-                {!previewLoading && preview && (preview.previous_leftover > 0 || preview.breakdown?.length > 0 || preview.deductions?.length > 0 || preview.advances?.length > 0 || preview.payouts?.length > 0) && (
+                {!previewLoading && preview && (preview.previous_leftover > 0 || preview.breakdown?.length > 0 || preview.bonuses?.length > 0 || preview.deductions?.length > 0 || preview.advances?.length > 0 || preview.payouts?.length > 0) && (
                   <div className="space-y-3">
 
                     {/* Carried-over balance from previous months */}
@@ -714,6 +746,30 @@ const SinglePayModal = ({ staff, companyAccounts, onClose, onSuccess }) => {
                             <tr className="border-t border-slate-200 bg-slate-50">
                               <td colSpan={5} className="px-3 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide">Gross Earnings</td>
                               <td className="px-3 py-2 text-right font-semibold text-slate-800">{fmt(preview.gross_total)}</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Bonuses */}
+                    {preview?.bonuses?.length > 0 && (
+                      <div className="rounded-xl border border-emerald-200 overflow-hidden">
+                        <div className="bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 uppercase tracking-wide border-b border-emerald-200">Bonuses</div>
+                        <table className="min-w-full text-sm">
+                          <tbody className="divide-y divide-slate-100">
+                            {preview.bonuses.map((b, i) => (
+                              <tr key={i} className="bg-white">
+                                <td className="px-3 py-2 text-slate-700">{b.reason || 'Bonus'}</td>
+                                <td className="px-3 py-2 text-slate-400 text-xs">{fmtDate(b.created_at)}</td>
+                                <td className="px-3 py-2 text-right font-semibold text-emerald-600">+ {fmt(b.amount)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t border-emerald-200 bg-emerald-50">
+                              <td colSpan={2} className="px-3 py-2 text-xs font-semibold text-emerald-700 uppercase">Total Bonuses</td>
+                              <td className="px-3 py-2 text-right font-semibold text-emerald-700">+ {fmt(preview.total_bonuses)}</td>
                             </tr>
                           </tfoot>
                         </table>
@@ -949,6 +1005,8 @@ const StaffSalariesPage = () => {
 
   const [breakdownStaff, setBreakdownStaff] = useState(null);
   const [payStaffList, setPayStaffList] = useState(null);
+  const [showCeft, setShowCeft] = useState(false);
+  const { hasPermission } = useAdminAuth();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1190,6 +1248,8 @@ const StaffSalariesPage = () => {
         />
       </div>
 
+      {showCeft && <CeftExportModal onClose={() => setShowCeft(false)} />}
+
       {/* Action bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-wrap">
@@ -1235,6 +1295,16 @@ const StaffSalariesPage = () => {
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 text-slate-400" />}
             Download All
           </button>
+          {hasPermission('STAFF_EXPORT_SALARY') && (
+            <button
+              onClick={() => setShowCeft(true)}
+              className="flex items-center gap-2 bg-white border border-slate-200 text-slate-600 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-slate-50 transition-colors"
+              title="Download the bulk salary payment file for the bank"
+            >
+              <CreditCard className="w-4 h-4 text-slate-400" />
+              Bank File (CEFT)
+            </button>
+          )}
           {selected.size > 0 && (
             <button
               onClick={() => openPay(selectedStaff)}
