@@ -623,7 +623,8 @@ const SinglePayModal = ({ staff, companyAccounts, onClose, onSuccess }) => {
       .then(res => {
         if (cancelled) return;
         setPreview(res.data);
-        setAmount(String(parseFloat(res.data.month_total || 0).toFixed(2)));
+        // Nothing to pay when the balance is negative.
+        setAmount(String(Math.max(0, parseFloat(res.data.month_total || 0)).toFixed(2)));
       })
       .catch(() => { if (!cancelled) setPreview({ breakdown: [], month_total: 0 }); })
       .finally(() => { if (!cancelled) setPreviewLoading(false); });
@@ -702,15 +703,15 @@ const SinglePayModal = ({ staff, companyAccounts, onClose, onSuccess }) => {
                 {!previewLoading && preview && preview.previous_leftover === 0 && preview?.breakdown?.length === 0 && !preview?.bonuses?.length && !preview?.deductions?.length && !preview?.advances?.length && !preview?.payouts?.length && (
                   <p className="text-center text-sm text-slate-400 italic py-6">No earnings, bonuses, deductions, advances, or payouts recorded for {selectedMonth.label}.</p>
                 )}
-                {!previewLoading && preview && (preview.previous_leftover > 0 || preview.breakdown?.length > 0 || preview.bonuses?.length > 0 || preview.deductions?.length > 0 || preview.advances?.length > 0 || preview.payouts?.length > 0) && (
+                {!previewLoading && preview && (preview.previous_leftover !== 0 || preview.breakdown?.length > 0 || preview.bonuses?.length > 0 || preview.deductions?.length > 0 || preview.advances?.length > 0 || preview.payouts?.length > 0) && (
                   <div className="space-y-3">
 
                     {/* Carried-over balance from previous months */}
-                    {preview.previous_leftover > 0 && (
+                    {preview.previous_leftover !== 0 && (
                       <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 flex items-center justify-between">
                         <div>
                           <p className="text-xs font-bold text-violet-700 uppercase tracking-wide">Carried Over from Previous Months</p>
-                          <p className="text-xs text-violet-500 mt-0.5">Unpaid earnings from before {selectedMonth.label}</p>
+                          <p className="text-xs text-violet-500 mt-0.5">{preview.previous_leftover < 0 ? 'Amount owed by staff member from before' : 'Unpaid earnings from before'} {selectedMonth.label}</p>
                         </div>
                         <span className="text-base font-bold text-violet-700">{fmt(preview.previous_leftover)}</span>
                       </div>
@@ -850,21 +851,21 @@ const SinglePayModal = ({ staff, companyAccounts, onClose, onSuccess }) => {
 
                     {/* Net summary */}
                     <div className="rounded-xl border-2 border-[#137A6B] bg-emerald-50/50 px-4 py-3">
-                      {preview.previous_leftover > 0 && (
+                      {preview.previous_leftover !== 0 && (
                         <div className="flex items-center justify-between mb-1.5 text-xs text-slate-500">
                           <span>This month net</span>
                           <span className="font-semibold">{fmt(preview.month_net)}</span>
                         </div>
                       )}
-                      {preview.previous_leftover > 0 && (
+                      {preview.previous_leftover !== 0 && (
                         <div className="flex items-center justify-between mb-2 text-xs text-violet-600">
-                          <span>+ Carried over</span>
+                          <span>{preview.previous_leftover < 0 ? 'Carried over (owed)' : '+ Carried over'}</span>
                           <span className="font-semibold">{fmt(preview.previous_leftover)}</span>
                         </div>
                       )}
-                      <div className={`flex items-center justify-between ${preview.previous_leftover > 0 ? 'border-t border-[#137A6B]/30 pt-2' : ''}`}>
+                      <div className={`flex items-center justify-between ${preview.previous_leftover !== 0 ? 'border-t border-[#137A6B]/30 pt-2' : ''}`}>
                         <span className="text-sm font-bold text-[#137A6B] uppercase tracking-wide">
-                          {preview.previous_leftover > 0 ? 'Total Outstanding' : 'Current Earnings (Net Payable)'}
+                          {preview.previous_leftover !== 0 ? 'Total Outstanding' : 'Current Earnings (Net Payable)'}
                         </span>
                         <span className="text-lg font-bold text-[#137A6B]">{fmt(preview.month_total)}</span>
                       </div>
@@ -980,6 +981,7 @@ const PayModal = ({ staffList, companyAccounts, onClose, onSuccess }) => {
 // ─── Staff categorization (for section tabs) ──────────────────────────────────
 const categorize = (s) => {
   if (parseFloat(s.current_earnings || 0) > 0) return 'outstanding';
+  if (parseFloat(s.current_earnings || 0) < 0) return 'owing';
   if (parseFloat(s.total_earned || 0) > 0) return 'paid';
   return 'none';
 };
@@ -987,6 +989,7 @@ const categorize = (s) => {
 const TABS = [
   { key: 'all', label: 'All Staff' },
   { key: 'outstanding', label: 'Outstanding' },
+  { key: 'owing', label: 'Owes Company' },
   { key: 'paid', label: 'Paid Up' },
   { key: 'none', label: 'No Earnings' },
 ];
@@ -1033,7 +1036,7 @@ const StaffSalariesPage = () => {
   );
 
   const tabCounts = useMemo(() => {
-    const counts = { all: categorized.length, outstanding: 0, paid: 0, none: 0 };
+    const counts = { all: categorized.length, outstanding: 0, owing: 0, paid: 0, none: 0 };
     categorized.forEach(s => { counts[s._category] += 1; });
     return counts;
   }, [categorized]);

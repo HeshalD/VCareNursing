@@ -156,10 +156,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
             `, [staffProfileId, monthYear.year, monthYear.month]),
         ]);
         const pre = preTxnRes.rows[0];
-        previous_leftover = Math.max(
-            0,
-            parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
-        );
+        previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
     }
 
     const now = new Date();
@@ -176,7 +173,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     const _totalAdvances     = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalPriorPayouts = priorPayoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
     const _totalBonuses      = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
-    const _monthNet          = Math.max(0, _grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts);
+    const _monthNet          = (_grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts);
     const _netPayable        = _monthNet + previous_leftover;
     const formattedNetPayable = lkrFmt.format(_netPayable);
 
@@ -304,15 +301,13 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     ]);
 
     const pre = preTxnRes.rows[0];
-    const previous_leftover = Math.max(0,
-        parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)
-    );
+    const previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
     const _grossTotal        = breakdownRes.rows.reduce((s, r) => s + parseFloat(r.total_salary_earned || 0), 0);
     const _totalDeductions   = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalAdvances     = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalPriorPayouts = priorPayoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
     const _totalBonuses      = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
-    const _netPayable        = Math.max(0, _grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts) + previous_leftover;
+    const _netPayable        = (_grossTotal + _totalBonuses - _totalDeductions - _totalAdvances - _totalPriorPayouts) + previous_leftover;
 
     const formattedAmount     = lkrFmt.format(payout.amount_paid);
     const formattedNetPayable = lkrFmt.format(_netPayable);
@@ -2139,7 +2134,7 @@ exports.createStaffPayout = async (req, res) => {
             await client.query(`UPDATE staff_profiles SET current_earnings = $1 WHERE staff_profile_id = $2`, [newEarnings, staff_profile_id]);
 
             await client.query(
-                `UPDATE staff_wallet SET balance = GREATEST(balance - $1, 0), updated_at = NOW() WHERE staff_profile_id = $2`,
+                `UPDATE staff_wallet SET balance = CASE WHEN balance < 0 THEN balance - $1 ELSE GREATEST(balance - $1, 0) END, updated_at = NOW() WHERE staff_profile_id = $2`,
                 [payoutAmount, staff_profile_id]
             );
 
@@ -2388,20 +2383,19 @@ exports.createStaffDeduction = async (req, res) => {
         const deductionAmount = parseFloat(amount);
         const trimmedReason = String(reason).trim();
 
-        // Floor at 0 only when the balance is positive; an existing negative balance
-        // (e.g. from an over advance) must keep growing, not be reset to 0.
-        const earningsNow = parseFloat(current_earnings || 0);
-        const newEarnings = (earningsNow < 0 ? earningsNow - deductionAmount : Math.max(0, earningsNow - deductionAmount)).toFixed(2);
+        // A deduction larger than the balance leaves it negative, to be recovered
+        // from later earnings. Flooring at 0 would silently drop part of it.
+        const newEarnings = (parseFloat(current_earnings || 0) - deductionAmount).toFixed(2);
         await client.query(
             `UPDATE staff_profiles SET current_earnings = $1 WHERE staff_profile_id = $2`,
             [newEarnings, staff_profile_id]
         );
 
         await client.query(
-            `UPDATE staff_wallet
-             SET balance = CASE WHEN balance < 0 THEN balance - $1 ELSE GREATEST(balance - $1, 0) END,
-                 updated_at = NOW()
-             WHERE staff_profile_id = $2`,
+            `INSERT INTO staff_wallet (staff_profile_id, balance, updated_at)
+             VALUES ($2, -($1::numeric), NOW())
+             ON CONFLICT (staff_profile_id)
+             DO UPDATE SET balance = staff_wallet.balance - $1::numeric, updated_at = NOW()`,
             [deductionAmount, staff_profile_id]
         );
 
@@ -2550,8 +2544,10 @@ exports.createStaffBonus = async (req, res) => {
         );
 
         await client.query(
-            `UPDATE staff_wallet SET balance = balance + $1, updated_at = NOW()
-             WHERE staff_profile_id = $2`,
+            `INSERT INTO staff_wallet (staff_profile_id, balance, updated_at)
+             VALUES ($2, $1::numeric, NOW())
+             ON CONFLICT (staff_profile_id)
+             DO UPDATE SET balance = staff_wallet.balance + $1::numeric, updated_at = NOW()`,
             [bonusAmount, staff_profile_id]
         );
 
@@ -4495,7 +4491,8 @@ exports.getStaffSalariesOverview = async (req, res) => {
             ORDER BY sp.current_earnings DESC
         `);
 
-        const totalOutstanding = result.rows.reduce((sum, r) => sum + parseFloat(r.current_earnings), 0);
+        // Debts (negative balances) must not net off what is owed to other staff.
+        const totalOutstanding = result.rows.reduce((sum, r) => sum + Math.max(0, parseFloat(r.current_earnings)), 0);
 
         res.status(200).json({
             status: 'success',
@@ -4610,7 +4607,7 @@ exports.getStaffBookingSalaryBreakdown = async (req, res) => {
         const total_advances = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_paid_out = payoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
         const total_bonuses = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
-        const net_current_earnings = Math.max(0, gross_total + total_bonuses - total_deductions - total_advances - total_paid_out);
+        const net_current_earnings = gross_total + total_bonuses - total_deductions - total_advances - total_paid_out;
 
         res.status(200).json({
             status: 'success',
@@ -4761,13 +4758,10 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
         const total_advances = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
         const total_payouts = payoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
         const total_bonuses = bonusesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
-        const month_net = Math.max(0, gross_total + total_bonuses - total_deductions - total_advances - total_payouts);
+        const month_net = gross_total + total_bonuses - total_deductions - total_advances - total_payouts;
 
         const pre = preTxnRes.rows[0];
-        const previous_leftover = Math.max(
-            0,
-            parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)
-        );
+        const previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)) * 100) / 100;
 
         const month_total = month_net + previous_leftover;
 
@@ -4898,7 +4892,7 @@ exports.bulkStaffPayouts = async (req, res) => {
             );
 
             await client.query(
-                `UPDATE staff_wallet SET balance = GREATEST(balance - $1, 0), updated_at = NOW() WHERE staff_profile_id = $2`,
+                `UPDATE staff_wallet SET balance = CASE WHEN balance < 0 THEN balance - $1 ELSE GREATEST(balance - $1, 0) END, updated_at = NOW() WHERE staff_profile_id = $2`,
                 [payoutAmount, staff_profile_id]
             );
 

@@ -17,8 +17,8 @@ module.exports = (data) => {
     const totalDeductions = deductions.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
     const totalAdvances = advances.reduce((s, a) => s + parseFloat(a.amount || 0), 0);
     const totalPriorPayouts = priorPayouts.reduce((s, p) => s + parseFloat(p.amount_paid || 0), 0);
-    const monthNet = Math.max(0, grossTotal + totalBonuses - totalDeductions - totalAdvances - totalPriorPayouts);
-    const netPayable = Math.max(0, monthNet + previousLeftover);
+    const monthNet = grossTotal + totalBonuses - totalDeductions - totalAdvances - totalPriorPayouts;
+    const netPayable = monthNet + previousLeftover;
 
     const bookingSections = breakdown.map(b => {
         const entries = Array.isArray(b.daily_entries) ? b.daily_entries : [];
@@ -187,11 +187,11 @@ module.exports = (data) => {
         <div class="ab-amount">LKR ${fmt(data.payment_amount)}</div>
     </div>
 
-    ${previousLeftover > 0 ? `
+    ${previousLeftover !== 0 ? `
     <div class="carryover-banner">
         <div>
             <div class="co-label">Carried Over from Previous Months</div>
-            <div class="co-sub">Unpaid earnings before ${data.month_label}</div>
+            <div class="co-sub">${previousLeftover < 0 ? 'Amount owed by staff member from before' : 'Unpaid earnings before'} ${data.month_label}</div>
         </div>
         <div class="co-amount">LKR ${fmt(previousLeftover)}</div>
     </div>` : ''}
@@ -300,9 +300,9 @@ module.exports = (data) => {
             ${totalDeductions > 0 ? `<tr class="deduction-row"><td>Less: Deductions</td><td>- LKR ${fmt(totalDeductions)}</td></tr>` : ''}
             ${totalAdvances > 0 ? `<tr class="advance-row"><td>Less: Advances</td><td>- LKR ${fmt(totalAdvances)}</td></tr>` : ''}
             ${totalPriorPayouts > 0 ? `<tr class="payout-row"><td>Less: Already Paid This Month</td><td>- LKR ${fmt(totalPriorPayouts)}</td></tr>` : ''}
-            ${previousLeftover > 0 ? `<tr class="carryover-row"><td>+ Carried Over (Previous Months)</td><td>LKR ${fmt(previousLeftover)}</td></tr>` : ''}
+            ${previousLeftover !== 0 ? `<tr class="carryover-row"><td>${previousLeftover < 0 ? '' : '+ '}Carried Over (Previous Months)</td><td>LKR ${fmt(previousLeftover)}</td></tr>` : ''}
             <tr class="net-payable-row">
-                <td>${previousLeftover > 0 ? 'Total Outstanding' : 'Current Earnings (Net Payable)'}</td>
+                <td>${previousLeftover !== 0 ? 'Total Outstanding' : 'Current Earnings (Net Payable)'}</td>
                 <td>LKR ${fmt(netPayable)}</td>
             </tr>
             <tr class="grand-total-row">

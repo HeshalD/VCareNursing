@@ -194,7 +194,8 @@ const approveAdvance = async (req, res) => {
     // Without this the staff member could be over-paid (advance + full payout).
     await client.query(
       `UPDATE staff_profiles
-       SET current_earnings = GREATEST(COALESCE(current_earnings, 0) - $1, 0)
+       SET current_earnings = CASE WHEN COALESCE(current_earnings, 0) < 0 THEN current_earnings - $1
+                                    ELSE GREATEST(COALESCE(current_earnings, 0) - $1, 0) END
        WHERE staff_profile_id = $2`,
       [advance.amount_requested, advance.staff_profile_id]
     );
