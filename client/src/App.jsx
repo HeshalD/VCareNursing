@@ -129,7 +129,6 @@ import TransactionsPage from './modules/admin/transactions/TransactionsPage';
 import CashRegisterPage from './modules/admin/cash_register/CashRegisterPage';
 import ClientPaymentsLedgerPage from './modules/admin/payments/ClientPaymentsLedgerPage';
 import StaffSalariesPage from './modules/admin/salaries/StaffSalariesPage';
-import SalarySheetLedgerPage from './modules/admin/salaries/SalarySheetLedgerPage';
 import StaffPermissionsPage from './modules/admin/permissions/StaffPermissionsPage';
 import CustomRolesPage from './modules/admin/permissions/CustomRolesPage';
 import InternalStaffPage from './modules/admin/internal_staff/InternalStaffPage';
@@ -526,11 +525,8 @@ function App() {
                 <StaffSalariesPage />
               </AdminAuthProvider>
             } />
-            <Route path="/admin/salary-sheets" element={
-              <AdminAuthProvider>
-                <SalarySheetLedgerPage />
-              </AdminAuthProvider>
-            } />
+            {/* Old ledger URL: sheets now live on the Staff Salaries page */}
+            <Route path="/admin/salary-sheets" element={<Navigate to="/admin/salaries" replace />} />
             <Route path="/admin/permissions" element={
               <AdminAuthProvider>
                 <StaffPermissionsPage />

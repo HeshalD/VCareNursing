@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Staff salaries — reference</title>
+<style>
+/* Reference only: behaviour + layout. Port to the app's React/Tailwind components. Font = app default, primary = #137A6B. */
+body{margin:0;background:#f8fafc;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input,textarea{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #137A6B;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}
+.btn.pri{background:#137A6B;border-color:#137A6B;color:#fff}.btn.pri:hover{background:#0F6559}.btn.ghost{border-color:transparent;background:transparent;color:#0F6559}.btn.ghost:hover{background:#ecfdf5}.btn.sm{height:30px;padding:0 10px;font-size:13px}.btn.dis{opacity:.5;cursor:not-allowed}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus,.ta:focus{border-color:#137A6B;box-shadow:0 0 0 3px #d1fae5}
+.ta{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:14px;resize:none;outline:none}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}.chip:hover{background:#f1f5f9}.chip.on{background:#fffbeb;border-color:#fcd34d;color:#b45309}
+.seg{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}.seg button{border:0;background:none;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;color:#475569}.seg button.on{background:#fff;color:#0F6559;box-shadow:0 1px 2px rgba(15,23,42,.12)}
+.g{display:grid;grid-template-columns:36px minmax(200px,1.5fr) 140px 110px 110px 100px 170px 150px 64px;column-gap:12px;align-items:center;padding:0 20px}
+.hd{min-height:40px;background:#f8fafc;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.row{min-height:64px;padding-top:10px;padding-bottom:10px;color:#334155;background:#fff;transition:background .3s}.row:hover{background:#f8fafc}
+.sg{display:grid;grid-template-columns:110px 130px 120px minmax(110px,1fr) 170px auto;column-gap:12px;align-items:center;padding:10px 14px;border-top:1px solid #f1f5f9;background:#fff;font-size:13px;color:#334155}
+.lk{background:none;border:0;padding:0;text-align:left;font-size:14px;font-weight:600;color:#0f172a}.lk:hover{color:#0F6559}.code{margin-left:8px;font-size:12px;font-weight:700;font-family:ui-monospace,Menlo,monospace;color:#475569}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.lbl{font-size:13px;font-weight:600;color:#475569}.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}.num{font-variant-numeric:tabular-nums}
+.acc{display:block;width:100%;text-align:left;border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:10px 14px}.acc:hover{background:#f8fafc}.acc.on{border-color:#137A6B;background:#ecfdf5}
+.mb{flex:1;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:9px 6px;font-size:13px;font-weight:600;color:#475569}.mb.on{border-color:#137A6B;background:#ecfdf5;color:#0F6559}
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(15,23,42,.35);border:0;cursor:default}
+.drawer{position:fixed;top:0;right:0;bottom:0;z-index:50;background:#fff;box-shadow:-12px 0 32px rgba(15,23,42,.18);display:flex;flex-direction:column;animation:sl .2s ease-out}
+.dh{padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}.db{padding:20px;display:flex;flex-direction:column;gap:16px;overflow-y:auto}.df{margin-top:auto;padding:14px 20px;border-top:1px solid #e2e8f0;display:flex;gap:10px}
+.toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:80;background:#0f172a;color:#f8fafc;border-radius:10px;padding:10px 16px;animation:ti .2s ease-out}
+@keyframes sl{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}@keyframes ti{from{transform:translate(-50%,-10px);opacity:0}to{opacity:1}}@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.fi{animation:fi .18s ease-out}
+</style></head><body><div id="app"></div>
+<script>
+/* ---------- sample data (replace with API data) ---------- */
+const TODAY='2026-12-04',E=['2026-07-20','2026-08-20','2026-09-20','2026-10-20','2026-11-20','2026-12-03'];
+const M={BANK:'Bank transfer',CASH:'Cash',CHQ:'Cheque'};
+const COS=[{id:'c1',name:'Sampath Bank',line:'Salaries · •••• 7740'},{id:'c2',name:'Commercial Bank',line:'Operations · •••• 2211'}];
+const R=(id,name,code,des,bank,acc,br,e,p)=>({id,name,code,des,bank,acc,br,e,p:p.map((x,i)=>({id:id+'p'+i,iso:x[0],amt:x[1],m:x[2],ref:x[3],sent:x[4],void:!!x[5]}))});
+const S={per:'this',cf:'2026-10-01',ct:'2026-11-30',tab:'all',q:'',attn:'',exp:{},sel:{},bankOpen:false,bankEx:{},incNo:false,sender:'',bankDone:false,pay:null,step:'form',pf:null,amts:{},err:'',sendConf:null,hl:null,toast:'',
+staff:[
+R('s1','Nadeesha Fernando','ST-0101','Care Giver','Sampath Bank','•••• 4821',true,[118000,126000,122000,130000,128000,36000],[['2026-08-05',118000,'BANK','TRF-70211','6 Aug, 09:12'],['2026-09-04',126000,'BANK','TRF-71890','5 Sep, 10:03'],['2026-10-05',122000,'BANK','TRF-73344','6 Oct, 09:40'],['2026-11-04',130000,'BANK','TRF-75012','5 Nov, 09:20'],['2026-12-02',128000,'BANK','TRF-77105','']]),
+R('s2','Kasun Perera','ST-0102','Nurse','Commercial Bank','•••• 9034',false,[140000,144000,138000,146000,142000,40000],[['2026-08-05',140000,'BANK','TRF-70212','6 Aug, 09:12'],['2026-09-04',144000,'BANK','TRF-71891','5 Sep, 10:03'],['2026-10-05',138000,'BANK','TRF-73345','6 Oct, 09:40']]),
+R('s3','Imesha Silva','ST-0103','Care Giver','','',false,[96000,99000,101000,98000,102000,28000],[['2026-08-06',96000,'CASH','—','7 Aug, 08:55'],['2026-09-06',99000,'CASH','—','7 Sep, 09:01'],['2026-10-06',101000,'CASH','—',''],['2026-11-05',98000,'CASH','—','']]),
+R('s4','Ruwan Jayasinghe','ST-0104','Care Giver','Bank of Ceylon','•••• 1176',true,[60000,52000,48000,55000,20000,0],[['2026-08-05',60000,'BANK','TRF-70215','6 Aug, 09:12'],['2026-09-04',52000,'BANK','TRF-71893','5 Sep, 10:03'],['2026-10-05',70000,'BANK','TRF-73350','6 Oct, 09:40'],['2026-11-04',65000,'BANK','TRF-75019','5 Nov, 09:20']]),
+R('s5','Tharushi Wijesinghe','ST-0105','Senior Nurse','Sampath Bank','•••• 5520',true,[150000,152000,149000,155000,151000,42000],[['2026-08-05',150000,'BANK','TRF-70218','6 Aug, 09:12'],['2026-09-04',152000,'BANK','TRF-71895','5 Sep, 10:03'],['2026-10-05',149000,'BANK','TRF-73352','6 Oct, 09:40'],['2026-11-04',155000,'BANK','TRF-75021','5 Nov, 09:20'],['2026-12-03',193000,'BANK','TRF-77120','4 Dec, 08:30']]),
+R('s6','Dilshan Rathnayake','ST-0106','Care Giver',"People's Bank",'•••• 7302',true,[90000,94000,91000,97000,95000,31000],[['2026-08-05',90000,'BANK','TRF-70220','6 Aug, 09:12'],['2026-09-04',94000,'BANK','TRF-71897','5 Sep, 10:03'],['2026-10-05',40000,'BANK','TRF-73360','',true],['2026-10-06',91000,'BANK','TRF-73361','7 Oct, 09:10']]),
+R('s7','Sanduni Herath','ST-0107','Nurse','Commercial Bank','•••• 2208',true,[0,0,0,0,0,0],[]),
+R('s8','Chamara Bandara','ST-0108','Care Giver','Sampath Bank','•••• 6615',true,[88000,92000,90000,94000,93000,30000],[['2026-08-05',88000,'BANK','TRF-70224','6 Aug, 09:12'],['2026-09-04',92000,'BANK','TRF-71901','5 Sep, 10:03'],['2026-10-05',90000,'BANK','TRF-73365','6 Oct, 09:40']]),
+R('s9','Madhavi Gunasekara','ST-0109','Senior Nurse','Hatton National Bank','•••• 3340',true,[160000,158000,162000,164000,161000,45000],[['2026-08-05',160000,'BANK','TRF-70226','6 Aug, 09:12'],['2026-09-04',158000,'BANK','TRF-71903','5 Sep, 10:03'],['2026-10-05',162000,'BANK','TRF-73367','6 Oct, 09:40'],['2026-11-04',164000,'BANK','TRF-75030','5 Nov, 09:20']])]};
+
+/* ---------- helpers ---------- */
+let H=[];const h=f=>{H.push(f);return H.length-1};
+const set=p=>{Object.assign(S,p);render()};
+const rs=n=>'Rs. '+Math.round(n).toLocaleString('en-US');
+const dd=i=>i?new Date(i+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sum=(a,k)=>a.reduce((n,d)=>n+d[k],0);
+const toast=m=>{clearTimeout(toast.t);S.toast=m;render();toast.t=setTimeout(()=>{S.toast='';render()},2600)};
+const range=()=>({this:['2026-12-01','2026-12-04'],prev:['2026-11-01','2026-11-30'],year:['2026-01-01','2026-12-31'],all:['',''],custom:[S.cf,S.ct]})[S.per];
+const inR=(iso,r)=>(!r[0]||iso>=r[0])&&(!r[1]||iso<=r[1]);
+/* "to pay" for a period = unpaid part of that period's earnings, payouts consume the OLDEST earnings first. */
+function derive(st,r){
+ const ea=st.e.map((a,i)=>({iso:E[i],amt:a})).filter(x=>x.amt>0),act=st.p.filter(p=>!p.void);
+ const earnedAll=sum(ea.map(x=>({v:x.amt})),'v'),paidAll=sum(act.map(p=>({v:p.amt})),'v');
+ let left=paidAll,unpaidP=0,earnedP=0;
+ ea.forEach(x=>{const u=Math.min(x.amt,left);left-=u;if(inR(x.iso,r)){unpaidP+=x.amt-u;earnedP+=x.amt}});
+ const paidP=act.filter(p=>inR(p.iso,r)).reduce((n,p)=>n+p.amt,0),net=earnedAll-paidAll;
+ const cat=unpaidP>0?'out':net<0?'owe':earnedAll>0?'paid':'none';
+ const bk=!st.bank?'noacc':!st.br?'nobr':'ok';   // noacc = no account, nobr = account but no branch code
+ const sheets=st.p.slice().sort((a,b)=>b.iso.localeCompare(a.iso));
+ return{st,id:st.id,earnedP,paidP,unpaidP,net,cat,bk,last:act.map(p=>p.iso).sort().pop()||'',sheets,unsent:sheets.filter(p=>!p.void&&!p.sent).length};
+}
+const markSent=pairs=>{const mp={};pairs.forEach(x=>{(mp[x[0]]=mp[x[0]]||{})[x[1]]=true});
+ S.staff=S.staff.map(st=>mp[st.id]?{...st,p:st.p.map(p=>mp[st.id][p.id]?{...p,sent:'Today, 10:42'}:p)}:st)};
+const unsentPairs=a=>{const o=[];a.forEach(d=>d.sheets.forEach(p=>{if(!p.void&&!p.sent)o.push([d.id,p.id])}));return o};
+const defAmt=d=>d.unpaidP>0?d.unpaidP:Math.max(d.net,0);
+function openPay(ids,byId){const am={};ids.forEach(i=>{am[i]=String(defAmt(byId[i]))});
+ set({pay:ids,step:'form',err:'',amts:am,bankOpen:false,pf:{amount:String(defAmt(byId[ids[0]])),date:TODAY,m:'BANK',co:'c1',ref:'',notes:'',more:false}})}
+
+/* ---------- render ---------- */
+function render(){
+ H=[];const ae=document.activeElement&&document.activeElement.id,r=range();
+ const all=S.staff.map(x=>derive(x,r)),byId={};all.forEach(d=>byId[d.id]=d);
+ const q=S.q.trim().toLowerCase(),counts={all:all.length,out:0,owe:0,paid:0,none:0};all.forEach(d=>counts[d.cat]++);
+ const fixN=all.filter(d=>d.unpaidP>0&&d.bk!=='ok').length,readyN=all.filter(d=>d.unpaidP>0&&d.bk==='ok').length;
+ const list=all.filter(d=>(S.tab==='all'||d.cat===S.tab)&&(!q||(d.st.name+' '+d.st.code+' '+d.st.des).toLowerCase().includes(q))&&(S.attn!=='bank'||(d.unpaidP>0&&d.bk!=='ok'))&&(S.attn!=='unsent'||d.unsent>0));
+ const toPayList=all.filter(d=>d.unpaidP>0);
+ const label=S.per==='all'?'All time':dd(r[0])+' – '+dd(r[1]);
+ const short={this:'this month',prev:'last month',year:'this year',all:'all time',custom:'this period'}[S.per];
+ const note=S.per==='all'?'Amount to pay = everything currently owed.':'Amount to pay = what is still unpaid from earnings recorded in this period (payouts count against the oldest earnings first).';
+ const selIds=Object.keys(S.sel).filter(k=>S.sel[k]&&byId[k]);
+ const unsentView=list.reduce((n,d)=>n+d.unsent,0);
+ const PL=[['this','This month'],['prev','Previous month'],['year','This year'],['all','All time'],['custom','Custom']];
+ const stat=(l,v,x)=>`<div><div class="cap">${l}</div><div class="num" style="font-size:20px;font-weight:700;margin-top:6px;${x||''}">${v}</div></div>`;
+
+ let html=`<div style="max-width:1300px;margin:0 auto;padding:20px 28px 110px;display:flex;flex-direction:column;gap:16px">
+ <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div><h1 style="margin:0;font-size:22px;font-weight:600">Staff salaries</h1><div class="sub" style="margin-top:2px">Pay staff, download the bank file and find salary sheets, all from one page</div></div>
+ <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-h="${h(()=>toast('Exporting the Excel report for '+label))}">Excel report</button><button class="btn" data-h="${h(()=>set({bankOpen:true,bankDone:false}))}">Bank file (CEFT)</button><button class="btn pri ${toPayList.length?'':'dis'}" data-h="${h(()=>{if(toPayList.length)openPay(toPayList.map(d=>d.id),byId)})}">Pay all · ${toPayList.length}</button></div></div>
+
+ <div class="card" style="padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center"><div style="min-width:150px"><div class="cap">Period</div><div style="font-weight:600;margin-top:2px">${label}</div></div>
+ <div class="seg">${PL.map(p=>`<button class="${S.per===p[0]?'on':''}" data-h="${h(()=>set({per:p[0],bankDone:false}))}">${p[1]}</button>`).join('')}</div>
+ ${S.per==='custom'?`<div class="fi" style="display:flex;align-items:center;gap:8px"><input class="field" type="date" style="width:150px;height:36px" aria-label="From date" value="${S.cf}" data-c="${h(e=>set({cf:e.target.value}))}"><span class="sub">to</span><input class="field" type="date" style="width:150px;height:36px" aria-label="To date" value="${S.ct}" data-c="${h(e=>set({ct:e.target.value}))}"></div>`:''}
+ <div class="sub" style="flex:1 1 300px;min-width:260px;line-height:1.45">${note} The table and the bank file both follow this period.</div></div>
+
+ <div class="card" style="padding:18px 24px;display:flex;flex-wrap:wrap;gap:16px 48px;align-items:flex-end"><div><div class="cap">To pay</div><div class="num" style="font-size:28px;font-weight:700;margin-top:4px;color:#b45309">${rs(sum(toPayList,'unpaidP'))}</div></div>
+ ${stat('Staff to pay',toPayList.length)}${stat('Earned in period',rs(sum(all,'earnedP')))}${stat('Paid in period',rs(sum(all,'paidP')))}
+ <div><div class="cap">Bank file ready</div><div style="font-size:20px;font-weight:700;margin-top:6px"><span style="color:#047857">${readyN}</span><span class="sub" style="font-weight:500"> ready · </span><span style="color:#b45309">${fixN}</span><span class="sub" style="font-weight:500"> need fixing</span></div></div>
+ ${stat('Sheets not sent',all.reduce((n,d)=>n+d.unsent,0))}</div>
+
+ <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><input class="field" style="height:36px;flex:1 1 240px;max-width:320px" id="q" type="text" aria-label="Search staff" placeholder="Search name, code or role" value="${esc(S.q)}" data-c="${h(e=>set({q:e.target.value}))}">
+ <div class="seg">${[['all','All staff'],['out','To pay'],['owe','Owes company'],['paid','Nothing due'],['none','No earnings']].map(t=>`<button class="${S.tab===t[0]?'on':''}" data-h="${h(()=>set({tab:t[0]}))}">${t[1]} · ${counts[t[0]]}</button>`).join('')}</div>
+ <button class="chip ${S.attn==='bank'?'on':''}" data-h="${h(()=>set({attn:S.attn==='bank'?'':'bank'}))}">Bank details missing · ${fixN}</button>
+ <button class="chip ${S.attn==='unsent'?'on':''}" data-h="${h(()=>set({attn:S.attn==='unsent'?'':'unsent'}))}">Sheets not sent · ${all.filter(d=>d.unsent>0).length}</button>
+ ${unsentView>0?`<button class="btn sm" style="margin-left:auto" data-h="${h(()=>set({sendConf:unsentPairs(list)}))}">Send unsent sheets (${unsentView})</button>`:''}</div>`;
+
+ const allSel=list.length>0&&list.every(d=>S.sel[d.id]);
+ html+=`<div class="card" style="overflow:hidden"><div style="overflow-x:auto"><div style="min-width:1180px">
+ <div class="g hd"><div><input type="checkbox" aria-label="Select all" ${allSel?'checked':''} style="width:16px;height:16px;accent-color:#137A6B" data-c="${h(()=>{const n={...S.sel};list.forEach(d=>n[d.id]=!allSel);set({sel:n})})}"></div><div>Staff member</div><div style="text-align:right">To pay</div><div style="text-align:right">Earned</div><div style="text-align:right">Paid</div><div>Last paid</div><div>Bank account</div><div>Salary sheets</div><div></div></div>`;
+ list.forEach(d=>{
+  const st=d.st,ex=!!S.exp[d.id],flip=h(()=>set({exp:{...S.exp,[d.id]:!ex}}));
+  html+=`<div style="border-bottom:1px solid #f1f5f9;${S.hl===d.id?'background:#ecfdf5':''}"><div class="g row">
+  <div><input type="checkbox" aria-label="Select staff" ${S.sel[d.id]?'checked':''} style="width:16px;height:16px;accent-color:#137A6B" data-c="${h(()=>set({sel:{...S.sel,[d.id]:!S.sel[d.id]}}))}"></div>
+  <div style="min-width:0"><button class="lk" aria-expanded="${ex}" data-h="${flip}">${esc(st.name)}</button><span class="code">${st.code}</span><div class="sub">${st.des}</div></div>
+  <div style="text-align:right"><b class="num" style="color:${d.unpaidP>0?'#b45309':'#94a3b8'}">${rs(d.unpaidP)}</b><div class="sub">${d.net<0?'Owes '+rs(-d.net):d.net>0&&d.net!==d.unpaidP?'Total owed '+rs(d.net):''}</div></div>
+  <div class="num" style="text-align:right">${rs(d.earnedP)}</div><div class="num" style="text-align:right">${rs(d.paidP)}</div><div class="sub">${dd(d.last)}</div>
+  <div>${d.bk!=='noacc'?`<div style="font-weight:600;font-size:13px">${esc(st.bank)}</div><div class="sub">${st.acc}</div>`:''}${d.bk==='nobr'?'<span class="pill warn">No branch code</span>':''}${d.bk==='noacc'?'<span class="pill bad">No bank account</span>':''}</div>
+  <div><button class="btn sm" aria-expanded="${ex}" data-h="${flip}">Sheets · ${d.sheets.length}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transition:transform .2s;transform:rotate(${ex?180:0}deg)"><path d="m6 9 6 6 6-6"/></svg></button>${d.unsent>0?`<div style="margin-top:4px"><span class="pill warn">${d.unsent} not sent</span></div>`:''}</div>
+  <div style="text-align:right">${d.net>0?`<button class="btn pri sm" data-h="${h(()=>openPay([d.id],byId))}">Pay</button>`:''}</div></div>`;
+  if(ex){html+=`<div class="fi" style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 20px 16px 68px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div class="cap">Salary sheets · ${d.sheets.length}</div>
+   <span style="display:flex;gap:6px"><button class="btn ghost sm" data-h="${h(()=>toast('Open the existing earnings breakdown for '+st.name))}">Earnings breakdown</button>${d.unsent>0?`<button class="btn sm" data-h="${h(()=>{markSent(unsentPairs([d]));toast('Sent '+d.unsent+' salary sheet'+(d.unsent>1?'s':'')+' to '+st.name)})}">Send ${d.unsent} not sent</button>`:''}</span></div>
+   ${d.sheets.length===0?'<div class="sub" style="padding:6px 0">No payouts yet, so there are no salary sheets.</div>':`<div class="card" style="overflow:hidden;border-radius:10px">${d.sheets.map(p=>`<div class="sg" style="${S.hl===p.id?'background:#ecfdf5':''}"><div style="font-weight:600;color:#0f172a">${dd(p.iso)}</div><div class="num" style="font-weight:700;${p.void?'text-decoration:line-through;color:#94a3b8':'color:#0f172a'}">${rs(p.amt)}</div><div>${M[p.m]}</div><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.ref)}</div>
+    <div>${p.void?'<span class="pill bad">Voided</span>':p.sent?`<span class="pill ok">Sent</span> <span class="sub">${p.sent}</span>`:'<span class="pill mute">Not sent</span>'}</div>
+    <div style="display:flex;gap:6px;justify-content:flex-end">${p.void?'':`<button class="btn sm ${p.sent?'':'pri'}" data-h="${h(()=>{markSent([[d.id,p.id]]);toast('Salary sheet '+(p.sent?'sent again':'sent')+' to '+st.name)})}">${p.sent?'Resend':'Send'}</button>`}<button class="btn ghost sm" data-h="${h(()=>toast('Opening salary sheet preview'))}">Preview</button><button class="btn ghost sm" data-h="${h(()=>toast('Salary sheet PDF downloaded'))}">Download</button></div></div>`).join('')}</div>`}</div>`}
+  html+='</div>';
+ });
+ if(!list.length)html+=`<div style="padding:40px;text-align:center;color:#64748b">No staff match. <button class="btn" style="margin-left:8px" data-h="${h(()=>set({q:'',tab:'all',attn:''}))}">Clear filters</button></div>`;
+ html+=`<div class="g" style="min-height:48px;background:#f8fafc;border-top:1px solid #e2e8f0;font-weight:600"><div></div><div style="color:#475569">${list.length} staff in view</div><div class="num" style="text-align:right;color:#b45309">${rs(sum(list,'unpaidP'))}</div><div class="num" style="text-align:right">${rs(sum(list,'earnedP'))}</div><div class="num" style="text-align:right">${rs(sum(list,'paidP'))}</div><div></div><div></div><div></div><div></div></div></div></div></div></div>`;
+
+ if(selIds.length)html+=`<div class="fi" style="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:45;background:#0f172a;color:#f8fafc;border-radius:12px;padding:10px 12px 10px 20px;display:flex;align-items:center;gap:16px;box-shadow:0 8px 24px rgba(15,23,42,.25)"><span><b>${selIds.length}</b> selected · <span class="num">${rs(selIds.reduce((n,i)=>n+defAmt(byId[i]),0))}</span> to pay</span><button class="btn sm" style="background:transparent;border-color:#475569;color:#e2e8f0" data-h="${h(()=>set({sel:{}}))}">Clear</button><button class="btn pri sm" data-h="${h(()=>{const e=selIds.filter(i=>byId[i].net>0);e.length?openPay(e,byId):toast('Nothing to pay for the selected staff')})}">Pay selected</button></div>`;
+
+ /* ----- bank file drawer (replaces CeftExportModal; period comes from the page) ----- */
+ if(S.bankOpen){
+  const incl=d=>d.unpaidP>0&&(d.bk==='ok'||(d.bk==='nobr'&&S.incNo)),cand=all.filter(incl),inFile=cand.filter(d=>!S.bankEx[d.id]);
+  const left=all.filter(d=>d.unpaidP>0&&!incl(d)),nNo=all.filter(d=>d.unpaidP>0&&d.bk==='nobr').length;
+  const tag=S.per==='all'?'all-time-'+TODAY:r[0]+'_to_'+r[1],ed=S.per==='all'?null:new Date((r[1]||TODAY)+'T00:00:00');
+  const remarks=ed?'SAL '+ed.toLocaleDateString('en-GB',{month:'short'}).slice(0,3).toUpperCase()+String(ed.getFullYear()).slice(2):'SALARY'; // bank limit: 10 chars
+  html+=`<button class="scrim" aria-label="Close" data-h="${h(()=>set({bankOpen:false}))}"></button><div class="drawer" role="dialog" aria-label="Bank file" style="width:min(540px,100%)">
+  <div class="dh"><div><div style="font-size:16px;font-weight:600">Bank file (CEFT)</div><div class="sub">Care staff salaries · downloading does not mark anyone as paid</div></div><button class="btn" data-h="${h(()=>set({bankOpen:false}))}">Close</button></div>
+  <div class="db"><div class="info" style="border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45">Period: <b>${label}</b>. Change it on the main page and this list updates. ${note}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="lbl" for="sm">Sender mobile (optional)</label><input id="sm" class="field" style="margin-top:6px" maxlength="15" placeholder="Company mobile number" value="${esc(S.sender)}" data-c="${h(e=>set({sender:e.target.value}))}"></div><div><div class="lbl">Remarks in the file</div><div style="margin-top:6px;height:40px;display:flex;align-items:center;font-weight:700;font-family:ui-monospace,Menlo,monospace">${remarks}<span class="sub" style="margin-left:8px;font-family:inherit;font-weight:400">max 10 characters</span></div></div></div>
+  <div class="ok" style="border-radius:8px;padding:10px 12px"><b>${inFile.length}</b> staff in the bank file · <b class="num">${rs(sum(inFile,'unpaidP'))}</b></div>
+  ${nNo>0?`<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" ${S.incNo?'checked':''} style="margin-top:3px;width:16px;height:16px;accent-color:#137A6B" data-c="${h(e=>set({incNo:e.target.checked,bankDone:false}))}"><span>Include ${nNo} staff with no branch code<span class="sub" style="display:block">Their BRANCH CODE cells will be blank. Fill them in before sending the file to the bank.</span></span></label>`:''}
+  <div class="card" style="overflow:hidden;border-radius:10px">${cand.map(d=>`<div style="display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid #f1f5f9;${S.bankEx[d.id]?'opacity:.5':''}"><input type="checkbox" aria-label="Include in file" ${S.bankEx[d.id]?'':'checked'} style="width:16px;height:16px;accent-color:#137A6B" data-c="${h(()=>set({bankEx:{...S.bankEx,[d.id]:!S.bankEx[d.id]},bankDone:false}))}"><div><div style="font-weight:600">${esc(d.st.name)} <span class="code">${d.st.code}</span></div><div class="sub">${esc(d.st.bank)} ${d.st.acc}</div></div><b class="num">${rs(d.unpaidP)}</b></div>`).join('')}${cand.length?'':'<div class="sub" style="padding:24px;text-align:center">No staff have an amount to pay in this period.</div>'}</div>
+  ${left.length?`<div class="warn" style="border-radius:8px;padding:12px 14px;font-size:13px"><b>${left.length}</b> staff left out · <b class="num">${rs(sum(left,'unpaidP'))}</b>${left.map(d=>`<div style="margin-top:4px">${d.st.code} ${esc(d.st.name)} <span style="opacity:.8">· ${d.bk==='noacc'?'Missing account no.':'Missing branch code'}</span></div>`).join('')}<button class="btn ghost sm" style="margin-top:6px;padding:0" data-h="${h(()=>toast('CEFT-not-included-'+tag+'.xlsx downloaded'))}">Download this list</button></div>`:''}
+  ${S.bankDone?`<div class="fi card" style="padding:14px 16px;background:#f8fafc"><div style="font-weight:600">File downloaded</div><div class="sub" style="margin-top:2px">Once the bank has processed it, record these ${inFile.length} payments so the salary sheets are created.</div><button class="btn pri sm" style="margin-top:10px" data-h="${h(()=>openPay(inFile.map(d=>d.id),byId))}">Record as paid</button></div>`:''}</div>
+  <div class="df"><button class="btn" data-h="${h(()=>set({bankOpen:false}))}">Close</button><button class="btn pri ${inFile.length?'':'dis'}" style="flex:1" data-h="${h(()=>{if(!inFile.length)return;S.bankDone=true;toast('CEFT-salary-'+tag+'.xlsx downloaded · '+inFile.length+' staff')})}">Download bank file</button></div></div>`;
+ }
+
+ /* ----- pay drawer: 1 staff = single flow, >1 = bulk flow ----- */
+ if(S.pay){
+  const ids=S.pay,single=ids.length===1,pf=S.pf,d0=byId[ids[0]],amtN=parseFloat(pf.amount)||0,co=COS.find(c=>c.id===pf.co),conf=S.step==='confirm';
+  const rows=ids.map(i=>byId[i]).filter(Boolean),bulkTotal=rows.reduce((n,d)=>n+(parseFloat(S.amts[d.id])||0),0),total=single?amtN:bulkTotal;
+  const setPf=k=>h(e=>set({pf:{...S.pf,[k]:e.target.value},err:''}));
+  const review=()=>{
+   if(!(total>0))return set({err:'Enter an amount greater than zero.'});
+   if(single&&amtN>d0.net)return set({err:'That is more than the total owed ('+rs(d0.net)+').'});
+   if(!single){const o=rows.filter(d=>(parseFloat(S.amts[d.id])||0)>d.net);if(o.length)return set({err:o[0].st.name+' is paid more than they are owed.'})}
+   if(pf.m==='BANK'){const nb=rows.filter(d=>d.bk==='noacc');if(nb.length)return set({err:single?'No bank account on file. Choose Cash or Cheque.':nb.length+' staff have no bank account. Remove them or choose Cash or Cheque.'})}
+   set({step:'confirm',err:''})};
+  const confirmPay=()=>{
+   S.staff=S.staff.map(st=>{if(!ids.includes(st.id))return st;const a=single?amtN:parseFloat(S.amts[st.id])||0;if(!(a>0))return st;
+    return{...st,p:st.p.concat([{id:st.id+'n'+st.p.length,iso:pf.date,amt:a,m:pf.m,ref:pf.ref||'—',sent:'',void:false}])}}); // API creates the payout + salary sheet
+   const ex={};ids.forEach(i=>ex[i]=true);const np=S.staff.find(x=>x.id===ids[0]).p;
+   Object.assign(S,{pay:null,step:'form',sel:{},exp:single?{...S.exp,...ex}:S.exp,hl:single?np[np.length-1].id:ids[0]});
+   toast(single?'Paid '+rs(amtN)+' to '+d0.st.name:'Paid '+ids.length+' staff · '+rs(bulkTotal));setTimeout(()=>{S.hl=null;render()},3500)};
+  html+=`<button class="scrim" aria-label="Close" data-h="${h(()=>set({pay:null,step:'form',err:''}))}"></button><div class="drawer" role="dialog" aria-label="Pay staff" style="width:min(520px,100%)">
+  <div class="dh"><div><div style="font-size:16px;font-weight:600">${conf?'Review payment':single?'Pay '+esc(d0.st.name):'Pay '+ids.length+' staff'}</div><div class="sub">${conf?'Check the details before it is recorded':single?d0.st.des:'Edit or remove amounts, then pick one method for all'}</div></div><button class="btn" data-h="${h(()=>set({pay:null,step:'form',err:''}))}">Close</button></div>
+  ${S.err?`<div style="margin:14px 20px 0;border-radius:8px;padding:10px 12px;background:#fef2f2;color:#b91c1c;font-size:13px">${esc(S.err)}</div>`:''}`;
+  if(!conf){html+=`<div class="db fi" style="gap:18px">
+   ${single?`<div class="card" style="padding:14px;background:#f8fafc;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><div class="cap">To pay for ${short}</div><div class="num" style="font-size:20px;font-weight:700;margin-top:2px;color:#b45309">${rs(d0.unpaidP)}</div></div><div style="text-align:right"><div class="cap">Total owed (all time)</div><div class="num" style="font-size:20px;font-weight:700;margin-top:2px">${rs(Math.max(d0.net,0))}</div></div></div>
+   <div><label class="lbl" for="pa">Amount to pay (LKR)</label><input id="pa" class="field" style="margin-top:6px;font-size:18px;font-weight:600" type="number" min="0.01" step="0.01" value="${esc(pf.amount)}" data-c="${setPf('amount')}"><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;flex-wrap:wrap"><span class="sub">${amtN>0?'Still owed after this payment: '+rs(Math.max(d0.net-amtN,0)):'Total owed: '+rs(Math.max(d0.net,0))}</span><span style="display:flex;gap:4px"><button class="btn ghost sm" data-h="${h(()=>set({pf:{...S.pf,amount:String(d0.unpaidP)},err:''}))}">Period balance</button><button class="btn ghost sm" data-h="${h(()=>set({pf:{...S.pf,amount:String(Math.max(d0.net,0))},err:''}))}">Full outstanding</button></span></div></div>`
+   :`<div><div class="lbl" style="margin-bottom:6px">Staff and amounts</div><div class="card" style="overflow:hidden;border-radius:10px">${rows.map(d=>`<div style="display:grid;grid-template-columns:1fr 130px 32px;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid #f1f5f9"><div><div style="font-weight:600">${esc(d.st.name)}</div><div class="sub">${d.bk==='noacc'?'No bank account':'Owed '+rs(Math.max(d.net,0))}</div></div><input class="field" style="height:34px;text-align:right" type="number" min="0.01" step="0.01" aria-label="Amount" value="${esc(S.amts[d.id])}" data-c="${h(e=>set({amts:{...S.amts,[d.id]:e.target.value},err:''}))}"><button class="btn ghost sm" style="padding:0;width:32px;color:#64748b" aria-label="Remove" data-h="${h(()=>{const n=ids.filter(i=>i!==d.id);set({pay:n.length?n:null})})}">✕</button></div>`).join('')}</div><div style="text-align:right;margin-top:8px;font-weight:700">Total ${rs(bulkTotal)}</div></div>`}
+   <div><label class="lbl" for="pdt">Payment date</label><input id="pdt" class="field" style="margin-top:6px" type="date" max="${TODAY}" value="${pf.date}" data-c="${setPf('date')}"></div>
+   <div><div class="lbl" style="margin-bottom:6px">Method</div><div style="display:flex;gap:6px">${[['BANK','Bank transfer'],['CASH','Cash'],['CHQ','Cheque']].map(x=>`<button class="mb ${pf.m===x[0]?'on':''}" aria-pressed="${pf.m===x[0]}" data-h="${h(()=>set({pf:{...S.pf,m:x[0]},err:''}))}">${x[1]}</button>`).join('')}</div></div>
+   ${pf.m==='BANK'?`<div><div class="lbl" style="margin-bottom:6px">Paying from (company account)</div><div style="display:flex;flex-direction:column;gap:8px">${COS.map(c=>`<button class="acc ${pf.co===c.id?'on':''}" aria-pressed="${pf.co===c.id}" data-h="${h(()=>set({pf:{...S.pf,co:c.id}}))}"><b>${c.name}</b><span class="sub" style="display:block">${c.line}</span></button>`).join('')}</div></div>`:''}
+   ${pf.m==='BANK'&&single?`<div><div class="lbl" style="margin-bottom:6px">Paying to</div>${d0.bk!=='noacc'?`<div class="card" style="padding:10px 14px"><b>${esc(d0.st.bank)}</b><span class="sub" style="display:block">${d0.st.acc}</span></div>`:`<div class="bad" style="border-radius:8px;padding:10px 12px;font-size:13px">No bank account on file for ${esc(d0.st.name)}. Choose Cash or Cheque instead.</div>`}</div>`:''}
+   <div><button class="btn ghost" style="padding:0;height:28px" data-h="${h(()=>set({pf:{...S.pf,more:!S.pf.more}}))}">${pf.more?'Hide reference and notes':'Add reference or notes'}</button>${pf.more?`<div class="fi" style="display:flex;flex-direction:column;gap:14px;margin-top:8px"><div><label class="lbl" for="prf">Reference number</label><input id="prf" class="field" style="margin-top:6px" placeholder="e.g. TXN-20261204" value="${esc(pf.ref)}" data-c="${setPf('ref')}"></div><div><label class="lbl" for="pnt">Notes</label><textarea id="pnt" class="ta" rows="2" style="margin-top:6px" data-c="${setPf('notes')}">${esc(pf.notes)}</textarea></div></div>`:''}</div></div>
+   <div class="df"><button class="btn" data-h="${h(()=>set({pay:null,err:''}))}">Cancel</button><button class="btn pri" style="flex:1" data-h="${h(review)}">Review payment</button></div>`}
+  else{html+=`<div class="db fi"><div class="card" style="padding:16px;background:#f8fafc"><div class="cap">You are paying</div><div class="num" style="font-size:28px;font-weight:700;margin-top:2px">${rs(total)}</div><div class="sub">${single?esc(d0.st.name):ids.length+' staff'} · on ${dd(pf.date)}</div></div>
+   <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden"><div style="padding:12px 14px;border-bottom:1px solid #f1f5f9"><div class="cap">Method</div><b>${M[pf.m]}</b></div>${pf.m==='BANK'?`<div style="padding:12px 14px;border-bottom:1px solid #f1f5f9"><div class="cap">Paying from</div><b>${co.name} · ${co.line}</b></div>`:''}${pf.m==='BANK'&&single?`<div style="padding:12px 14px"><div class="cap">Paying to</div><b>${esc(d0.st.bank)} ${d0.st.acc}</b></div>`:''}</div>
+   ${single?'':`<div class="card" style="overflow:hidden;border-radius:10px">${rows.map(d=>`<div style="display:flex;justify-content:space-between;padding:9px 14px;border-top:1px solid #f1f5f9"><span>${esc(d.st.name)}</span><b class="num">${rs(parseFloat(S.amts[d.id])||0)}</b></div>`).join('')}</div>`}
+   <div class="sub">Salary sheets are created for each payment and will appear under the staff member's name.</div></div>
+   <div class="df"><button class="btn" data-h="${h(()=>set({step:'form',err:''}))}">Back</button><button class="btn pri" style="flex:1" data-h="${h(confirmPay)}">Confirm payment</button></div>`}
+  html+='</div>';
+ }
+
+ /* ----- confirm before sending many sheets (WhatsApp + SMS) ----- */
+ if(S.sendConf){const sc=S.sendConf,staffN=new Set(sc.map(x=>x[0])),names=Array.from(staffN).map(i=>byId[i]&&byId[i].st.name).slice(0,5).join(', ')+(staffN.size>5?' and others':'');
+  html+=`<div style="position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:none"><button aria-label="Cancel" data-h="${h(()=>set({sendConf:null}))}" style="position:fixed;inset:0;background:rgba(15,23,42,.35);border:0;cursor:default;pointer-events:auto"></button>
+  <div role="dialog" aria-label="Send salary sheets" class="fi" style="position:relative;pointer-events:auto;background:#fff;border-radius:14px;width:min(440px,100%);padding:22px;box-shadow:0 20px 40px rgba(15,23,42,.25)"><div style="font-size:16px;font-weight:600">Send ${sc.length} salary sheets?</div><div class="sub" style="margin-top:6px;line-height:1.5">They go to ${staffN.size} staff by WhatsApp and SMS. Anyone already sent a sheet is skipped.</div><div style="margin-top:12px;font-size:13px;color:#334155;line-height:1.6">${esc(names)}</div>
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn" data-h="${h(()=>set({sendConf:null}))}">Cancel</button><button class="btn pri" data-h="${h(()=>{markSent(sc);S.sendConf=null;toast('Sent '+sc.length+' salary sheets')})}">Send now</button></div></div></div>`}
+ if(S.toast)html+=`<div role="status" class="toast">${esc(S.toast)}</div>`;
+ document.getElementById('app').innerHTML=html;
+ if(ae){const el=document.getElementById(ae);el&&el.focus&&el.focus()}
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-h]');if(t)H[+t.dataset.h](e)});
+document.addEventListener('change',e=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e)});
+render();
+</script></body></html>

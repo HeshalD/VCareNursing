@@ -1,5 +1,5 @@
 const db = require('../config/db');
-const { buildCeftExport } = require('../services/ceftExport');
+const { buildCeftExport, buildLine, periodAmount, PERIOD_FIGURES_JOIN } = require('../services/ceftExport');
 const bcrypt = require('bcrypt');
 const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
@@ -4444,6 +4444,13 @@ exports.getTopRatedStaff = async (req, res) => {
 // Admin: Aggregate salary overview for all staff
 exports.getStaffSalariesOverview = async (req, res) => {
     const showAll = req.query.all === 'true';
+    // Optional period (Asia/Colombo days, inclusive). No dates = all time.
+    const { from, to } = req.query;
+    const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+    if ((from || to) && !(isDay(from) && isDay(to) && from <= to)) {
+        return res.status(400).json({ status: 'error', message: 'Give both a start and an end date, start first' });
+    }
+    const allTime = !from && !to;
     try {
         const result = await db.query(`
             SELECT
@@ -4461,7 +4468,14 @@ exports.getStaffSalariesOverview = async (req, res) => {
                 sba.staff_bank_account_id,
                 sba.bank_name,
                 sba.account_number,
-                sba.account_holder_name
+                sba.account_holder_name,
+                sba.branch_name,
+                sba.branch_code,
+                COALESCE(e.in_period, 0) AS in_period,
+                COALESCE(e.after_period, 0) AS after_period,
+                COALESCE(e.advances, 0) AS advances,
+                COALESCE(e.deductions, 0) AS deductions,
+                COALESCE(pay.paid_in_period, 0) AS paid_in_period
             FROM staff_profiles sp
             JOIN users u ON sp.user_id = u.user_id
             LEFT JOIN (
@@ -4482,14 +4496,32 @@ exports.getStaffSalariesOverview = async (req, res) => {
                 ORDER BY paid_at DESC LIMIT 1
             ) last_pay ON true
             LEFT JOIN LATERAL (
-                SELECT staff_bank_account_id, bank_name, account_number, account_holder_name
+                SELECT staff_bank_account_id, bank_name, account_number, account_holder_name, branch_name, branch_code
                 FROM staff_bank_accounts
                 WHERE staff_profile_id = sp.staff_profile_id AND is_active IS NOT FALSE
                 ORDER BY created_at DESC LIMIT 1
             ) sba ON true
+            ${PERIOD_FIGURES_JOIN}
             ${showAll ? '' : 'WHERE sp.current_earnings > 0'}
             ORDER BY sp.current_earnings DESC
-        `);
+        `, [from || null, to || null]);
+
+        const staff = result.rows.map((r) => {
+            const { in_period, after_period, advances, deductions, paid_in_period, branch_name, branch_code, ...rest } = r;
+            const problems = buildLine(r, { amount: 0, remarks: '', senderMobile: '' }).problems;
+            const bank_status = !r.account_number ? 'noacc' : problems.length ? 'nobr' : 'ok';
+            return {
+                ...rest,
+                earned_in_period: Math.round(parseFloat(in_period) * 100) / 100,
+                advances_in_period: Math.round(parseFloat(advances) * 100) / 100,
+                deductions_in_period: Math.round(parseFloat(deductions) * 100) / 100,
+                paid_in_period: Math.round(parseFloat(paid_in_period) * 100) / 100,
+                to_pay_in_period: periodAmount({ balance: r.current_earnings, earnedInPeriod: in_period, earnedAfter: after_period, allTime }),
+                bank_status, // ok | nobr (account but a gap such as no branch code) | noacc
+                bank_problems: problems,
+                branch_code: branch_code || null,
+            };
+        });
 
         // Debts (negative balances) must not net off what is owed to other staff.
         const totalOutstanding = result.rows.reduce((sum, r) => sum + Math.max(0, parseFloat(r.current_earnings)), 0);
@@ -4497,7 +4529,7 @@ exports.getStaffSalariesOverview = async (req, res) => {
         res.status(200).json({
             status: 'success',
             data: {
-                staff: result.rows,
+                staff,
                 total_outstanding: totalOutstanding,
                 staff_count: result.rows.length
             }

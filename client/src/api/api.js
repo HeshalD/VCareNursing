@@ -1429,8 +1429,13 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff/${staffProfileId}/total-earnings-breakdown`);
   }
 
-  async getStaffSalariesOverview(showAll = false) {
-    return this.request(`/staff/salaries/overview${showAll ? '?all=true' : ''}`);
+  // from/to (YYYY-MM-DD, both or neither) add the per-period figures; none = all time.
+  async getStaffSalariesOverview(showAll = false, { from, to } = {}) {
+    const qs = new URLSearchParams();
+    if (showAll) qs.set('all', 'true');
+    if (from && to) { qs.set('from', from); qs.set('to', to); }
+    const q = qs.toString();
+    return this.request(`/staff/salaries/overview${q ? `?${q}` : ''}`);
   }
 
   async getStaffSalariesExportData() {

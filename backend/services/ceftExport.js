@@ -47,6 +47,43 @@ const localMobile = (m) => {
   return d.startsWith('94') && d.length === 11 ? `0${d.slice(2)}` : d.slice(0, 15);
 };
 
+// Per-staff figures for [$1, $2] (Asia/Colombo days, inclusive; both null = all time). Shared by the
+// bank file and the Staff salaries page so the table, the summary and the file always agree.
+// Join it after `staff_profiles sp`. Columns: in_period / after_period (salary + bonus, reversals
+// netted off, as before), advances, deductions (money taken off), paid_in_period (non-voided payouts).
+const PERIOD_FIGURES_JOIN = `
+     LEFT JOIN LATERAL (
+       SELECT SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
+                                      AND ($1::date IS NULL OR x.day >= $1::date)
+                                      AND ($2::date IS NULL OR x.day <= $2::date)) AS in_period,
+              SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
+                                      AND $2::date IS NOT NULL AND x.day > $2::date) AS after_period,
+              SUM(x.debit_signed) FILTER (WHERE x.cat = 'STAFF_ADVANCE'
+                                      AND ($1::date IS NULL OR x.day >= $1::date)
+                                      AND ($2::date IS NULL OR x.day <= $2::date)) AS advances,
+              SUM(x.debit_signed) FILTER (WHERE x.cat = 'STAFF_DEDUCTION'
+                                      AND ($1::date IS NULL OR x.day >= $1::date)
+                                      AND ($2::date IS NULL OR x.day <= $2::date)) AS deductions
+       FROM (
+         SELECT t.category::text AS cat,
+                (t.created_at AT TIME ZONE 'Asia/Colombo')::date AS day,
+                CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END AS signed,
+                CASE WHEN t.transaction_type = 'DEBIT' THEN t.amount ELSE -t.amount END AS debit_signed
+         FROM transactions t
+         WHERE t.staff_profile_id = sp.staff_profile_id
+           AND t.category::text IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_ADVANCE', 'STAFF_DEDUCTION')
+           AND t.status::text = 'COMPLETED'
+       ) x
+     ) e ON true
+     LEFT JOIN LATERAL (
+       SELECT SUM(p.amount_paid) AS paid_in_period
+       FROM staff_payments_tracking p
+       WHERE p.staff_profile_id = sp.staff_profile_id
+         AND p.status IS DISTINCT FROM 'VOIDED'
+         AND ($1::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date >= $1::date)
+         AND ($2::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date <= $2::date)
+     ) pay ON true`;
+
 // One DB row → { row, problems }. A row with any problem must not go to the bank as it is.
 const buildLine = (s, { amount, remarks, senderMobile }) => {
   const account = String(s.account_number || '').replace(/[\s-]/g, '');
@@ -87,7 +124,9 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
     `SELECT sp.staff_profile_id, sp.staff_code, sp.full_name, sp.nic_number,
             sp.current_earnings AS balance, u.mobile_number, u.email,
             sba.account_holder_name, sba.bank_name, sba.branch_name, sba.branch_code, sba.account_number,
-            COALESCE(e.in_period, 0) AS in_period, COALESCE(e.after_period, 0) AS after_period
+            COALESCE(e.in_period, 0) AS in_period, COALESCE(e.after_period, 0) AS after_period,
+            COALESCE(e.advances, 0) AS advances, COALESCE(e.deductions, 0) AS deductions,
+            COALESCE(pay.paid_in_period, 0) AS paid_in_period
      FROM staff_profiles sp
      JOIN users u ON u.user_id = sp.user_id
      LEFT JOIN LATERAL (
@@ -96,18 +135,7 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
        WHERE staff_profile_id = sp.staff_profile_id AND is_active IS NOT FALSE
        ORDER BY created_at DESC LIMIT 1
      ) sba ON true
-     LEFT JOIN LATERAL (
-       SELECT SUM(x.signed) FILTER (WHERE x.day >= $1::date AND x.day <= $2::date) AS in_period,
-              SUM(x.signed) FILTER (WHERE x.day > $2::date) AS after_period
-       FROM (
-         SELECT (t.created_at AT TIME ZONE 'Asia/Colombo')::date AS day,
-                CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END AS signed
-         FROM transactions t
-         WHERE t.staff_profile_id = sp.staff_profile_id
-           AND t.category::text IN ('STAFF_SALARY', 'STAFF_BONUS')
-           AND t.status::text = 'COMPLETED'
-       ) x
-     ) e ON true
+     ${PERIOD_FIGURES_JOIN}
      WHERE sp.current_earnings > 0
      ORDER BY sp.staff_code`,
     [from, to]
@@ -119,11 +147,16 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
     const amount = periodAmount({ balance: s.balance, earnedInPeriod: s.in_period, earnedAfter: s.after_period, allTime });
     if (amount <= 0) continue;
     const { row, problems } = buildLine(s, { amount, remarks, senderMobile });
-    const entry = { ...row, staff_profile_id: s.staff_profile_id, staff_code: s.staff_code, full_name: s.full_name };
+    const entry = {
+      ...row, staff_profile_id: s.staff_profile_id, staff_code: s.staff_code, full_name: s.full_name,
+      // Period breakdown shown beside the bank columns: AMOUNT is the payable.
+      earnings: round2(s.in_period), advances: round2(s.advances),
+      payouts: round2(s.paid_in_period), deductions: round2(s.deductions),
+    };
     if (problems.length) skipped.push({ ...entry, bank_name: s.bank_name || '', branch_name: s.branch_name || '', problems });
     else ready.push(entry);
   }
   return { ready, skipped };
 };
 
-module.exports = { buildCeftExport, bankCodeFor, periodAmount, buildLine };
+module.exports = { PERIOD_FIGURES_JOIN, buildCeftExport, bankCodeFor, periodAmount, buildLine };
