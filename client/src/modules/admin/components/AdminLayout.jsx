@@ -102,7 +102,6 @@ const NAV_SECTIONS = [
       { icon: Receipt, label: 'Client Payments', path: '/admin/client-payments', permKey: 'VIEW_USER_MANAGEMENT' },
       { icon: Wallet, label: 'Advance Requests', path: '/admin/advance-requests', permKey: 'VIEW_ADVANCE_REQUESTS' },
       { icon: Banknote, label: 'Staff Salaries', path: '/admin/salaries', permKey: 'VIEW_USER_MANAGEMENT' },
-      { icon: FileText, label: 'Salary Sheets', path: '/admin/salary-sheets', permKey: 'VIEW_USER_MANAGEMENT' },
       { icon: Landmark, label: 'Bank Accounts', path: '/admin/bank-accounts', permKey: 'VIEW_BANK_ACCOUNTS' },
       { icon: Truck, label: 'Vendors', path: '/admin/vendors', match: (p) => p === '/admin/vendors' || p.startsWith('/admin/vendors/'), permKey: 'VIEW_VENDORS' },
     ],
