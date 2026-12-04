@@ -7916,7 +7916,13 @@ const BookingDetailPageV2 = () => {
                             <tr key="no-shifts">
                               <td className={tdCls + ' text-xs text-gray-500 italic'} colSpan={3}>No shifts to invoice on this day.</td>
                             </tr>
-                          )] : [])] : (
+                          )] : [])] : !invoiceRecord && dateInvoiceRecords.some(r => r.shift_slot_id && r.status === 'INVOICED') ? (
+                            <tr>
+                              <td className={tdCls + ' font-medium text-gray-900'}>Day {dayModal.dayNum}</td>
+                              <td className={tdCls + ' tabular-nums'}>{formatRs(dateInvoiceRecords.filter(r => r.shift_slot_id && r.status === 'INVOICED').reduce((sum, r) => sum + Number(r.amount), 0))}</td>
+                              <td className={tdCls + ' text-xs text-gray-500 italic'}>Invoiced by shift, before this booking became Live-in</td>
+                            </tr>
+                          ) : (
                             <tr>
                               <td className={tdCls + ' font-medium text-gray-900'}>Day {dayModal.dayNum}</td>
                               {invoiceRecord && invoiceRecord.status !== 'PENDING' ? (

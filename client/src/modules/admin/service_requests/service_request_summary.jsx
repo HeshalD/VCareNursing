@@ -27,6 +27,8 @@ import ReceiptSendPopup from '../service_quotes/ReceiptSendPopup';
 import InvoiceSendPopup from '../service_quotes/InvoiceSendPopup';
 import ServiceRequestSwitcherSidebar from './ServiceRequestSwitcherSidebar';
 import RequestPipelineStepper from '../components/RequestPipelineStepper';
+import ShiftConversionModal from './ShiftConversionModal';
+import LiveInConversionModal from './LiveInConversionModal';
 
 // ─── constants ────────────────────────────────────────────────────────────────
 
@@ -300,6 +302,7 @@ const ServiceRequestSummaryPage = () => {
   const [editForm, setEditForm]         = useState({});
   const [saving, setSaving]             = useState(false);
   const [saveError, setSaveError]       = useState('');
+  const [shiftSetup, setShiftSetup]     = useState(null); // data for the shift conversion popup
   const [quoteActionLoading, setQuoteActionLoading] = useState({});
   const [paymentHistory, setPaymentHistory]         = useState([]);
   const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(false);
@@ -655,10 +658,28 @@ const ServiceRequestSummaryPage = () => {
       setRequest((prev) => ({ ...prev, ...res.data }));
       setEditMode(false);
     } catch (err) {
-      setSaveError(err.message || 'Failed to save changes');
+      if (err.code === 'SHIFT_SETUP_REQUIRED' || err.code === 'LIVE_IN_SETUP_REQUIRED') {
+        try {
+          const { data } = await apiClient.getShiftSetup(requestId);
+          setShiftSetup({ ...data, toLiveIn: err.code === 'LIVE_IN_SETUP_REQUIRED' });
+        } catch (loadErr) {
+          setSaveError(loadErr.message || 'Failed to load shift setup');
+        }
+      } else {
+        setSaveError(err.message || 'Failed to save changes');
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  // Throws on failure so the popup can show the message and stay open.
+  const handleShiftSetupSubmit = async (setup) => {
+    const key = shiftSetup.toLiveIn ? 'live_in_setup' : 'shift_setup';
+    const res = await apiClient.updateServiceRequest(requestId, { ...editForm, [key]: setup });
+    setRequest((prev) => ({ ...prev, ...res.data }));
+    setShiftSetup(null);
+    setEditMode(false);
   };
 
   // Fires after PaymentAllocationModal records payment against the service
@@ -2124,6 +2145,20 @@ const ServiceRequestSummaryPage = () => {
             setRequest((prev) => ({ ...prev, coordinator_staff_id: data.coordinator_staff_id, coordinator_name: data.coordinator_name }));
             setShowCoordinatorModal(false);
           }}
+        />
+      )}
+      {shiftSetup && !shiftSetup.toLiveIn && (
+        <ShiftConversionModal
+          data={shiftSetup}
+          onSubmit={handleShiftSetupSubmit}
+          onClose={() => setShiftSetup(null)}
+        />
+      )}
+      {shiftSetup?.toLiveIn && (
+        <LiveInConversionModal
+          data={shiftSetup}
+          onSubmit={handleShiftSetupSubmit}
+          onClose={() => setShiftSetup(null)}
         />
       )}
     </AdminLayout>

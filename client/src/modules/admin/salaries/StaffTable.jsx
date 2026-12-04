@@ -6,7 +6,7 @@ import { btn, cx } from './drawerUi';
 import { fmt, fmtDate, num, bankIssue, isUnsent } from './salaryUtils';
 
 // checkbox | staff | to pay | earned | paid | last paid | bank | sheets | action
-const COLS = '36px minmax(200px,1.5fr) 140px 110px 110px 100px 170px 150px 64px';
+const COLS = '36px minmax(200px,1.5fr) 140px 140px 140px 100px 170px 150px 64px';
 const GRID = { display: 'grid', gridTemplateColumns: COLS, columnGap: 12, alignItems: 'center', padding: '0 20px' };
 
 const HEAD = ['Staff member', 'To pay', 'Earned', 'Paid', 'Last paid', 'Bank account', 'Salary sheets'];
@@ -44,7 +44,7 @@ export default function StaffTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[1180px]">
+      <div className="min-w-[1280px]">
         <div style={{ ...GRID, minHeight: 40 }} className="bg-slate-50 border-y border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500">
           <div><Check on={allSelected} label="Select all staff in view" onClick={onToggleAll} /></div>
           {HEAD.map(h => <div key={h} className={RIGHT.has(h) ? 'text-right' : ''}>{h}</div>)}
@@ -127,7 +127,7 @@ export default function StaffTable({
           );
         })}
 
-        <div style={{ ...GRID, minHeight: 48 }} className="bg-slate-50 border-t border-slate-200 font-semibold">
+        <div style={{ ...GRID, minHeight: 48 }} className="bg-slate-50 border-t border-slate-200 font-semibold text-[13px] whitespace-nowrap">
           <div />
           <div className="text-slate-600">{totals.count} staff in view</div>
           <div className="text-right tabular-nums text-amber-700">{fmt(totals.toPay)}</div>

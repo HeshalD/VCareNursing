@@ -1,5 +1,5 @@
 const db = require('../config/db');
-const { buildCeftExport, buildLine, periodAmount, PERIOD_FIGURES_JOIN } = require('../services/ceftExport');
+const { buildCeftExport, buildLine, periodAmount, PERIOD_FIGURES_JOIN, WORK_DAY_SQL, WORK_DAY_JOIN } = require('../services/ceftExport');
 const bcrypt = require('bcrypt');
 const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
@@ -5168,14 +5168,26 @@ exports.getStaffSalariesExportData = async (req, res) => {
                     bsa.service_start_date,
                     bsa.service_end_date,
                     t.created_at AS earned_date,
-                    t.amount AS earned_amount
+                    to_char(${WORK_DAY_SQL}, 'YYYY-MM-DD') AS work_date,
+                    -- Reversals (DEBIT) come out negative so totals net off, as on the page.
+                    CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END AS earned_amount
                 FROM transactions t
                 JOIN staff_profiles sp ON t.staff_profile_id = sp.staff_profile_id
+                ${WORK_DAY_JOIN}
                 LEFT JOIN bookings b ON t.booking_id = b.booking_id
-                LEFT JOIN booking_staff_assignments bsa
-                    ON bsa.booking_id = t.booking_id AND bsa.staff_profile_id = t.staff_profile_id
+                -- One assignment per ledger row (a staff member can have several on a booking, which
+                -- used to repeat the row): the one covering the day worked, else the latest.
+                LEFT JOIN LATERAL (
+                    SELECT a.daily_rate, a.service_start_date, a.service_end_date
+                    FROM booking_staff_assignments a
+                    WHERE a.booking_id = t.booking_id AND a.staff_profile_id = t.staff_profile_id
+                    ORDER BY ((${WORK_DAY_SQL}) >= a.service_start_date::date
+                              AND (a.service_end_date IS NULL OR (${WORK_DAY_SQL}) <= a.service_end_date::date)) DESC NULLS LAST,
+                             a.service_start_date DESC NULLS LAST
+                    LIMIT 1
+                ) bsa ON true
                 LEFT JOIN patient_profiles pp ON b.patient_id = pp.patient_id
-                WHERE t.category = 'STAFF_SALARY'
+                WHERE t.category = 'STAFF_SALARY' AND t.status = 'COMPLETED'
                 ORDER BY t.created_at DESC
             `),
             db.query(`

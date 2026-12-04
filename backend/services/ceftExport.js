@@ -47,13 +47,39 @@ const localMobile = (m) => {
   return d.startsWith('94') && d.length === 11 ? `0${d.slice(2)}` : d.slice(0, 15);
 };
 
+// The day a ledger row (alias `t`) belongs to. Salary rows go by the day WORKED, so a day confirmed
+// late (or reversed later) stays in its own month: the attendance record first, then the date written
+// in the note, then the date the row was made. Everything else goes by the date it was made.
+// WORK_DAY_SQL needs WORK_DAY_JOIN in the same FROM clause.
+const WORK_DAY_JOIN = `
+  LEFT JOIN (
+    SELECT u.txn, MIN(u.service_date) AS service_date
+    FROM (
+      SELECT salary_transaction_id AS txn, service_date FROM staff_daily_attendance WHERE salary_transaction_id IS NOT NULL
+      UNION ALL
+      SELECT reversal_transaction_id, service_date FROM staff_daily_attendance WHERE reversal_transaction_id IS NOT NULL
+    ) u
+    GROUP BY u.txn
+  ) wd ON wd.txn = t.transaction_id`;
+
+const WORK_DAY_SQL = `
+  CASE WHEN t.category::text = 'STAFF_SALARY' THEN COALESCE(
+    wd.service_date,
+    substring(t.notes from '([0-9]{4}-[0-9]{2}-[0-9]{2}) salary')::date,
+    to_date(substring(t.notes from 'Daily earnings for [A-Za-z]{3} ([A-Za-z]{3} [0-9]{2} [0-9]{4})'), 'Mon DD YYYY'),
+    CASE WHEN t.transaction_type = 'CREDIT' THEN substring(t.notes from '[(]([0-9]{4}-[0-9]{2}-[0-9]{2})[)]')::date END,
+    (t.created_at AT TIME ZONE 'Asia/Colombo')::date
+  ) ELSE (t.created_at AT TIME ZONE 'Asia/Colombo')::date END`;
+
 // Per-staff figures for [$1, $2] (Asia/Colombo days, inclusive; both null = all time). Shared by the
 // bank file and the Staff salaries page so the table, the summary and the file always agree.
 // Join it after `staff_profiles sp`. Columns: in_period / after_period (salary + bonus, reversals
 // netted off, as before), advances, deductions (money taken off), paid_in_period (non-voided payouts).
+// Both subqueries are grouped once for all staff: a per-staff lateral took ~25s on the full list.
 const PERIOD_FIGURES_JOIN = `
-     LEFT JOIN LATERAL (
-       SELECT SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
+     LEFT JOIN (
+       SELECT x.staff_profile_id,
+              SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
                                       AND ($1::date IS NULL OR x.day >= $1::date)
                                       AND ($2::date IS NULL OR x.day <= $2::date)) AS in_period,
               SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
@@ -65,24 +91,26 @@ const PERIOD_FIGURES_JOIN = `
                                       AND ($1::date IS NULL OR x.day >= $1::date)
                                       AND ($2::date IS NULL OR x.day <= $2::date)) AS deductions
        FROM (
-         SELECT t.category::text AS cat,
-                (t.created_at AT TIME ZONE 'Asia/Colombo')::date AS day,
+         SELECT t.staff_profile_id, t.category::text AS cat,
+                ${WORK_DAY_SQL} AS day,
                 CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END AS signed,
                 CASE WHEN t.transaction_type = 'DEBIT' THEN t.amount ELSE -t.amount END AS debit_signed
          FROM transactions t
-         WHERE t.staff_profile_id = sp.staff_profile_id
+         ${WORK_DAY_JOIN}
+         WHERE t.staff_profile_id IS NOT NULL
            AND t.category::text IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_ADVANCE', 'STAFF_DEDUCTION')
            AND t.status::text = 'COMPLETED'
        ) x
-     ) e ON true
-     LEFT JOIN LATERAL (
-       SELECT SUM(p.amount_paid) AS paid_in_period
+       GROUP BY x.staff_profile_id
+     ) e ON e.staff_profile_id = sp.staff_profile_id
+     LEFT JOIN (
+       SELECT p.staff_profile_id, SUM(p.amount_paid) AS paid_in_period
        FROM staff_payments_tracking p
-       WHERE p.staff_profile_id = sp.staff_profile_id
-         AND p.status IS DISTINCT FROM 'VOIDED'
+       WHERE p.status IS DISTINCT FROM 'VOIDED'
          AND ($1::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date >= $1::date)
          AND ($2::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date <= $2::date)
-     ) pay ON true`;
+       GROUP BY p.staff_profile_id
+     ) pay ON pay.staff_profile_id = sp.staff_profile_id`;
 
 // One DB row → { row, problems }. A row with any problem must not go to the bank as it is.
 const buildLine = (s, { amount, remarks, senderMobile }) => {
@@ -159,4 +187,4 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
   return { ready, skipped };
 };
 
-module.exports = { PERIOD_FIGURES_JOIN, buildCeftExport, bankCodeFor, periodAmount, buildLine };
+module.exports = { WORK_DAY_JOIN, WORK_DAY_SQL, PERIOD_FIGURES_JOIN, buildCeftExport, bankCodeFor, periodAmount, buildLine };

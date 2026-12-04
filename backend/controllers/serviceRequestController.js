@@ -8,6 +8,7 @@ const { sendOtp: sendWhatsAppOtp } = require('../utils/metaWhatsapp');
 const { sendSmsOtp } = require('../utils/sms');
 const identity = require('../services/serviceRequestIdentity');
 const { userHasPermission } = require('../middleware/authMiddleware');
+const shiftConversion = require('../services/shiftConversion');
 
 const formatServiceType = (type) => {
     if (!type) return 'our services';
@@ -941,6 +942,23 @@ exports.getClientServiceRequestsWithQuotes = async (req, res) => {
     }
 };
 
+// Data for the "set up shifts" popup shown when converting a staffed booking.
+exports.getShiftSetup = async (req, res) => {
+    try {
+        const bookingRes = await db.query(
+            'SELECT booking_id, booking_code, status, daily_rate, shift_rate FROM bookings WHERE request_id = $1 LIMIT 1',
+            [req.params.id]
+        );
+        const booking = bookingRes.rows[0];
+        if (!booking) return res.status(404).json({ status: 'error', message: 'No booking found for this request' });
+        const current_staff = await shiftConversion.getCurrentAssignments(db, booking.booking_id);
+        res.status(200).json({ status: 'success', data: { booking, current_staff } });
+    } catch (error) {
+        console.error('Get Shift Setup Error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to load shift setup' });
+    }
+};
+
 exports.updateServiceRequest = async (req, res) => {
     const { id } = req.params;
     const {
@@ -1035,7 +1053,53 @@ exports.updateServiceRequest = async (req, res) => {
             throw validationErr;
         }
 
-        const result = await db.query(
+        // ── Service model change on a request that already has a booking ──
+        let conversionBooking = null;
+        if (service_model && service_model !== old.service_model) {
+            const linked = await db.query('SELECT booking_id, service_model FROM bookings WHERE request_id = $1', [id]);
+            for (const b of linked.rows) {
+                if (b.service_model === service_model) continue;
+                if (!(await shiftConversion.needsShiftSetup(db, b.booking_id))) continue;
+                const toLiveIn = b.service_model === 'SHIFT_BASED';
+                if (toLiveIn && service_model !== 'LIVE_IN') {
+                    return res.status(409).json({ status: 'error', message: 'A staffed or invoiced Shift-based booking can only be changed to Live-in.' });
+                }
+                if (!toLiveIn && service_model !== 'SHIFT_BASED') continue;
+                if (toLiveIn ? !req.body.live_in_setup : !req.body.shift_setup) {
+                    return res.status(409).json({
+                        status: 'error',
+                        code: toLiveIn ? 'LIVE_IN_SETUP_REQUIRED' : 'SHIFT_SETUP_REQUIRED',
+                        message: toLiveIn ? 'This conversion requires Live-in details.' : 'This conversion requires shifts to be made.',
+                    });
+                }
+                if (!(await userHasPermission(req.user, 'ASSIGNMENT_ASSIGN'))) {
+                    return res.status(403).json({ status: 'error', message: 'Permission Denied: you need the staff assignment permission to convert this booking.' });
+                }
+                conversionBooking = b;
+            }
+        }
+
+        // The request, the booking and its shifts change together or not at all.
+        const client = await db.pool.connect();
+        let result;
+        try {
+        await client.query('BEGIN');
+        if (conversionBooking) {
+            if (conversionBooking.service_model === 'SHIFT_BASED') {
+                await shiftConversion.convertToLiveIn(client, {
+                    booking_id: conversionBooking.booking_id,
+                    setup: req.body.live_in_setup,
+                });
+            } else {
+                await shiftConversion.convertToShiftBased(client, {
+                    booking_id: conversionBooking.booking_id,
+                    setup: req.body.shift_setup,
+                    userId: req.user.user_id,
+                });
+            }
+        }
+
+        result = await client.query(
             `UPDATE service_requests SET
                 payer_name = COALESCE($1, payer_name),
                 payer_mobile = COALESCE($2, payer_mobile),
@@ -1095,10 +1159,20 @@ exports.updateServiceRequest = async (req, res) => {
 
         const newServiceModel = result.rows[0].service_model;
         if (newServiceModel && newServiceModel !== old.service_model) {
-            await db.query(
+            await client.query(
                 `UPDATE bookings SET service_model = $1::service_model_enum WHERE request_id = $2`,
                 [newServiceModel, id]
             );
+        }
+        await client.query('COMMIT');
+        } catch (txErr) {
+            await client.query('ROLLBACK');
+            if (txErr.statusCode) {
+                return res.status(txErr.statusCode).json({ status: 'error', message: txErr.message });
+            }
+            throw txErr;
+        } finally {
+            client.release();
         }
 
         const changes = {};

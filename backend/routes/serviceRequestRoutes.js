@@ -48,6 +48,7 @@ router.put('/:id/coordinator', protect, requirePermission('SERVICE_REQUEST_ASSIG
 router.put('/:id/status', protect, requirePermission('SERVICE_REQUEST_EDIT'), requireOwnCoordinatorRecord('id', 'service_requests', { idColumn: 'request_id' }), serviceRequestController.updateServiceRequestStatus);
 
 // Protected admin route to update full service request details
+router.get('/:id/shift-setup', protect, requirePermission('SERVICE_REQUEST_EDIT'), requireOwnCoordinatorRecord('id', 'service_requests', { idColumn: 'request_id' }), serviceRequestController.getShiftSetup);
 router.put('/:id', protect, requirePermission('SERVICE_REQUEST_EDIT'), normalizeHonorificBody, requireOwnCoordinatorRecord('id', 'service_requests', { idColumn: 'request_id' }), serviceRequestController.updateServiceRequest);
 
 // Candidate profiles sent to the client for a service request (one-time per staff)

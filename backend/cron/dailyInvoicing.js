@@ -261,7 +261,7 @@ const startDailyInvoicing = () => {
           // but the credit itself is not, so the check has to come first.
           const alreadyDecided = await client.query(
             `SELECT 1 FROM staff_daily_attendance
-             WHERE assignment_id = $1 AND service_date = $2 AND shift_slot_id IS NULL AND reschedule_id IS NULL`,
+             WHERE assignment_id = $1 AND service_date = $2`,
             [assignment.assignment_id, today]
           );
           if (alreadyDecided.rows.length > 0) {
@@ -335,7 +335,7 @@ const startDailyInvoicing = () => {
           // createServiceInvoice below isn't idempotent, only the audit insert is.
           const alreadyInvoiced = await client.query(
             `SELECT 1 FROM booking_daily_invoices
-             WHERE booking_id = $1 AND service_date = $2 AND shift_slot_id IS NULL`,
+             WHERE booking_id = $1 AND service_date = $2`,
             [bookingId, today]
           );
           if (alreadyInvoiced.rows.length > 0) {
@@ -416,7 +416,7 @@ const startDailyInvoicing = () => {
              SELECT $1::uuid, $2::date, 'MANUAL', 'PENDING', $3::numeric
              WHERE NOT EXISTS (
                SELECT 1 FROM booking_daily_invoices
-               WHERE booking_id = $1::uuid AND service_date = $2::date AND shift_slot_id IS NULL
+               WHERE booking_id = $1::uuid AND service_date = $2::date
              )
              ON CONFLICT (booking_id, service_date) WHERE shift_slot_id IS NULL AND assignment_id IS NULL DO NOTHING`,
             [bookingId, today, bookingData.daily_rate]

@@ -2106,6 +2106,20 @@ async function applyInvoiceDecision(client, { booking_id, service_date, approve,
         }
     }
 
+    // Days left on shifts by a Shift-based to Live-in conversion are already billed.
+    if (approve && booking.service_model !== 'SHIFT_BASED' && !reschedule_id) {
+        const byShift = await client.query(
+            `SELECT 1 FROM booking_daily_invoices
+             WHERE booking_id = $1 AND service_date = $2 AND shift_slot_id IS NOT NULL AND status = 'INVOICED' LIMIT 1`,
+            [booking_id, service_date]
+        );
+        if (byShift.rows.length > 0) {
+            const err = new Error('This day was already invoiced by shift, before the booking became Live-in.');
+            err.statusCode = 409;
+            throw err;
+        }
+    }
+
     const existing = reschedule_id
         ? await client.query(
             `SELECT * FROM booking_daily_invoices WHERE reschedule_id = $1 FOR UPDATE`,

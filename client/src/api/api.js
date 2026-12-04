@@ -542,6 +542,10 @@ class ApiClient {
 
   }
 
+  async getShiftSetup(requestId) {
+    return this.request(`/service-requests/${requestId}/shift-setup`);
+  }
+
   async updateServiceRequest(requestId, data) {
     return this.request(`/service-requests/${requestId}`, {
       method: 'PUT',

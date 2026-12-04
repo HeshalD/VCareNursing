@@ -312,8 +312,9 @@ const StaffSalariesPage = () => {
         };
       }), 'No data'), 'Staff Overview');
 
-      XLSX.utils.book_append_sheet(wb, sheet(salary_transactions.filter(t => inRange(t.earned_date)).map(t => ({
-        Date: fmtDT(t.earned_date),
+      XLSX.utils.book_append_sheet(wb, sheet(salary_transactions.filter(t => inRange(t.work_date)).map(t => ({
+        'Day Worked': fmtD(t.work_date),
+        'Credited On': fmtDT(t.earned_date),
         'Staff Name': t.full_name,
         Designation: t.designation || '—',
         Booking: t.booking_code || '—',
@@ -338,12 +339,12 @@ const StaffSalariesPage = () => {
       })), 'No payouts in this period'), 'Payouts');
 
       const monthMap = {};
-      salary_transactions.filter(t => inRange(t.earned_date)).forEach(t => {
-        const d = new Date(t.earned_date);
+      salary_transactions.filter(t => inRange(t.work_date)).forEach(t => {
+        const d = new Date(t.work_date);
         const key = `${t.staff_profile_id}_${d.getFullYear()}-${d.getMonth()}`;
-        if (!monthMap[key]) monthMap[key] = { name: t.full_name, designation: t.designation || '—', month: monthOf(t.earned_date), earned: 0, paid: 0, days: 0 };
+        if (!monthMap[key]) monthMap[key] = { name: t.full_name, designation: t.designation || '—', month: monthOf(t.work_date), earned: 0, paid: 0, days: 0 };
         monthMap[key].earned += parseFloat(t.earned_amount);
-        monthMap[key].days += 1;
+        monthMap[key].days += parseFloat(t.earned_amount) < 0 ? -1 : 1; // a reversal takes its day back
       });
       payout_transactions.filter(p => inRange(p.paid_at)).forEach(p => {
         const d = new Date(p.paid_at);
