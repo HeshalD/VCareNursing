@@ -106,12 +106,22 @@ const generateInvoiceNumber = async (client) => {
   return `INV-${datePart}-${sequence}`;
 };
 
+// A salary row is dated on the day WORKED ($5), not the day it was entered (the wallet history row
+// keeps the entry time). Past day: noon Colombo. Today: now, but not before 05:30 Colombo, which is
+// still yesterday in UTC. No date given: now.
+const SALARY_ROW_DATE_SQL = `
+  CASE
+    WHEN $5::date IS NULL THEN NOW()
+    WHEN $5::date < (NOW() AT TIME ZONE 'Asia/Colombo')::date THEN ($5::date + TIME '12:00') AT TIME ZONE 'Asia/Colombo'
+    ELSE GREATEST(NOW(), ($5::date + TIME '05:30') AT TIME ZONE 'Asia/Colombo')
+  END`;
+
 // ─── Staff Salary Credit ────────────────────────────────────────────────────────
 // Credits a single day's salary to a staff member: current_earnings, a STAFF_SALARY
 // transaction, the staff_wallet balance, and a staff_wallet_transactions audit row.
 // Returns the new transaction_id. Must be called within an open client transaction.
 
-const creditStaffSalary = async (client, { staff_profile_id, booking_id, amount, notes }) => {
+const creditStaffSalary = async (client, { staff_profile_id, booking_id, amount, notes, work_date = null }) => {
   await client.query(
     `UPDATE staff_profiles
      SET current_earnings = current_earnings + $1
@@ -129,9 +139,9 @@ const creditStaffSalary = async (client, { staff_profile_id, booking_id, amount,
       status,
       notes,
       created_at
-    ) VALUES ($1, $2, 'STAFF_SALARY', 'CREDIT', $3, 'COMPLETED', $4, NOW())
+    ) VALUES ($1, $2, 'STAFF_SALARY', 'CREDIT', $3, 'COMPLETED', $4, ${SALARY_ROW_DATE_SQL})
     RETURNING transaction_id`,
-    [staff_profile_id, booking_id, amount, notes]
+    [staff_profile_id, booking_id, amount, notes, work_date]
   );
 
   const salaryTransactionId = salaryTransactionResult.rows[0].transaction_id;
@@ -168,7 +178,7 @@ const creditStaffSalary = async (client, { staff_profile_id, booking_id, amount,
 // CREDIT row from creditStaffSalary is left untouched as the audit trail of what
 // was originally paid). Must be called within an open client transaction.
 
-const reverseStaffSalary = async (client, { staff_profile_id, booking_id, amount, notes }) => {
+const reverseStaffSalary = async (client, { staff_profile_id, booking_id, amount, notes, work_date = null }) => {
   await client.query(
     `UPDATE staff_profiles
      SET current_earnings = current_earnings - $1
@@ -186,9 +196,9 @@ const reverseStaffSalary = async (client, { staff_profile_id, booking_id, amount
       status,
       notes,
       created_at
-    ) VALUES ($1, $2, 'STAFF_SALARY', 'DEBIT', $3, 'COMPLETED', $4, NOW())
+    ) VALUES ($1, $2, 'STAFF_SALARY', 'DEBIT', $3, 'COMPLETED', $4, ${SALARY_ROW_DATE_SQL})
     RETURNING transaction_id`,
-    [staff_profile_id, booking_id, amount, notes]
+    [staff_profile_id, booking_id, amount, notes, work_date]
   );
 
   const reversalTransactionId = reversalTransactionResult.rows[0].transaction_id;

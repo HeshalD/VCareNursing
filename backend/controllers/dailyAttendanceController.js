@@ -874,7 +874,8 @@ async function applySalaryDecision(client, { attendance_id, approve, amount, dec
             staff_profile_id: attendance.staff_profile_id,
             booking_id: attendance.booking_id,
             amount: salaryAmount,
-            notes: `Daily earnings for ${attendance.service_date} (${attendance.hours_served}h served) — manually confirmed`
+            notes: `Daily earnings for ${attendance.service_date} (${attendance.hours_served}h served) — manually confirmed`,
+            work_date: attendance.service_date
         });
     }
 
@@ -1047,6 +1048,7 @@ async function applyBackdatedSwapPay(client, {
                     booking_id,
                     amount: paidAmount,
                     notes: `Reversal of ${row.service_date} salary — ${why}`,
+                    work_date: row.service_date,
                 })
                 : null;
             await client.query(
@@ -1367,7 +1369,8 @@ exports.revokeDays = async (req, res) => {
                     staff_profile_id: attendance.staff_profile_id,
                     booking_id,
                     amount: attendance.salary_amount,
-                    notes: `Reversal of ${serviceDate} salary — ${reason}`
+                    notes: `Reversal of ${serviceDate} salary — ${reason}`,
+                    work_date: serviceDate
                 });
 
                 await client.query(
@@ -1600,7 +1603,8 @@ exports.revokeStaffSalaryRange = async (req, res) => {
                 staff_profile_id,
                 booking_id: att.booking_id,
                 amount: att.salary_amount,
-                notes: `Reversal of ${att.service_date} salary — ${reason}`
+                notes: `Reversal of ${att.service_date} salary — ${reason}`,
+                work_date: att.service_date
             });
             await client.query(
                 `UPDATE staff_daily_attendance
@@ -1750,7 +1754,8 @@ exports.markAbsentRange = async (req, res) => {
                         staff_profile_id: assignment.staff_profile_id,
                         booking_id,
                         amount,
-                        notes: `Reversal of ${service_date} salary — marked absent: ${reason.trim()}`
+                        notes: `Reversal of ${service_date} salary — marked absent: ${reason.trim()}`,
+                        work_date: service_date
                     });
                 }
                 await client.query(

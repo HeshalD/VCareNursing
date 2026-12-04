@@ -49,7 +49,7 @@ export const rangeLabel = (period, { from, to }) => {
 
 export const periodNote = (period) => (period === 'all'
   ? 'Amount to pay = everything currently owed.'
-  : 'Amount to pay = what is still unpaid from earnings recorded in this period (payouts count against the oldest earnings first).');
+  : 'Amount to pay = what is still unpaid from earnings recorded in this period (payouts count against the oldest earnings first). Paid = how much of those earnings has been paid, whenever it was paid.');
 
 // Month a payout belongs to, only when the period is exactly one calendar month (used in the notification text).
 export const monthYearFor = ({ from, to }) => {

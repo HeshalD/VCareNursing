@@ -314,7 +314,6 @@ const StaffSalariesPage = () => {
 
       XLSX.utils.book_append_sheet(wb, sheet(salary_transactions.filter(t => inRange(t.work_date)).map(t => ({
         'Day Worked': fmtD(t.work_date),
-        'Credited On': fmtDT(t.earned_date),
         'Staff Name': t.full_name,
         Designation: t.designation || '—',
         Booking: t.booking_code || '—',

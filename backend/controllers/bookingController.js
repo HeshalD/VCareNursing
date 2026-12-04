@@ -5249,6 +5249,7 @@ const reverseDaysAfterAssignmentEnd = async (client, {
             ? await reverseStaffSalary(client, {
                 staff_profile_id: assignment.staff_profile_id, booking_id, amount,
                 notes: `Reversal of ${row.service_date} salary — ${reason}`,
+                work_date: row.service_date,
             })
             : null;
         await client.query(

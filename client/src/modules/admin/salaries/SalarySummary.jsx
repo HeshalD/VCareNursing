@@ -19,7 +19,7 @@ export default function SalarySummary({ toPayTotal, toPayCount, earned, paid, re
       </div>
       <Stat label="Staff to pay">{toPayCount}</Stat>
       <Stat label="Earned in period">{fmt(earned)}</Stat>
-      <Stat label="Paid in period">{fmt(paid)}</Stat>
+      <Stat label="Paid for period">{fmt(paid)}</Stat>
       <Stat label="Bank file ready">
         <span className="text-emerald-700">{readyCount}</span>
         <span className="text-sm font-medium text-slate-500"> ready · </span>

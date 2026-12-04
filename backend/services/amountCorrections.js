@@ -347,6 +347,7 @@ const correctSalaryAmount = async (client, {
       booking_id,
       amount: 0,
       notes: `Daily earnings from booking ${booking_id} (${serviceDateStr})`,
+      work_date: attendance.service_date,
     });
   }
 
@@ -385,6 +386,7 @@ const correctSalaryAmount = async (client, {
       booking_id,
       amount: delta,
       notes: `Correction for ${serviceDateStr} — salary raised from Rs.${oldAmount} to Rs.${newAmount}. ${reason}`,
+      work_date: attendance.service_date,
     });
   } else {
     adjustmentTransactionId = await reverseStaffSalary(client, {
@@ -392,6 +394,7 @@ const correctSalaryAmount = async (client, {
       booking_id,
       amount: Math.abs(delta),
       notes: `Correction for ${serviceDateStr} — salary reduced from Rs.${oldAmount} to Rs.${newAmount}. ${reason}`,
+      work_date: attendance.service_date,
     });
   }
 

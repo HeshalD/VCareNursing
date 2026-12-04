@@ -278,7 +278,8 @@ const startDailyInvoicing = () => {
             staff_profile_id: assignment.staff_profile_id,
             booking_id: assignment.booking_id,
             amount: salaryAmount,
-            notes: `Daily earnings from booking ${assignment.booking_id} for ${assignment.staff_name} (${today})`
+            notes: `Daily earnings from booking ${assignment.booking_id} for ${assignment.staff_name} (${today})`,
+            work_date: today
           });
 
           // Audit trail row, consistent with the manual-confirmation flow's table

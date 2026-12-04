@@ -42,6 +42,14 @@ const periodAmount = ({ balance, earnedInPeriod, earnedAfter, allTime }) => {
   return round2(Math.max(0, Math.min(Number(earnedInPeriod) || 0, owed - Math.max(0, Number(earnedAfter) || 0))));
 };
 
+// How much of the period's earnings payouts have settled, whenever they were paid: payouts settle the
+// oldest earnings first. All time = everything paid out.
+const paidForPeriod = ({ totalPaid, earnedBefore, earnedInPeriod, allTime }) => {
+  const paid = Number(totalPaid) || 0;
+  if (allTime) return round2(paid);
+  return round2(Math.max(0, Math.min(Number(earnedInPeriod) || 0, paid - (Number(earnedBefore) || 0))));
+};
+
 const localMobile = (m) => {
   const d = String(m || '').replace(/\D/g, '');
   return d.startsWith('94') && d.length === 11 ? `0${d.slice(2)}` : d.slice(0, 15);
@@ -74,7 +82,8 @@ const WORK_DAY_SQL = `
 // Per-staff figures for [$1, $2] (Asia/Colombo days, inclusive; both null = all time). Shared by the
 // bank file and the Staff salaries page so the table, the summary and the file always agree.
 // Join it after `staff_profiles sp`. Columns: in_period / after_period (salary + bonus, reversals
-// netted off, as before), advances, deductions (money taken off), paid_in_period (non-voided payouts).
+// netted off), before_period, advances, deductions (money taken off), pay.total_paid (all non-voided
+// payouts; feed it to paidForPeriod).
 // Both subqueries are grouped once for all staff: a per-staff lateral took ~25s on the full list.
 const PERIOD_FIGURES_JOIN = `
      LEFT JOIN (
@@ -84,6 +93,8 @@ const PERIOD_FIGURES_JOIN = `
                                       AND ($2::date IS NULL OR x.day <= $2::date)) AS in_period,
               SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
                                       AND $2::date IS NOT NULL AND x.day > $2::date) AS after_period,
+              SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
+                                      AND $1::date IS NOT NULL AND x.day < $1::date) AS before_period,
               SUM(x.debit_signed) FILTER (WHERE x.cat = 'STAFF_ADVANCE'
                                       AND ($1::date IS NULL OR x.day >= $1::date)
                                       AND ($2::date IS NULL OR x.day <= $2::date)) AS advances,
@@ -104,11 +115,9 @@ const PERIOD_FIGURES_JOIN = `
        GROUP BY x.staff_profile_id
      ) e ON e.staff_profile_id = sp.staff_profile_id
      LEFT JOIN (
-       SELECT p.staff_profile_id, SUM(p.amount_paid) AS paid_in_period
+       SELECT p.staff_profile_id, SUM(p.amount_paid) AS total_paid
        FROM staff_payments_tracking p
        WHERE p.status IS DISTINCT FROM 'VOIDED'
-         AND ($1::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date >= $1::date)
-         AND ($2::date IS NULL OR (p.paid_at AT TIME ZONE 'Asia/Colombo')::date <= $2::date)
        GROUP BY p.staff_profile_id
      ) pay ON pay.staff_profile_id = sp.staff_profile_id`;
 
@@ -154,7 +163,7 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
             sba.account_holder_name, sba.bank_name, sba.branch_name, sba.branch_code, sba.account_number,
             COALESCE(e.in_period, 0) AS in_period, COALESCE(e.after_period, 0) AS after_period,
             COALESCE(e.advances, 0) AS advances, COALESCE(e.deductions, 0) AS deductions,
-            COALESCE(pay.paid_in_period, 0) AS paid_in_period
+            COALESCE(e.before_period, 0) AS before_period, COALESCE(pay.total_paid, 0) AS total_paid
      FROM staff_profiles sp
      JOIN users u ON u.user_id = sp.user_id
      LEFT JOIN LATERAL (
@@ -179,7 +188,7 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
       ...row, staff_profile_id: s.staff_profile_id, staff_code: s.staff_code, full_name: s.full_name,
       // Period breakdown shown beside the bank columns: AMOUNT is the payable.
       earnings: round2(s.in_period), advances: round2(s.advances),
-      payouts: round2(s.paid_in_period), deductions: round2(s.deductions),
+      payouts: paidForPeriod({ totalPaid: s.total_paid, earnedBefore: s.before_period, earnedInPeriod: s.in_period, allTime }), deductions: round2(s.deductions),
     };
     if (problems.length) skipped.push({ ...entry, bank_name: s.bank_name || '', branch_name: s.branch_name || '', problems });
     else ready.push(entry);
@@ -187,4 +196,4 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
   return { ready, skipped };
 };
 
-module.exports = { WORK_DAY_JOIN, WORK_DAY_SQL, PERIOD_FIGURES_JOIN, buildCeftExport, bankCodeFor, periodAmount, buildLine };
+module.exports = { WORK_DAY_JOIN, WORK_DAY_SQL, PERIOD_FIGURES_JOIN, buildCeftExport, bankCodeFor, periodAmount, paidForPeriod, buildLine };

@@ -1,5 +1,5 @@
 const db = require('../config/db');
-const { buildCeftExport, buildLine, periodAmount, PERIOD_FIGURES_JOIN, WORK_DAY_SQL, WORK_DAY_JOIN } = require('../services/ceftExport');
+const { buildCeftExport, buildLine, periodAmount, paidForPeriod, PERIOD_FIGURES_JOIN, WORK_DAY_SQL, WORK_DAY_JOIN } = require('../services/ceftExport');
 const bcrypt = require('bcrypt');
 const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
@@ -4475,7 +4475,8 @@ exports.getStaffSalariesOverview = async (req, res) => {
                 COALESCE(e.after_period, 0) AS after_period,
                 COALESCE(e.advances, 0) AS advances,
                 COALESCE(e.deductions, 0) AS deductions,
-                COALESCE(pay.paid_in_period, 0) AS paid_in_period
+                COALESCE(e.before_period, 0) AS before_period,
+                COALESCE(pay.total_paid, 0) AS settled_total
             FROM staff_profiles sp
             JOIN users u ON sp.user_id = u.user_id
             LEFT JOIN (
@@ -4507,7 +4508,7 @@ exports.getStaffSalariesOverview = async (req, res) => {
         `, [from || null, to || null]);
 
         const staff = result.rows.map((r) => {
-            const { in_period, after_period, advances, deductions, paid_in_period, branch_name, branch_code, ...rest } = r;
+            const { in_period, after_period, advances, deductions, before_period, settled_total, branch_name, branch_code, ...rest } = r;
             const problems = buildLine(r, { amount: 0, remarks: '', senderMobile: '' }).problems;
             const bank_status = !r.account_number ? 'noacc' : problems.length ? 'nobr' : 'ok';
             return {
@@ -4515,7 +4516,7 @@ exports.getStaffSalariesOverview = async (req, res) => {
                 earned_in_period: Math.round(parseFloat(in_period) * 100) / 100,
                 advances_in_period: Math.round(parseFloat(advances) * 100) / 100,
                 deductions_in_period: Math.round(parseFloat(deductions) * 100) / 100,
-                paid_in_period: Math.round(parseFloat(paid_in_period) * 100) / 100,
+                paid_in_period: paidForPeriod({ totalPaid: settled_total, earnedBefore: before_period, earnedInPeriod: in_period, allTime }),
                 to_pay_in_period: periodAmount({ balance: r.current_earnings, earnedInPeriod: in_period, earnedAfter: after_period, allTime }),
                 bank_status, // ok | nobr (account but a gap such as no branch code) | noacc
                 bank_problems: problems,
