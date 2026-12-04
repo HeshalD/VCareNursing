@@ -763,25 +763,28 @@ exports.sendApplicationAgreementByStaffId = async (req, res) => {
       [mobile_number]
     );
 
-    if (appRes.rows.length === 0) {
-      return res.status(404).json({ message: 'No accepted application found for this staff member.' });
-    }
+    // An accepted application is optional: staff added directly (no application)
+    // can still be sent the agreement. When one exists we keep recording the
+    // send on it.
+    const application = appRes.rows[0] || null;
 
-    const { application_id, agreement_sent_at } = appRes.rows[0];
-
-    if (agreement_sent_at) {
+    if (application?.agreement_sent_at) {
       return res.status(409).json({
         message: 'The agreement has already been sent to this staff member.',
-        agreement_sent_at,
+        agreement_sent_at: application.agreement_sent_at,
       });
     }
 
     await sendStaffAgreement(mobile_number, full_name, language);
 
-    const updated = await db.query(
-      'UPDATE staff_applications SET agreement_sent_at = CURRENT_TIMESTAMP, agreement_language = $2 WHERE application_id = $1 RETURNING agreement_sent_at',
-      [application_id, language]
-    );
+    let sentAt = new Date();
+    if (application) {
+      const updated = await db.query(
+        'UPDATE staff_applications SET agreement_sent_at = CURRENT_TIMESTAMP, agreement_language = $2 WHERE application_id = $1 RETURNING agreement_sent_at',
+        [application.application_id, language]
+      );
+      sentAt = updated.rows[0].agreement_sent_at;
+    }
 
     try {
       const actorName = await getActorName(req.user.user_id);
@@ -790,8 +793,8 @@ exports.sendApplicationAgreementByStaffId = async (req, res) => {
         actorName,
         actorRole: extractActorRole(req.user.role),
         actionType: 'APPLICATION_AGREEMENT_SENT',
-        entityType: 'STAFF_APPLICATION',
-        entityId: String(application_id),
+        entityType: application ? 'STAFF_APPLICATION' : 'STAFF_PROFILE',
+        entityId: String(application ? application.application_id : staff_profile_id),
         details: { applicant_name: full_name, mobile_number, language },
       });
     } catch (logErr) {
@@ -801,7 +804,7 @@ exports.sendApplicationAgreementByStaffId = async (req, res) => {
     res.status(200).json({
       status: 'success',
       message: `Agreement sent to ${full_name} on WhatsApp.`,
-      agreement_sent_at: updated.rows[0].agreement_sent_at,
+      agreement_sent_at: sentAt,
     });
   } catch (error) {
     console.error('Send Agreement (by staff id) Error:', error.response?.data || error.message);
