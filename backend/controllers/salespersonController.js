@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const { bookingSettledSql } = require('../services/clientFinancials');
+const { REG_FEE_DATES, registrationTotalsSql, getRegistrationTotals } = require('../services/regFeeDates');
 const { logActivity } = require('../utils/activityLogger');
 const {
   SalespersonError,
@@ -30,23 +32,75 @@ const ERROR_STATUS = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Optional ?from=&to= (YYYY-MM-DD) on the credited date (Sri Lanka calendar day): assigned_at for
+// bookings, the reg fee date (already a date) for registrations.
+// Returns null when neither is given, so callers keep their unfiltered behaviour.
+function periodFilter(query, column, params) {
+  const clauses = [];
+  for (const [key, op] of [['from', '>='], ['to', '<=']]) {
+    const value = query[key];
+    if (!value) continue;
+    if (!DATE_RE.test(value) || Number.isNaN(Date.parse(value))) return { error: `Invalid ${key} date` };
+    params.push(value);
+    const day = column.endsWith('reg_fee_date') ? column : `(${column} AT TIME ZONE 'Asia/Colombo')::date`;
+    clauses.push(`${day} ${op} $${params.length}::date`);
+  }
+  return clauses.length ? { sql: clauses.join(' AND ') } : null;
+}
+
+// Booking amount shown on the salesperson pages: what has been paid towards the booking to date, from
+// the ledger (direct payments + wallet money applied to it). Excludes the reg fee, staff salary rows,
+// waivers and adjustments, and takes off payments handed back by a revoked day. Money still sitting
+// unused in the wallet is not counted. The stored credited_amount snapshot is left untouched.
+const NOT_A_PAYMENT = `('STAFF_SALARY', 'WALLET_REFUND', 'SETTLEMENT_FORFEITURE', 'WALLET_ADJUSTMENT', 'REGISTRATION_FEE')`;
+const paidToDateSql = (bookingId) => `(
+  SELECT GREATEST(
+           COALESCE(SUM(t.amount) FILTER (WHERE COALESCE(t.category::text, '') NOT IN ${NOT_A_PAYMENT}), 0)
+           - COALESCE(SUM(t.amount) FILTER (WHERE t.category::text = 'WALLET_REFUND' AND NOT ${bookingSettledSql('t')}), 0),
+           0)
+    FROM transactions t
+   WHERE t.booking_id = ${bookingId} AND t.transaction_type = 'CREDIT')`;
+
 /**
  * GET /api/salespersons
  * List sales-eligible internal staff with their permanent sales aggregates.
  * Salespersons are internal_staff whose role contains "sales" (case-insensitive).
  * Pass ?all=true to return every internal_staff member instead.
+ * With ?from= / ?to= the booking fields are summed from credited (origin) assignment rows in that period
+ * instead of the stored lifetime counters. Registration fields always count paid clients only, by reg fee date.
  */
 exports.listSalespersons = async (req, res) => {
   try {
     const includeAll = String(req.query.all || '').toLowerCase() === 'true';
     const where = includeAll ? '' : `WHERE EXISTS (SELECT 1 FROM internal_staff_roles isr WHERE isr.staff_id = internal_staff.id AND isr.role ILIKE '%sales%')`;
+    const params = [];
+    const bookingPeriod = periodFilter(req.query, 'a.assigned_at', params);
+    if (bookingPeriod?.error) return res.status(400).json({ status: 'error', message: bookingPeriod.error });
+
+    let columns = 'total_sales_amount, bookings_brought_count';
+    let joins = '';
+    if (bookingPeriod) {
+      columns = 'COALESCE(bt.amount, 0) AS total_sales_amount, COALESCE(bt.total, 0) AS bookings_brought_count';
+      joins = `LEFT JOIN (SELECT a.salesperson_id, SUM(${paidToDateSql('a.booking_id')}) AS amount, COUNT(*) AS total
+         FROM booking_salesperson_assignments a WHERE a.is_origin AND ${bookingPeriod.sql} GROUP BY a.salesperson_id
+       ) bt ON bt.salesperson_id = internal_staff.id`;
+    }
+    // periodFilter pushed from then to (dates already validated); the registration filter reuses them.
+    const regPeriod = ['from', 'to'].filter((k) => req.query[k])
+      .map((k, i) => `rf.reg_fee_date ${k === 'from' ? '>=' : '<='} $${i + 1}::date`).join(' AND ');
+    columns += ', COALESCE(rt.amount, 0) AS registrations_total_amount, COALESCE(rt.total, 0) AS registrations_brought_count';
+    joins += ` LEFT JOIN (${registrationTotalsSql(regPeriod)}) rt ON rt.salesperson_id = internal_staff.id`;
+
     const result = await db.query(
-      `SELECT id, full_name, role, email, phone, status,
-              total_sales_amount, bookings_brought_count,
-              registrations_total_amount, registrations_brought_count
+      `SELECT internal_staff.id, full_name, role, email, phone, status,
+              ${columns}
        FROM internal_staff
+       ${joins}
        ${where}
-       ORDER BY bookings_brought_count DESC, full_name ASC`
+       ORDER BY bookings_brought_count DESC, full_name ASC`,
+      params
     );
     res.json({
       status: 'success',
@@ -75,6 +129,9 @@ exports.getSalespersonBookings = async (req, res) => {
   if (!UUID_RE.test(salesperson_id)) {
     return res.status(400).json({ status: 'error', message: 'Invalid salesperson ID format' });
   }
+  const params = [salesperson_id];
+  const period = periodFilter(req.query, 'bsa.assigned_at', params);
+  if (period?.error) return res.status(400).json({ status: 'error', message: period.error });
   try {
     const staffRes = await db.query(
       `SELECT id, full_name, role, email, phone, status, joined_date,
@@ -92,16 +149,17 @@ exports.getSalespersonBookings = async (req, res) => {
               b.service_type, b.start_date, b.amount_paid, b.client_id, b.patient_id,
               NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
               COALESCE(NULLIF(CONCAT_WS(' ', NULLIF(pp.honorific, ''), pp.full_name), ''), sr.patient_name) AS patient_name,
-              bsa.credited_amount, bsa.is_current, bsa.is_origin, bsa.action,
+              CASE WHEN bsa.is_origin THEN ${paidToDateSql('bsa.booking_id')} ELSE 0 END AS credited_amount,
+              bsa.is_current, bsa.is_origin, bsa.action,
               bsa.switch_reason, bsa.assigned_at
        FROM booking_salesperson_assignments bsa
        JOIN bookings b ON bsa.booking_id = b.booking_id
        LEFT JOIN client_profiles cp ON b.client_id = cp.client_profile_id
        LEFT JOIN service_requests sr ON b.request_id = sr.request_id
        LEFT JOIN patient_profiles pp ON b.patient_id = pp.patient_id
-       WHERE bsa.salesperson_id = $1
+       WHERE bsa.salesperson_id = $1 ${period ? `AND ${period.sql}` : ''}
        ORDER BY bsa.assigned_at DESC`,
-      [salesperson_id]
+      params
     );
 
     const staff = staffRes.rows[0];
@@ -118,8 +176,7 @@ exports.getSalespersonBookings = async (req, res) => {
           joined_date: staff.joined_date,
           total_sales_amount: parseFloat(staff.total_sales_amount || 0),
           bookings_brought_count: parseInt(staff.bookings_brought_count || 0, 10),
-          registrations_total_amount: parseFloat(staff.registrations_total_amount || 0),
-          registrations_brought_count: parseInt(staff.registrations_brought_count || 0, 10),
+          ...(await getRegistrationTotals(db, salesperson_id)),
         },
         assignments: rowsRes.rows.map((r) => ({
           ...r,
@@ -182,6 +239,10 @@ exports.creditHandler = async (req, res) => {
       });
     }
 
+    if (!result.credited) {
+      return res.status(200).json({ status: 'success', message: 'No salesperson to credit', data: null });
+    }
+
     // Fire-and-forget audit log.
     logActivity({
       actorUserId: assigned_by,
@@ -189,7 +250,7 @@ exports.creditHandler = async (req, res) => {
       actionType: 'SALESPERSON_CREDITED',
       entityType: 'booking',
       entityId: String(booking_id),
-      details: { booking_id, salesperson_id, credited_amount: result.credited_amount },
+      details: { booking_id, salesperson_id: result.assignment.salesperson_id, credited_amount: result.credited_amount },
     }).catch((e) => console.error('[Salesperson] activity log error:', e.message));
 
     res.status(201).json({
@@ -272,6 +333,9 @@ exports.getSalespersonClients = async (req, res) => {
   if (!UUID_RE.test(salesperson_id)) {
     return res.status(400).json({ status: 'error', message: 'Invalid salesperson ID format' });
   }
+  const params = [salesperson_id];
+  const period = periodFilter(req.query, 'rf.reg_fee_date', params);
+  if (period?.error) return res.status(400).json({ status: 'error', message: period.error });
   try {
     const staffRes = await db.query(
       `SELECT id, full_name, role, email, phone, status, joined_date,
@@ -287,13 +351,14 @@ exports.getSalespersonClients = async (req, res) => {
       `SELECT csa.id, csa.client_id, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name, u.mobile_number,
               cp.reg_fee_status, cp.reg_fee_paid_at, cp.reg_fee_expires_at,
               csa.credited_amount, csa.is_current, csa.is_origin, csa.action,
-              csa.switch_reason, csa.assigned_at
+              csa.switch_reason, csa.assigned_at, rf.reg_fee_date::text AS reg_fee_date
        FROM client_salesperson_assignments csa
        JOIN client_profiles cp ON csa.client_id = cp.client_profile_id
+       JOIN ${REG_FEE_DATES} rf ON rf.client_id = csa.client_id
        LEFT JOIN users u ON cp.user_id = u.user_id
-       WHERE csa.salesperson_id = $1
+       WHERE csa.salesperson_id = $1 ${period ? `AND ${period.sql}` : ''}
        ORDER BY csa.assigned_at DESC`,
-      [salesperson_id]
+      params
     );
 
     const staff = staffRes.rows[0];
@@ -308,8 +373,7 @@ exports.getSalespersonClients = async (req, res) => {
           phone: staff.phone,
           status: staff.status,
           joined_date: staff.joined_date,
-          registrations_total_amount: parseFloat(staff.registrations_total_amount || 0),
-          registrations_brought_count: parseInt(staff.registrations_brought_count || 0, 10),
+          ...(await getRegistrationTotals(db, salesperson_id)),
         },
         assignments: rowsRes.rows.map((r) => ({ ...r, credited_amount: parseFloat(r.credited_amount || 0) })),
       },

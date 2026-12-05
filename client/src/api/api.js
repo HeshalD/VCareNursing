@@ -678,8 +678,9 @@ class ApiClient {
     return this.request('/success-stories/upload-image', { method: 'POST', body: formData });
   }
 
-  async getSalespersons() {
-    return this.request('/salespersons');
+  async getSalespersons(period) {
+    const query = period ? `?${new URLSearchParams(period)}` : '';
+    return this.request(`/salespersons${query}`);
   }
 
   async getBookingSalesperson(bookingId) {

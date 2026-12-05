@@ -3157,8 +3157,8 @@ const BookingDetailPageV2 = () => {
           salesperson_id: resumeAssignForm.salesperson_id || null,
         });
       }
-      if (isShiftBased && resumeAssignForm.salesperson_id) {
-        try { await apiClient.creditBookingSalesperson(bookingId, resumeAssignForm.salesperson_id); } catch { /* non-fatal */ }
+      if (isShiftBased) {
+        try { await apiClient.creditBookingSalesperson(bookingId, resumeAssignForm.salesperson_id || null); } catch { /* non-fatal */ }
       }
       closeResumeAssignModal();
       await Promise.all([fetchDetail(), fetchScheduledActions(), ...(isShiftBased ? [fetchShiftData()] : [])]);

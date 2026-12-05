@@ -4471,6 +4471,7 @@ exports.getStaffSalariesOverview = async (req, res) => {
                 sba.account_holder_name,
                 sba.branch_name,
                 sba.branch_code,
+                COALESCE(e.days_worked, 0)::int AS days_worked,
                 COALESCE(e.in_period, 0) AS in_period,
                 COALESCE(e.after_period, 0) AS after_period,
                 COALESCE(e.advances, 0) AS advances,

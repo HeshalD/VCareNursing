@@ -3,7 +3,9 @@
  *
  * Salespersons are internal_staff. When a booking's staff assignment is completed,
  * the amount paid to that booking is credited ONCE to the salesperson who brought
- * the booking in, and their "bookings brought" count is incremented by 1. Both the
+ * the booking in, and their "bookings brought" count is incremented by 1. A booking
+ * follows its client's salesperson: when the client has one, that person is used
+ * whatever was picked, and setting/switching the client's moves their bookings. Both the
  * credited amount and the count are PERMANENT — they stay with the original
  * (origin) salesperson forever and never move.
  *
@@ -38,12 +40,23 @@ const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
  * Idempotent: if the booking already has an origin salesperson, nothing changes and
  * { credited: false, alreadyCredited: true } is returned.
  *
+ * salesperson_id is only used when the booking's client has no salesperson.
+ *
  * @returns {Promise<{credited: boolean, alreadyCredited?: boolean, credited_amount?: number, assignment?: object}>}
  */
-async function creditSalespersonForBooking(executor, { booking_id, salesperson_id, assigned_by }) {
-  if (!isUuid(booking_id) || !isUuid(salesperson_id)) {
+async function creditSalespersonForBooking(executor, { booking_id, salesperson_id: picked, assigned_by }) {
+  if (!isUuid(booking_id) || (picked && !isUuid(picked))) {
     throw new SalespersonError('INVALID_ID', 'Invalid booking or salesperson ID format');
   }
+
+  const clientSp = await executor.query(
+    `SELECT csa.salesperson_id FROM bookings b
+     JOIN client_salesperson_assignments csa ON csa.client_id = b.client_id AND csa.is_current
+     WHERE b.booking_id = $1`,
+    [booking_id]
+  );
+  const salesperson_id = clientSp.rows[0]?.salesperson_id || picked;
+  if (!salesperson_id) return { credited: false };
 
   const salespersonRes = await executor.query(
     `SELECT id, full_name, status FROM internal_staff WHERE id = $1`,
@@ -184,6 +197,36 @@ async function switchBookingSalesperson(executor, { booking_id, new_salesperson_
 }
 
 /**
+ * Make a client's bookings follow the client's current salesperson. Bookings that already have one get
+ * the pointer switched (credit stays put). Bookings with none are credited only once staff have been
+ * assigned; the rest pick it up at staff assignment, when the paid amount is known.
+ */
+async function syncClientBookingSalespersons(executor, { client_id, assigned_by }) {
+  const res = await executor.query(
+    `SELECT b.booking_id, csa.salesperson_id AS target, bsa.salesperson_id AS has
+     FROM bookings b
+     JOIN client_salesperson_assignments csa ON csa.client_id = b.client_id AND csa.is_current
+     LEFT JOIN booking_salesperson_assignments bsa ON bsa.booking_id = b.booking_id AND bsa.is_current
+     WHERE b.client_id = $1
+       AND bsa.salesperson_id IS DISTINCT FROM csa.salesperson_id
+       AND (bsa.id IS NOT NULL
+            OR EXISTS (SELECT 1 FROM booking_staff_assignments s WHERE s.booking_id = b.booking_id))`,
+    [client_id]
+  );
+  for (const row of res.rows) {
+    if (row.has) {
+      await switchBookingSalesperson(executor, {
+        booking_id: row.booking_id, new_salesperson_id: row.target, assigned_by,
+        switch_reason: "Follows the client's salesperson",
+      });
+    } else {
+      await creditSalespersonForBooking(executor, { booking_id: row.booking_id, assigned_by });
+    }
+  }
+  return res.rows.length;
+}
+
+/**
  * Get the current + origin salesperson and full assignment history for a booking.
  */
 async function getBookingSalesperson(executor, booking_id) {
@@ -215,4 +258,5 @@ module.exports = {
   creditSalespersonForBooking,
   switchBookingSalesperson,
   getBookingSalesperson,
+  syncClientBookingSalespersons,
 };

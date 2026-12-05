@@ -161,6 +161,7 @@ const StaffSalariesPage = () => {
   const totals = useMemo(() => ({
     count: list.length,
     toPay: sum(list, s => num(s.to_pay_in_period)),
+    days: sum(list, s => num(s.days_worked)),
     earned: sum(list, s => num(s.earned_in_period)),
     paid: sum(list, s => num(s.paid_in_period)),
   }), [list]);
@@ -303,6 +304,7 @@ const StaffSalariesPage = () => {
           'Outstanding (LKR)': parseFloat(s.current_earnings),
           'Total Earned (LKR)': parseFloat(s.total_earned),
           'Total Paid Out (LKR)': parseFloat(s.total_paid_out),
+          'Days worked in period': f ? num(f.days_worked) : '—',
           'Earned in period (LKR)': f ? num(f.earned_in_period) : '—',
           'Paid in period (LKR)': f ? num(f.paid_in_period) : '—',
           'To pay for period (LKR)': f ? num(f.to_pay_in_period) : '—',

@@ -9,12 +9,12 @@ import { fmt, isoDay, remarksFor, rangeLabel, periodNote } from './salaryUtils';
 const SENDER_KEY = 'ceftSenderMobile';
 
 // Same layout as the bank's input sheet: title in rows 1-3, headers in row 4, data from row 5.
-// The five columns after RECEIVER/EMAIL are the period breakdown: AMOUNT (the bank's column) is the payable.
+// The six columns after RECEIVER/EMAIL are the period breakdown: AMOUNT (the bank's column) is the payable.
 const HEADERS = ['COMPANY REF', 'BENEFICIARY NAME', 'ACCOUNT NO', 'BANK CODE', 'BRANCH CODE', 'AMOUNT', 'REMARKS', 'NIC', 'SENDER MOBILE', 'RECEIVER MOBILE', 'BENEFICIARY EMAIL',
-  'EARNINGS', 'ADVANCES', 'PAYOUTS', 'DEDUCTIONS', 'PAYABLE'];
+  'DAYS WORKED', 'EARNINGS', 'ADVANCES', 'PAYOUTS', 'DEDUCTIONS', 'PAYABLE'];
 const KEYS = ['company_ref', 'beneficiary_name', 'account_no', 'bank_code', 'branch_code', 'amount', 'remarks', 'nic', 'sender_mobile', 'receiver_mobile', 'email',
-  'earnings', 'advances', 'payouts', 'deductions', 'payable'];
-const WIDTHS = [20, 23, 17, 14, 18, 11, 12, 19, 19, 21, 23, 14, 14, 14, 14, 14];
+  'days_worked', 'earnings', 'advances', 'payouts', 'deductions', 'payable'];
+const WIDTHS = [20, 23, 17, 14, 18, 11, 12, 19, 19, 21, 23, 14, 14, 14, 14, 14, 14];
 const MONEY_KEYS = new Set(['amount', 'earnings', 'advances', 'payouts', 'deductions', 'payable']);
 
 const writeBankFile = (rows, fileName) => {
@@ -22,14 +22,14 @@ const writeBankFile = (rows, fileName) => {
   const ws = XLSX.utils.aoa_to_sheet([
     ['Bulk Transaction File Generator with CEFTS & SLIPS'], [], [],
     HEADERS,
-    ...withPayable.map(r => KEYS.map(k => (MONEY_KEYS.has(k) ? Number(r[k] || 0) : String(r[k] || '')))),
+    ...withPayable.map(r => KEYS.map(k => (MONEY_KEYS.has(k) || k === 'days_worked' ? Number(r[k] || 0) : String(r[k] || '')))),
   ]);
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 2, c: 10 } }];
   ws['!cols'] = WIDTHS.map(wch => ({ wch }));
   withPayable.forEach((_, i) => {
     KEYS.forEach((k, c) => {
       const cell = ws[XLSX.utils.encode_cell({ r: i + 4, c })];
-      if (cell) cell.z = MONEY_KEYS.has(k) ? '0.00' : '@';
+      if (cell) cell.z = MONEY_KEYS.has(k) ? '0.00' : k === 'days_worked' ? '0' : '@';
     });
   });
   const wb = XLSX.utils.book_new();
@@ -91,6 +91,7 @@ export default function BankFileDrawer({ period, range, onClose, onRecordPaid, t
       'Staff Code': r.staff_code,
       Name: r.full_name,
       'Amount (LKR)': Number(r.amount),
+      'Days Worked': Number(r.days_worked || 0),
       Earnings: Number(r.earnings || 0),
       Advances: Number(r.advances || 0),
       Payouts: Number(r.payouts || 0),

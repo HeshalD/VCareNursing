@@ -82,12 +82,16 @@ const WORK_DAY_SQL = `
 // Per-staff figures for [$1, $2] (Asia/Colombo days, inclusive; both null = all time). Shared by the
 // bank file and the Staff salaries page so the table, the summary and the file always agree.
 // Join it after `staff_profiles sp`. Columns: in_period / after_period (salary + bonus, reversals
-// netted off), before_period, advances, deductions (money taken off), pay.total_paid (all non-voided
+// netted off), days_worked (distinct days with salary left after reversals), before_period, advances,
+// deductions (money taken off), pay.total_paid (all non-voided
 // payouts; feed it to paidForPeriod).
 // Both subqueries are grouped once for all staff: a per-staff lateral took ~25s on the full list.
 const PERIOD_FIGURES_JOIN = `
      LEFT JOIN (
        SELECT x.staff_profile_id,
+              COUNT(DISTINCT x.day) FILTER (WHERE x.cat = 'STAFF_SALARY' AND x.day_net > 0
+                                      AND ($1::date IS NULL OR x.day >= $1::date)
+                                      AND ($2::date IS NULL OR x.day <= $2::date)) AS days_worked,
               SUM(x.signed) FILTER (WHERE x.cat IN ('STAFF_SALARY', 'STAFF_BONUS')
                                       AND ($1::date IS NULL OR x.day >= $1::date)
                                       AND ($2::date IS NULL OR x.day <= $2::date)) AS in_period,
@@ -105,7 +109,9 @@ const PERIOD_FIGURES_JOIN = `
          SELECT t.staff_profile_id, t.category::text AS cat,
                 ${WORK_DAY_SQL} AS day,
                 CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END AS signed,
-                CASE WHEN t.transaction_type = 'DEBIT' THEN t.amount ELSE -t.amount END AS debit_signed
+                CASE WHEN t.transaction_type = 'DEBIT' THEN t.amount ELSE -t.amount END AS debit_signed,
+                SUM(CASE WHEN t.transaction_type = 'DEBIT' THEN -t.amount ELSE t.amount END)
+                  OVER (PARTITION BY t.staff_profile_id, t.category, ${WORK_DAY_SQL}) AS day_net
          FROM transactions t
          ${WORK_DAY_JOIN}
          WHERE t.staff_profile_id IS NOT NULL
@@ -163,7 +169,8 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
             sba.account_holder_name, sba.bank_name, sba.branch_name, sba.branch_code, sba.account_number,
             COALESCE(e.in_period, 0) AS in_period, COALESCE(e.after_period, 0) AS after_period,
             COALESCE(e.advances, 0) AS advances, COALESCE(e.deductions, 0) AS deductions,
-            COALESCE(e.before_period, 0) AS before_period, COALESCE(pay.total_paid, 0) AS total_paid
+            COALESCE(e.before_period, 0) AS before_period, COALESCE(pay.total_paid, 0) AS total_paid,
+            COALESCE(e.days_worked, 0) AS days_worked
      FROM staff_profiles sp
      JOIN users u ON u.user_id = sp.user_id
      LEFT JOIN LATERAL (
@@ -187,7 +194,7 @@ const buildCeftExport = async (db, { from = null, to = null, remarks = '', sende
     const entry = {
       ...row, staff_profile_id: s.staff_profile_id, staff_code: s.staff_code, full_name: s.full_name,
       // Period breakdown shown beside the bank columns: AMOUNT is the payable.
-      earnings: round2(s.in_period), advances: round2(s.advances),
+      days_worked: Number(s.days_worked), earnings: round2(s.in_period), advances: round2(s.advances),
       payouts: paidForPeriod({ totalPaid: s.total_paid, earnedBefore: s.before_period, earnedInPeriod: s.in_period, allTime }), deductions: round2(s.deductions),
     };
     if (problems.length) skipped.push({ ...entry, bank_name: s.bank_name || '', branch_name: s.branch_name || '', problems });

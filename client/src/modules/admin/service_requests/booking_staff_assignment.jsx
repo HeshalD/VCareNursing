@@ -341,10 +341,9 @@ const BookingStaffAssignmentPage = () => {
         });
       }
 
-      if (assignment.salesperson_id) {
-        try { await apiClient.creditBookingSalesperson(bookingId, assignment.salesperson_id); }
-        catch { /* non-fatal */ }
-      }
+      // Sent even with nothing picked: the server credits the client's salesperson.
+      try { await apiClient.creditBookingSalesperson(bookingId, assignment.salesperson_id || null); }
+      catch { /* non-fatal */ }
 
       try {
         await apiClient.updateBookingHospitalization(bookingId, {

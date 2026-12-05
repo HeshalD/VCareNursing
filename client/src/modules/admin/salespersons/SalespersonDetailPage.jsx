@@ -1,481 +1,371 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ClientLink, PatientLink } from '../components/EntityLinks';
-import {
-  ArrowLeft, Loader2, Briefcase, TrendingUp, Receipt, CalendarClock, Wallet,
-  Mail, Phone, CalendarDays, ExternalLink, History, UserPlus, Users, IdCard,
-} from 'lucide-react';
+import { useParams, Link } from 'react-router-dom';
+import { ArrowLeft, Loader2, Phone, Mail, MessageCircle } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
+import {
+  money, dayOf, todayISO, formatDay, formatDate, daysBetween, monthRange, inRange, periodStats, titleCase,
+  useSalesPeriod, creditDay, PeriodBar, Segmented, Stat, Delta, Pill, StatusPill, FadeStyle,
+  cardCls, headCls, btnCls, ghostCls, linkCls, focusCls,
+} from './salesShared';
 
-const money = (value) =>
-  `LKR ${parseFloat(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const PAGE = 5;
+const gridCls = 'grid grid-cols-[minmax(150px,1fr)_minmax(180px,1.2fr)_120px_140px] gap-x-3 items-center px-5';
+const codeCls = `font-mono text-[13px] font-semibold text-blue-700 hover:underline ${focusCls}`;
 
-const compactMoney = (value) =>
-  `LKR ${parseFloat(value || 0).toLocaleString('en-LK', { maximumFractionDigits: 0 })}`;
+const bookingPath = (a) => `/admin/bookings/${a.booking_id}/detail`;
+const clientPath = (id) => `/admin/users/${id}/detail`;
+const codeOf = (a) => a.booking_code || a.booking_id?.slice(0, 8);
 
-const STATUS_DOT = {
-  ACTIVE:     { dot: 'bg-emerald-500', text: 'text-emerald-700' },
-  INACTIVE:   { dot: 'bg-red-400',     text: 'text-red-700' },
-  COMPLETED:  { dot: 'bg-blue-400',    text: 'text-blue-700' },
-  TERMINATED: { dot: 'bg-red-400',     text: 'text-red-700' },
-  CANCELLED:  { dot: 'bg-red-400',     text: 'text-red-700' },
-  SCHEDULED:  { dot: 'bg-amber-400',   text: 'text-amber-700' },
-  PAID:       { dot: 'bg-emerald-500', text: 'text-emerald-700' },
-  EXPIRED:    { dot: 'bg-red-400',     text: 'text-red-700' },
-  PENDING:    { dot: 'bg-amber-400',   text: 'text-amber-700' },
+// An unexpired-looking status with a past expiry date is shown as expired.
+const regStatus = (c) => {
+  if (c.reg_fee_expires_at && dayOf(c.reg_fee_expires_at) < todayISO()) return 'EXPIRED';
+  return String(c.reg_fee_status || 'PENDING').toUpperCase();
 };
-
-const StatusDot = ({ status }) => {
-  const cfg = STATUS_DOT[(status || '').toUpperCase()] || { dot: 'bg-slate-400', text: 'text-slate-600' };
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${cfg.text}`}>
-      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cfg.dot}`} />
-      {status || '—'}
-    </span>
-  );
-};
-
-const Tag = ({ children, tone = 'slate' }) => {
-  const tones = {
-    slate: 'text-slate-500',
-    blue: 'text-blue-700',
-    emerald: 'text-emerald-700',
-  };
-  return <span className={`text-[11px] font-medium ${tones[tone]}`}>{children}</span>;
-};
-
-const formatDate = (d) =>
-  d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
-
-const formatDateTime = (d) =>
-  d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-
-const ghostBtnCls = 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors';
 
 const SalespersonDetailPage = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const period = useSalesPeriod();
+  const { range, prevRange, compareLabel, search: periodSearch, setCustom } = period;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [salesperson, setSalesperson] = useState(null);
-  const [assignments, setAssignments] = useState([]);
-  const [clientAssignments, setClientAssignments] = useState([]);
-  const [tab, setTab] = useState('bookings'); // 'bookings' | 'registrations'
+  const [bookingRows, setBookingRows] = useState([]);
+  const [clientRows, setClientRows] = useState([]);
+  const [tab, setTab] = useState('bookings');
 
-  useEffect(() => { if (id) load(); }, [id]);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    // All rows are fetched: the current lists, 6-month chart and comparison need them.
+    Promise.all([apiClient.getSalespersonBookings(id), apiClient.getSalespersonClients(id)])
+      .then(([b, c]) => {
+        if (cancelled) return;
+        setSalesperson(b.data?.salesperson || c.data?.salesperson || null);
+        setBookingRows(b.data?.assignments || []);
+        setClientRows(c.data?.assignments || []);
+      })
+      .catch((err) => { if (!cancelled) setError(err.message || 'Failed to load salesperson'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [id]);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const [bookingsRes, clientsRes] = await Promise.all([
-        apiClient.getSalespersonBookings(id),
-        apiClient.getSalespersonClients(id),
-      ]);
-      setSalesperson(bookingsRes.data?.salesperson || clientsRes.data?.salesperson || null);
-      setAssignments(bookingsRes.data?.assignments || []);
-      setClientAssignments(clientsRes.data?.assignments || []);
-    } catch (err) {
-      setError(err.message || 'Failed to load salesperson');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Origin rows = bookings this salesperson brought in (these hold the credited amount).
-  const creditedBookings = useMemo(() => assignments.filter((a) => a.is_origin), [assignments]);
-  // Current rows = bookings this salesperson is presently assigned to.
-  const currentBookings = useMemo(() => assignments.filter((a) => a.is_current), [assignments]);
-
-  // Origin rows = clients whose registration fee was credited to this salesperson.
-  const creditedClients = useMemo(() => clientAssignments.filter((a) => a.is_origin), [clientAssignments]);
-  // Current rows = clients this salesperson presently manages.
-  const currentClients = useMemo(() => clientAssignments.filter((a) => a.is_current), [clientAssignments]);
-
-  const totalSales = parseFloat(salesperson?.total_sales_amount || 0);
-  const numSales = parseInt(salesperson?.bookings_brought_count || 0, 10);
-  const avgPerSale = numSales > 0 ? totalSales / numSales : 0;
-  const maxCredit = useMemo(
-    () => creditedBookings.reduce((m, b) => Math.max(m, parseFloat(b.credited_amount || 0)), 0),
-    [creditedBookings]
+  const stats = useMemo(() => periodStats(bookingRows, clientRows, range), [bookingRows, clientRows, range]);
+  const previous = useMemo(
+    () => (prevRange ? periodStats(bookingRows, clientRows, prevRange).total : null),
+    [bookingRows, clientRows, prevRange]
   );
+  const months = useMemo(() => {
+    const today = todayISO();
+    return [-5, -4, -3, -2, -1, 0].map((offset) => {
+      const r = monthRange(today, offset);
+      const label = new Date(`${r[0]}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+      return { label, from: r[0], to: r[1], value: periodStats(bookingRows, clientRows, r).total };
+    });
+  }, [bookingRows, clientRows]);
 
-  const totalRegistrations = parseFloat(salesperson?.registrations_total_amount || 0);
-  const numRegistrations = parseInt(salesperson?.registrations_brought_count || 0, 10);
-  const avgPerRegistration = numRegistrations > 0 ? totalRegistrations / numRegistrations : 0;
-  const maxRegCredit = useMemo(
-    () => creditedClients.reduce((m, c) => Math.max(m, parseFloat(c.credited_amount || 0)), 0),
-    [creditedClients]
-  );
-
-  const goToClient = (clientId) => navigate(`/admin/users/${clientId}/detail`);
-  const goToBooking = (bookingId) => navigate(`/admin/bookings/${bookingId}/detail`);
+  const isBookings = tab === 'bookings';
+  const phoneDigits = String(salesperson?.phone || '').replace(/\D/g, '').replace(/^0/, '94');
+  const maxMonth = Math.max(1, ...months.map((m) => m.value));
+  const average = (amount, count) => money(count ? amount / count : 0);
 
   return (
-    <AdminLayout
-      title="Salesperson Details"
-      subtitle="Sales performance, credited bookings and current assignments"
-      actions={
-        <button onClick={() => navigate('/admin/salespersons')} className={ghostBtnCls}>
-          <ArrowLeft className="h-4 w-4" /> Back to Salespersons
-        </button>
-      }
-    >
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
-      )}
+    <AdminLayout title="Salesperson Details" subtitle="Credited bookings, registrations and current assignments">
+      <FadeStyle />
+      <div className="sales-fade space-y-4">
+        <Link to={`/admin/salespersons${periodSearch}`} className={ghostCls}>
+          <ArrowLeft className="w-4 h-4" /> Salespersons
+        </Link>
 
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 h-64 text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin" /> Loading salesperson…
-        </div>
-      ) : !salesperson ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Salesperson not found.
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {/* Identity header */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center shrink-0 ring-1 ring-slate-200">
-                <Briefcase className="w-5 h-5 text-slate-500" />
+        {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+
+        {loading ? (
+          <div className="flex h-64 items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-blue-600" /></div>
+        ) : !salesperson ? (
+          <div className={`${cardCls} p-6 text-sm text-slate-500`}>Salesperson not found.</div>
+        ) : (
+          <>
+            <div className={`${cardCls} px-5 py-4 flex flex-wrap items-center gap-4`}>
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-700">
+                {String(salesperson.full_name || '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
               </div>
-              <div className="flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-lg font-semibold text-slate-900">{salesperson.full_name}</h2>
-                  <StatusDot status={salesperson.status} />
+              <div className="flex-1 basis-64">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-xl font-semibold text-slate-900">{salesperson.full_name}</h2>
+                  <StatusPill status={salesperson.status} />
                 </div>
-                <p className="text-sm text-slate-500">{salesperson.role || 'Salesperson'}</p>
+                <p className="mt-0.5 text-[13px] text-slate-500">
+                  {[
+                    salesperson.role,
+                    salesperson.email,
+                    salesperson.phone && formatMobileNumber(salesperson.phone),
+                    salesperson.joined_date && `Joined ${formatDate(salesperson.joined_date)}`,
+                  ].filter(Boolean).join(' · ')}
+                </p>
               </div>
-              <div className="grid grid-cols-1 gap-1 text-sm text-slate-500 sm:text-right">
-                {salesperson.email && (
-                  <span className="inline-flex items-center gap-1.5 sm:justify-end"><Mail className="w-3.5 h-3.5 text-slate-400" /> {salesperson.email}</span>
-                )}
+              <div className="flex flex-wrap gap-2">
                 {salesperson.phone && (
-                  <span className="inline-flex items-center gap-1.5 sm:justify-end"><Phone className="w-3.5 h-3.5 text-slate-400" /> {formatMobileNumber(salesperson.phone)}</span>
+                  <>
+                    <a href={`tel:${salesperson.phone}`} className={btnCls}><Phone className="w-4 h-4" /> Call</a>
+                    <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noopener noreferrer" className={btnCls}>
+                      <MessageCircle className="w-4 h-4" /> WhatsApp
+                    </a>
+                  </>
                 )}
-                {salesperson.joined_date && (
-                  <span className="inline-flex items-center gap-1.5 sm:justify-end"><CalendarDays className="w-3.5 h-3.5 text-slate-400" /> Joined {formatDate(salesperson.joined_date)}</span>
-                )}
+                {salesperson.email && <a href={`mailto:${salesperson.email}`} className={btnCls}><Mail className="w-4 h-4" /> Email</a>}
               </div>
             </div>
-          </div>
 
-          {/* Section tabs */}
-          <div className="flex gap-0.5 rounded-lg bg-slate-100 p-1 w-fit">
-            {[
-              { id: 'bookings', label: 'Bookings' },
-              { id: 'registrations', label: 'Registrations' },
-            ].map(({ id: tabId, label }) => (
-              <button
-                key={tabId}
-                onClick={() => setTab(tabId)}
-                className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                  tab === tabId ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            <PeriodBar period={period} note="Credited totals, breakdowns and history follow this period. The currently assigned and managed lists always show today." />
 
-          {tab === 'bookings' ? (
-            <div className="space-y-5">
-              {/* Summary cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                <SummaryCard icon={TrendingUp} label="Total Sales Credited" value={compactMoney(totalSales)} />
-                <SummaryCard icon={Receipt} label="Number of Sales" value={numSales} />
-                <SummaryCard icon={CalendarClock} label="Currently Assigned" value={currentBookings.length} />
-                <SummaryCard icon={Wallet} label="Average per Sale" value={compactMoney(avgPerSale)} />
-              </div>
-
-              {/* Currently assigned bookings */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <CalendarClock className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Currently Assigned Bookings</h3>
-                  <span className="ml-auto text-xs text-slate-400">{currentBookings.length} booking{currentBookings.length !== 1 ? 's' : ''}</span>
-                </div>
-                {currentBookings.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">Not currently assigned to any bookings.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {currentBookings.map((b) => (
-                      <button
-                        key={b.id}
-                        onClick={() => goToBooking(b.booking_id)}
-                        className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-slate-50 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-mono text-sm font-semibold text-slate-900">{b.booking_code || b.booking_id?.slice(0, 8)}</span>
-                            <StatusDot status={b.booking_status} />
-                            {!b.is_origin && <Tag>switched in</Tag>}
-                          </div>
-                          <div className="text-xs text-slate-400 truncate mt-0.5">
-                            {b.patient_name ? <PatientLink id={b.patient_id}>{b.patient_name}</PatientLink> : <ClientLink id={b.client_id}>{b.client_name || '—'}</ClientLink>}
-                            {b.service_type ? ` · ${b.service_type}` : ''}
-                            {b.start_date ? ` · starts ${formatDate(b.start_date)}` : ''}
-                          </div>
-                        </div>
-                        <ExternalLink className="w-4 h-4 text-slate-300 shrink-0" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              {/* Sales breakdown */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <TrendingUp className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Sales Breakdown by Booking</h3>
-                  <span className="ml-auto text-sm font-semibold text-slate-900">{money(totalSales)}</span>
-                </div>
-                {creditedBookings.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">No credited sales yet.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50">
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Booking</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Client / Care Profile</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Credited On</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide w-40">Share</th>
-                          <th className="text-right px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {creditedBookings.map((b) => {
-                          const amt = parseFloat(b.credited_amount || 0);
-                          const pct = totalSales > 0 ? (amt / totalSales) * 100 : 0;
-                          const barW = maxCredit > 0 ? (amt / maxCredit) * 100 : 0;
-                          return (
-                            <tr key={b.id} className="hover:bg-slate-50 transition-colors">
-                              <td className="px-4 py-3">
-                                <button onClick={() => goToBooking(b.booking_id)} className="inline-flex items-center gap-1.5 font-mono text-sm font-medium text-blue-600 hover:underline">
-                                  {b.booking_code || b.booking_id?.slice(0, 8)}
-                                </button>
-                                <div className="mt-0.5"><StatusDot status={b.booking_status} /></div>
-                              </td>
-                              <td className="px-4 py-3 text-slate-600">
-                                <div><ClientLink id={b.client_id}>{b.client_name || '—'}</ClientLink></div>
-                                {b.patient_name && <div className="text-xs text-slate-400"><PatientLink id={b.patient_id}>{b.patient_name}</PatientLink></div>}
-                              </td>
-                              <td className="px-4 py-3 text-slate-500">{formatDate(b.assigned_at)}</td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-1.5 flex-1 rounded-full bg-slate-100 overflow-hidden">
-                                    <div className="h-full rounded-full bg-blue-500" style={{ width: `${barW}%` }} />
-                                  </div>
-                                  <span className="text-xs text-slate-400 w-9 text-right">{pct.toFixed(0)}%</span>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right font-medium text-slate-900">{money(amt)}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t border-slate-200 bg-slate-50">
-                          <td className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide" colSpan={4}>Total</td>
-                          <td className="px-4 py-3 text-right font-semibold text-slate-900">{money(totalSales)}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              {/* Full assignment history (audit) */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <History className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Booking Assignment History</h3>
-                  <span className="ml-auto text-xs text-slate-400">{assignments.length} record{assignments.length !== 1 ? 's' : ''}</span>
-                </div>
-                {assignments.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">No history yet.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {assignments.map((a) => (
-                      <div key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="font-mono text-sm font-semibold text-slate-900">{a.booking_code || a.booking_id?.slice(0, 8)}</span>
-                            <Tag tone={a.action === 'CREDITED' ? 'blue' : 'slate'}>{a.action}</Tag>
-                            {a.is_current && <Tag tone="emerald">CURRENT</Tag>}
-                          </div>
-                          <div className="text-xs text-slate-400 truncate mt-0.5">
-                            {formatDateTime(a.assigned_at)}
-                            {a.switch_reason ? ` · ${a.switch_reason}` : ''}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0 text-sm font-medium text-slate-800">
-                          {a.is_origin ? money(a.credited_amount) : '—'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+            <div className={`${cardCls} px-6 py-4 flex flex-wrap items-end gap-x-12 gap-y-4`}>
+              <Stat label="Total credited">
+                <span className="text-[28px] leading-9 font-bold tabular-nums text-slate-900">{money(stats.total)}</span>
+                <Delta current={stats.total} previous={previous} label={compareLabel} />
+              </Stat>
+              <Stat label="Bookings credited">
+                <b className="text-xl tabular-nums">{stats.bookingCount}</b>
+                <span className="text-[13px] text-slate-500 tabular-nums">· {money(stats.bookingAmount)}</span>
+              </Stat>
+              <Stat label="Registrations credited">
+                <b className="text-xl tabular-nums">{stats.registrationCount}</b>
+                <span className="text-[13px] text-slate-500 tabular-nums">· {money(stats.registrationAmount)}</span>
+              </Stat>
+              <Stat label="Average per booking">
+                <b className="text-xl tabular-nums">{average(stats.bookingAmount, stats.bookingCount)}</b>
+              </Stat>
+              <Stat label="Average per registration">
+                <b className="text-xl tabular-nums">{average(stats.registrationAmount, stats.registrationCount)}</b>
+              </Stat>
             </div>
-          ) : (
-            <div className="space-y-5">
-              {/* Summary cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                <SummaryCard icon={UserPlus} label="Total Registrations Collected" value={compactMoney(totalRegistrations)} />
-                <SummaryCard icon={IdCard} label="Total Registrations" value={numRegistrations} />
-                <SummaryCard icon={Users} label="Currently Managed Clients" value={currentClients.length} />
-                <SummaryCard icon={Wallet} label="Average per Registration" value={compactMoney(avgPerRegistration)} />
+
+            <div className={`${cardCls} px-5 py-4`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className={headCls}>Credited per month · click a month to filter</div>
+                <div className="text-[13px] text-slate-500">Bookings + registrations</div>
               </div>
-
-              {/* Currently managed clients */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <Users className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Currently Managed Clients</h3>
-                  <span className="ml-auto text-xs text-slate-400">{currentClients.length} client{currentClients.length !== 1 ? 's' : ''}</span>
-                </div>
-                {currentClients.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">Not currently managing any clients.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {currentClients.map((c) => (
-                      <Link target="_blank" rel="noopener noreferrer" to={`/admin/users/${c.client_id}/detail`} onClick={(e) => e.stopPropagation()}
-                        key={c.id}
-                        className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-slate-50 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-sm font-semibold text-slate-900"><ClientLink id={c.client_id}>{c.client_name || '—'}</ClientLink></span>
-                            <StatusDot status={c.reg_fee_status} />
-                            {!c.is_origin && <Tag>switched in</Tag>}
-                          </div>
-                          <div className="text-xs text-slate-400 truncate mt-0.5">
-                            {formatMobileNumber(c.mobile_number) || '—'}
-                            {c.reg_fee_expires_at ? ` · reg. expires ${formatDate(c.reg_fee_expires_at)}` : ''}
-                          </div>
-                        </div>
-                        <ExternalLink className="w-4 h-4 text-slate-300 shrink-0" />
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              {/* Registrations breakdown */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <UserPlus className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Registrations Breakdown by Client</h3>
-                  <span className="ml-auto text-sm font-semibold text-slate-900">{money(totalRegistrations)}</span>
-                </div>
-                {creditedClients.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">No credited registrations yet.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50">
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Client</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Reg. Status</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Credited On</th>
-                          <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide w-40">Share</th>
-                          <th className="text-right px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {creditedClients.map((c) => {
-                          const amt = parseFloat(c.credited_amount || 0);
-                          const pct = totalRegistrations > 0 ? (amt / totalRegistrations) * 100 : 0;
-                          const barW = maxRegCredit > 0 ? (amt / maxRegCredit) * 100 : 0;
-                          return (
-                            <tr key={c.id} className="hover:bg-slate-50 transition-colors">
-                              <td className="px-4 py-3">
-                                <Link target="_blank" rel="noopener noreferrer" to={`/admin/users/${c.client_id}/detail`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:underline">
-                                  {c.client_name || '—'}
-                                </Link>
-                                <div className="text-xs text-slate-400 mt-0.5">{formatMobileNumber(c.mobile_number) || '—'}</div>
-                              </td>
-                              <td className="px-4 py-3"><StatusDot status={c.reg_fee_status} /></td>
-                              <td className="px-4 py-3 text-slate-500">{formatDate(c.assigned_at)}</td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-1.5 flex-1 rounded-full bg-slate-100 overflow-hidden">
-                                    <div className="h-full rounded-full bg-blue-500" style={{ width: `${barW}%` }} />
-                                  </div>
-                                  <span className="text-xs text-slate-400 w-9 text-right">{pct.toFixed(0)}%</span>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right font-medium text-slate-900">{money(amt)}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t border-slate-200 bg-slate-50">
-                          <td className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide" colSpan={4}>Total</td>
-                          <td className="px-4 py-3 text-right font-semibold text-slate-900">{money(totalRegistrations)}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              {/* Full client assignment history (audit) */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100">
-                  <History className="w-4 h-4 text-slate-400" />
-                  <h3 className="text-sm font-semibold text-slate-900">Client Assignment History</h3>
-                  <span className="ml-auto text-xs text-slate-400">{clientAssignments.length} record{clientAssignments.length !== 1 ? 's' : ''}</span>
-                </div>
-                {clientAssignments.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-slate-400">No history yet.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {clientAssignments.map((a) => (
-                      <div key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-sm font-semibold text-slate-900"><ClientLink id={a.client_id}>{a.client_name || '—'}</ClientLink></span>
-                            <Tag tone={a.action === 'CREDITED' ? 'blue' : 'slate'}>{a.action}</Tag>
-                            {a.is_current && <Tag tone="emerald">CURRENT</Tag>}
-                          </div>
-                          <div className="text-xs text-slate-400 truncate mt-0.5">
-                            {formatDateTime(a.assigned_at)}
-                            {a.switch_reason ? ` · ${a.switch_reason}` : ''}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0 text-sm font-medium text-slate-800">
-                          {a.is_origin ? money(a.credited_amount) : '—'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <div className="mt-2.5 flex h-24 items-end gap-3">
+                {months.map((m) => {
+                  const inside = (!range[0] || m.to >= range[0]) && (!range[1] || m.from <= range[1]);
+                  return (
+                    <button key={m.from} type="button" onClick={() => setCustom(m.from, m.to)}
+                      aria-label={`Filter to ${m.label}: ${money(m.value)}`}
+                      className={`flex h-full flex-1 flex-col items-center justify-end gap-1 ${focusCls}`}>
+                      <span className="text-[11px] text-slate-500 tabular-nums">{m.value ? `${Math.round(m.value / 1000)}k` : '0'}</span>
+                      <span className={`block w-full max-w-[56px] rounded-t ${inside ? 'bg-blue-600' : 'bg-slate-300'}`}
+                        style={{ height: `${Math.max(3, (m.value / maxMonth) * 52)}px` }} />
+                      <span className="text-xs font-semibold text-slate-600">{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                ['bookings', `Bookings · ${stats.bookingCount} · ${money(stats.bookingAmount)}`],
+                ['registrations', `Registrations · ${stats.registrationCount} · ${money(stats.registrationAmount)}`],
+              ]}
+            />
+
+            {/* keyed so chips, paging and toggles reset when the tab or period changes */}
+            <TabPanel
+              key={`${id}|${tab}|${range.join('|')}`}
+              isBookings={isBookings}
+              allRows={isBookings ? bookingRows : clientRows}
+              credited={isBookings ? stats.bookings : stats.registrations}
+              creditedTotal={isBookings ? stats.bookingAmount : stats.registrationAmount}
+              range={range}
+            />
+          </>
+        )}
+      </div>
     </AdminLayout>
   );
 };
 
-const SummaryCard = ({ icon: Icon, label, value }) => (
-  <div className="bg-white rounded-xl border border-slate-200 p-4">
-    <div className="flex items-center gap-2 mb-2">
-      <Icon className="w-4 h-4 text-slate-400" />
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+const TabPanel = ({ isBookings, allRows, credited, creditedTotal, range }) => {
+  const [filter, setFilter] = useState('ALL');
+  const [order, setOrder] = useState('new');
+  const [limit, setLimit] = useState(PAGE);
+  const [showAll, setShowAll] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const statusOf = (r) => (isBookings ? String(r.booking_status || '').toUpperCase() : regStatus(r));
+  const chips = isBookings
+    ? ['ALL', 'ACTIVE', 'COMPLETED', 'SCHEDULED', 'CANCELLED']
+    : ['ALL', 'PAID', 'PENDING', 'EXPIRED'];
+  const count = (k) => credited.filter((r) => k === 'ALL' || statusOf(r) === k).length;
+
+  const rows = credited
+    .filter((r) => filter === 'ALL' || statusOf(r) === filter)
+    .sort((a, b) => (order === 'new'
+      ? creditDay(b).localeCompare(creditDay(a))
+      : Number(b.credited_amount) - Number(a.credited_amount)));
+
+  const current = allRows.filter((r) => r.is_current);
+  const shownCurrent = showAll ? current : current.slice(0, 3);
+  const history = allRows
+    .filter((r) => inRange(dayOf(r.assigned_at), range))
+    .sort((a, b) => new Date(b.assigned_at) - new Date(a.assigned_at));
+
+  const expiringIn = (c) => {
+    if (!c.reg_fee_expires_at) return null;
+    const days = daysBetween(todayISO(), dayOf(c.reg_fee_expires_at));
+    return days >= 0 && days <= 30 ? days : null;
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className={`${cardCls} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3 text-sm">
+          <div>
+            <b>{isBookings ? 'Currently assigned' : 'Currently managed clients'}</b>{' '}
+            <span className="text-[13px] text-slate-500">
+              · {current.length} {isBookings ? 'bookings' : 'clients'} · today, not filtered by period
+            </span>
+          </div>
+          {current.length > 3 && (
+            <button type="button" className={ghostCls} onClick={() => setShowAll(!showAll)}>
+              {showAll ? 'Show fewer' : `Show all ${current.length}`}
+            </button>
+          )}
+        </div>
+        {shownCurrent.map((r) => {
+          const soon = isBookings ? null : expiringIn(r);
+          return (
+            <div key={r.id} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-2.5 text-sm last:border-0">
+              {isBookings
+                ? <Link to={bookingPath(r)} className={codeCls}>{codeOf(r)}</Link>
+                : <Link to={clientPath(r.client_id)} className={linkCls}>{r.client_name || '—'}</Link>}
+              <StatusPill status={statusOf(r)} />
+              {soon !== null && <Pill tone="warn">Expires in {soon} day{soon === 1 ? '' : 's'}</Pill>}
+              {!r.is_origin && <Pill>Switched in</Pill>}
+              <span className="text-[13px] text-slate-500">
+                {isBookings
+                  ? [r.client_name, r.patient_name].filter(Boolean).join(' · ')
+                  : [formatMobileNumber(r.mobile_number), r.reg_fee_expires_at && `reg. expires ${formatDate(r.reg_fee_expires_at)}`].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          );
+        })}
+        {current.length === 0 && <p className="px-5 py-4 text-[13px] text-slate-500">Nothing currently assigned.</p>}
+      </div>
+
+      <div className={`${cardCls} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5">
+          <div className="text-sm font-semibold">
+            {isBookings ? 'Sales breakdown by booking' : 'Registrations breakdown by client'}{' '}
+            <span className="text-[13px] font-normal text-slate-500">· {credited.length} in this period</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {chips.map((k) => (
+              <button key={k} type="button" aria-pressed={filter === k}
+                onClick={() => { setFilter(k); setLimit(PAGE); }}
+                className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold ${focusCls} ${filter === k ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'}`}>
+                {titleCase(k)} · {count(k)}
+              </button>
+            ))}
+            <Segmented options={[['new', 'Newest'], ['high', 'Highest']]} value={order} onChange={setOrder} />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="min-w-[720px]">
+            <div className={`${gridCls} ${headCls} min-h-[40px] border-y border-slate-200 bg-slate-50`}>
+              <div>{isBookings ? 'Booking' : 'Client'}</div>
+              <div>{isBookings ? 'Client / care profile' : 'Reg. status'}</div>
+              <div>{isBookings ? 'Credited on' : 'Reg fee date'}</div>
+              <div className="text-right">{isBookings ? 'Paid to date' : 'Amount'}</div>
+            </div>
+            {rows.slice(0, limit).map((r) => {
+              return (
+                <div key={r.id} className={`${gridCls} min-h-[60px] border-b border-slate-100 py-2.5 text-sm hover:bg-slate-50`}>
+                  {isBookings ? (
+                    <>
+                      <div>
+                        <Link to={bookingPath(r)} className={codeCls}>{codeOf(r)}</Link>
+                        <div className="mt-1"><StatusPill status={r.booking_status} /></div>
+                      </div>
+                      <div>
+                        {r.client_id
+                          ? <Link to={clientPath(r.client_id)} className={`text-slate-900 hover:text-blue-700 ${focusCls}`}>{r.client_name || '—'}</Link>
+                          : <span>{r.client_name || '—'}</span>}
+                        <div className="text-[13px] text-slate-500">{r.patient_name}</div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <Link to={clientPath(r.client_id)} className={linkCls}>{r.client_name || '—'}</Link>
+                        <div className="text-[13px] text-slate-500">{formatMobileNumber(r.mobile_number) || '—'}</div>
+                      </div>
+                      <div><StatusPill status={statusOf(r)} /></div>
+                    </>
+                  )}
+                  <div className="text-[13px] text-slate-500">{formatDay(creditDay(r))}</div>
+                  <div className="text-right font-semibold tabular-nums text-slate-900">{money(r.credited_amount)}</div>
+                </div>
+              );
+            })}
+            {rows.length === 0 && (
+              <p className="p-8 text-center text-[13px] text-slate-500">
+                No credited {isBookings ? 'bookings' : 'registrations'} {filter === 'ALL' ? 'in this period' : 'with this status'}.
+              </p>
+            )}
+            {rows.length > limit && (
+              <div className="border-b border-slate-100 p-3 text-center">
+                <button type="button" className={btnCls} onClick={() => setLimit(limit + PAGE)}>
+                  Show {Math.min(PAGE, rows.length - limit)} more
+                </button>
+              </div>
+            )}
+            {/* always the whole period, whatever the status chip says */}
+            <div className={`${gridCls} min-h-[46px] bg-slate-50 text-sm font-semibold`}>
+              <div className="col-span-3 text-slate-600">Total in this period</div>
+              <div className="text-right tabular-nums text-slate-900">{money(creditedTotal)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`${cardCls} overflow-hidden`}>
+        <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
+          className={`flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left ${focusCls}`}>
+          <span className="text-sm font-semibold">
+            {isBookings ? 'Booking assignment history' : 'Client assignment history'}{' '}
+            <span className="text-[13px] font-normal text-slate-500">· {history.length} records in this period</span>
+          </span>
+          <span className="text-[13px] font-semibold text-blue-700">{historyOpen ? 'Hide' : 'Show'}</span>
+        </button>
+        {historyOpen && (
+          <div className="sales-fade">
+            {history.map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-semibold text-slate-900">{isBookings ? codeOf(a) : a.client_name || '—'}</span>
+                    {a.action === 'CREDITED' ? <Pill tone="info">CREDITED</Pill> : <Pill>SWITCHED IN</Pill>}
+                    {a.is_current ? <Pill tone="ok">Current</Pill> : <Pill>SWITCHED OUT</Pill>}
+                  </div>
+                  <div className="text-[13px] text-slate-500">
+                    {formatDay(dayOf(a.assigned_at))}{a.switch_reason ? ` · ${a.switch_reason}` : ''}
+                  </div>
+                </div>
+                <div className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">
+                  {a.is_origin ? money(a.credited_amount) : '—'}
+                </div>
+              </div>
+            ))}
+            {history.length === 0 && <p className="border-t border-slate-100 px-5 py-4 text-[13px] text-slate-500">No history in this period.</p>}
+          </div>
+        )}
+      </div>
     </div>
-    <p className="text-lg font-semibold text-slate-900">{value}</p>
-  </div>
-);
+  );
+};
 
 export default SalespersonDetailPage;

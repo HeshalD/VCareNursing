@@ -2,6 +2,7 @@ const db = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
 const { generateAndUploadInternalSalaryPdf } = require('../utils/internalSalaryPdf');
 const { sendInternalStaffSalarySheet } = require('../utils/metaWhatsapp');
+const { REG_FEE_DATES, getRegistrationTotals } = require('../services/regFeeDates');
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -157,7 +158,8 @@ exports.getStaffProfile = async (req, res) => {
       [staffId]
     );
 
-    res.json({ staff: staffRes.rows[0], sheets: sheetsRes.rows });
+    const registrationTotals = await getRegistrationTotals(db, staffId);
+    res.json({ staff: { ...staffRes.rows[0], ...registrationTotals }, sheets: sheetsRes.rows });
   } catch (err) {
     console.error('internalStaffSalary.getStaffProfile error:', err);
     res.status(500).json({ message: 'Internal server error' });
@@ -176,12 +178,13 @@ exports.getSalesAttribution = async (req, res) => {
   try {
     const registrations = await db.query(
       `SELECT csa.id, csa.client_id, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
-              csa.credited_amount, csa.commission_amount, csa.assigned_at
+              csa.credited_amount, csa.commission_amount, csa.assigned_at, rf.reg_fee_date::text AS reg_fee_date
        FROM client_salesperson_assignments csa
        JOIN client_profiles cp ON csa.client_id = cp.client_profile_id
+       JOIN ${REG_FEE_DATES} rf ON rf.client_id = csa.client_id
        WHERE csa.salesperson_id = $1 AND csa.is_current = true
-         AND csa.assigned_at >= $2 AND csa.assigned_at < $3
-       ORDER BY csa.assigned_at DESC`,
+         AND rf.reg_fee_date >= $2::date AND rf.reg_fee_date < $3::date
+       ORDER BY rf.reg_fee_date DESC`,
       [staffId, start, end]
     );
 
@@ -265,8 +268,10 @@ function computeTotals({
 async function countRegistrations(client, staffId, month) {
   const { start, end } = monthRange(month);
   const res = await client.query(
-    `SELECT COUNT(*)::int AS count FROM client_salesperson_assignments
-     WHERE salesperson_id = $1 AND is_current = true AND assigned_at >= $2 AND assigned_at < $3`,
+    `SELECT COUNT(*)::int AS count FROM client_salesperson_assignments csa
+     JOIN ${REG_FEE_DATES} rf ON rf.client_id = csa.client_id
+     WHERE csa.salesperson_id = $1 AND csa.is_current = true
+       AND rf.reg_fee_date >= $2::date AND rf.reg_fee_date < $3::date`,
     [staffId, start, end]
   );
   return res.rows[0].count;
@@ -288,8 +293,10 @@ async function sumUnsettledAdvances(client, staffId, month) {
 async function sumRegistrationCommissions(client, staffId, month) {
   const { start, end } = monthRange(month);
   const res = await client.query(
-    `SELECT COALESCE(SUM(commission_amount), 0) AS total FROM client_salesperson_assignments
-     WHERE salesperson_id = $1 AND is_current = true AND assigned_at >= $2 AND assigned_at < $3`,
+    `SELECT COALESCE(SUM(csa.commission_amount), 0) AS total FROM client_salesperson_assignments csa
+     JOIN ${REG_FEE_DATES} rf ON rf.client_id = csa.client_id
+     WHERE csa.salesperson_id = $1 AND csa.is_current = true
+       AND rf.reg_fee_date >= $2::date AND rf.reg_fee_date < $3::date`,
     [staffId, start, end]
   );
   return round2(res.rows[0].total);
@@ -820,10 +827,11 @@ exports.getPerformanceHistory = async (req, res) => {
   const { staffId } = req.params;
   try {
     const regRes = await db.query(
-      `SELECT to_char(assigned_at, 'YYYY-MM') AS month, COUNT(*)::int AS registrations,
-              COALESCE(SUM(credited_amount), 0) AS registrations_amount
-       FROM client_salesperson_assignments
-       WHERE salesperson_id = $1 AND is_current = true AND assigned_at >= NOW() - INTERVAL '12 months'
+      `SELECT to_char(rf.reg_fee_date, 'YYYY-MM') AS month, COUNT(*)::int AS registrations,
+              COALESCE(SUM(csa.credited_amount), 0) AS registrations_amount
+       FROM client_salesperson_assignments csa
+       JOIN ${REG_FEE_DATES} rf ON rf.client_id = csa.client_id
+       WHERE csa.salesperson_id = $1 AND csa.is_current = true AND rf.reg_fee_date >= NOW() - INTERVAL '12 months'
        GROUP BY 1`,
       [staffId]
     );

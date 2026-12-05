@@ -22,6 +22,8 @@
  * client-registration level instead of the booking level.
  */
 
+const { syncClientBookingSalespersons } = require('./salespersonService');
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class ClientSalespersonError extends Error {
@@ -96,6 +98,8 @@ async function creditSalespersonForRegistration(executor, { client_id, salespers
     [salesperson_id, creditedAmount]
   );
 
+  await syncClientBookingSalespersons(executor, { client_id, assigned_by });
+
   return {
     credited: true,
     credited_amount: creditedAmount,
@@ -151,6 +155,8 @@ async function switchClientSalesperson(executor, { client_id, new_salesperson_id
      RETURNING id, client_id, salesperson_id, is_current, is_origin, action, switch_reason, assigned_at`,
     [client_id, new_salesperson_id, switch_reason || null, assigned_by || null]
   );
+
+  await syncClientBookingSalespersons(executor, { client_id, assigned_by });
 
   return {
     switched: true,

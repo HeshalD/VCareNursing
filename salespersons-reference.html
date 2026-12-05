@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Salespersons — reference</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#f8fafc;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.seg{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}.seg button{border:0;background:none;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;color:#475569}.seg button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,.12)}
+.gl{display:grid;grid-template-columns:44px minmax(220px,1.6fr) 100px 140px 150px 310px 40px;column-gap:12px;align-items:center;padding:0 20px}
+.gb{display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,1.2fr) 120px 170px 140px;column-gap:12px;align-items:center;padding:0 20px}
+.hd{min-height:40px;background:#f8fafc;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.hd button{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:inherit}.hd button:hover{color:#0f172a}
+.row{min-height:60px;padding-top:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;background:#fff;color:#334155}.row:hover{background:#f8fafc}
+.lk{background:none;border:0;padding:0;text-align:left;font-size:14px;font-weight:600;color:#0f172a}.lk:hover{color:#1d4ed8}.lk.b{color:#1d4ed8;font-family:ui-monospace,Menlo,monospace;font-size:13px}.lk.b:hover{text-decoration:underline}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}.num{font-variant-numeric:tabular-nums}
+.track{height:6px;flex:1;min-width:40px;border-radius:3px;background:#f1f5f9;overflow:hidden}.fill{height:100%;background:#2563eb}
+@keyframes ti{from{transform:translate(-50%,-10px);opacity:0}to{opacity:1}}@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.ti{animation:ti .2s ease-out}.fi{animation:fi .18s ease-out}
+</style></head><body>
+<div id="app" style="max-width:1240px;margin:0 auto;padding:20px 28px 64px"></div>
+<div id="toast"></div>
+<script>
+/* ---------- handler registry: h(fn) -> index, used via data-h (click) / data-c (change) ---------- */
+const H=[];const h=f=>{H.push(f);return H.length-1};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-h]');if(t)H[+t.dataset.h]()});
+document.addEventListener('change',e=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e.target.value)});
+
+/* ---------- sample data (replace with apiClient.getSalespersons / getSalespersonBookings / getSalespersonClients) ---------- */
+const TODAY='2026-12-05';
+const add=(iso,n)=>{const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+function seed(){let z=7;const rnd=()=>{z=(z*9301+49297)%233280;return z/233280};
+const CL=['Nimali Perera','Ashan Silva','Dilini Fernando','Ruwan Jayasinghe','Sachini Wickramasinghe','Kasun Rathnayake','Tharindu Bandara','Madhavi Gunasekara','Isuru Pathirana','Chathuri Herath','Pradeep Kumara','Anusha Dissanayake','Lakmal Senanayake','Harini Amarasinghe','Janaka Wijeratne','Sewwandi Kodikara'];
+const PA=['Kamala Perera','Sunil Silva','Malini Fernando','Gamini Jayasinghe','Sriyani Wickramasinghe','Piyasena Rathnayake','Leela Bandara','Somapala Gunasekara'];
+const BS=['ACTIVE','ACTIVE','COMPLETED','COMPLETED','SCHEDULED','CANCELLED'],GS=['PAID','PAID','PENDING'];
+const P=[['Heshani Rajapaksa','Senior Salesperson','heshani@vcare.lk','077 410 2201','Active','2024-03-11',14,9],['Dinesh Karunaratne','Sales Executive','dinesh@vcare.lk','071 220 4417','Active','2024-08-19',11,7],['Amaya De Silva','Sales Executive','amaya@vcare.lk','076 330 9120','Active','2025-01-06',9,6],['Buddhika Mendis','Sales Executive','buddhika@vcare.lk','070 118 5532','Active','2025-04-22',8,5],['Rashmi Alwis','Junior Salesperson','rashmi@vcare.lk','075 902 3318','Active','2025-09-15',6,4],['Tilak Seneviratne','Sales Executive','tilak@vcare.lk','077 640 7781','Active','2025-02-03',4,3],['Gayan Liyanage','Sales Executive','gayan@vcare.lk','071 553 6609','Inactive','2024-05-27',2,2]];
+return P.map((p,i)=>{const b=[],g=[];
+for(let k=0;k<p[6];k++){const iso=i<5&&k<3?['2026-12-02','2026-12-04','2026-11-18'][k]:add('2026-06-01',Math.floor(rnd()*185));b.push({code:'BK-'+(1040+i*30+k),client:CL[Math.floor(rnd()*16)],patient:PA[Math.floor(rnd()*8)],status:BS[Math.floor(rnd()*6)],iso,amt:60000+Math.floor(rnd()*14)*15000})}
+for(let k=0;k<p[7];k++){const iso=i<5&&k<2?['2026-12-03','2026-11-12'][k]:add('2026-06-01',Math.floor(rnd()*185));const exp=add(iso,183);g.push({name:CL[Math.floor(rnd()*16)],mobile:'07'+(1+Math.floor(rnd()*8))+' '+(100+Math.floor(rnd()*899))+' '+(1000+Math.floor(rnd()*8999)),status:exp<TODAY?'EXPIRED':GS[Math.floor(rnd()*3)],iso,amt:[5000,7500,10000][Math.floor(rnd()*3)],exp,soon:exp>=TODAY&&exp<=add(TODAY,30)})}
+const cb=b.filter(x=>x.status==='ACTIVE'||x.status==='SCHEDULED').map(x=>({code:x.code,status:x.status,line:x.client+' · '+x.patient,sw:false}));
+if(i<3)cb.push({code:'BK-9'+(10+i),status:'ACTIVE',line:CL[i+3]+' · '+PA[i],sw:true});
+const cg=g.filter(x=>x.status!=='EXPIRED').map(x=>({name:x.name,status:x.status,exp:x.exp,soon:x.soon,line:x.mobile+' · reg. expires '+x.exp,sw:false}));
+if(i<2)cg.push({name:CL[i+6],status:'PAID',exp:'2027-03-0'+(i+2),soon:false,line:'077 555 100'+i+' · reg. expires 2027-03-0'+(i+2),sw:true});
+const hb=b.map(x=>({label:x.code,action:'CREDITED',iso:x.iso,amt:x.amt,cur:x.status==='ACTIVE'||x.status==='SCHEDULED',why:''})).concat([{label:'BK-8'+(20+i),action:'SWITCHED OUT',iso:'2026-11-0'+(3+i),amt:null,cur:false,why:' · Client asked for a different salesperson'}]);
+const hg=g.map(x=>({label:x.name,action:'CREDITED',iso:x.iso,amt:x.amt,cur:x.status!=='EXPIRED',why:''}));
+return{id:'s'+i,name:p[0],role:p[1],email:p[2],phone:p[3],status:p[4],joined:p[5],b,g,cb,cg,hb,hg}})}
+
+/* ---------- state ---------- */
+const S={sps:seed(),view:'list',id:null,per:'this',cf:'2026-11-01',ct:'2026-11-30',q:'',st:'Active',sk:'total',sd:-1,lim:6,tab:'b',bf:'All',rf:'All',bsort:'new',rsort:'new',bl:5,rl:5,histOpen:false,curAll:false};
+const set=p=>{Object.assign(S,p);render()};
+
+/* ---------- helpers ---------- */
+const rs=n=>'LKR '+Math.round(n).toLocaleString('en-US');
+const dd=iso=>iso?new Date(iso+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—';
+const cap=t=>t.charAt(0)+t.slice(1).toLowerCase();
+const STP={ACTIVE:'ok',COMPLETED:'info',SCHEDULED:'warn',CANCELLED:'bad',PAID:'ok',PENDING:'warn',EXPIRED:'bad',Active:'ok',Inactive:'bad'};
+let tt;const toast=m=>{clearTimeout(tt);document.getElementById('toast').innerHTML=`<div role="status" class="ti" style="position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:80;background:#0f172a;color:#f8fafc;border-radius:10px;padding:10px 16px">${m}</div>`;tt=setTimeout(()=>document.getElementById('toast').innerHTML='',2600)};
+const btn=(l,f,c='')=>`<button type="button" class="btn ${c}" data-h="${h(f)}">${l}</button>`;
+const pill=(t,c)=>`<span class="pill ${c}">${t}</span>`;
+const bar=p=>`<div class="track"><div class="fill" style="width:${p}%"></div></div>`;
+
+/* ---------- period logic (the client's requirement) ---------- */
+function range(){const m={this:['2026-12-01','2026-12-05'],prev:['2026-11-01','2026-11-30'],year:['2026-01-01','2026-12-31'],all:['','']};return S.per==='custom'?[S.cf,S.ct]:m[S.per]}
+function prevRange(r){if(S.per==='this')return['2026-11-01','2026-11-30'];if(S.per==='prev')return['2026-10-01','2026-10-31'];if(S.per==='year')return['2025-01-01','2025-12-31'];if(S.per==='all')return null;
+if(!r[0]||!r[1])return null;const len=Math.round((new Date(r[1])-new Date(r[0]))/864e5)+1;return[add(r[0],-len),add(r[0],-1)]}
+const inR=(iso,r)=>(!r[0]||iso>=r[0])&&(!r[1]||iso<=r[1]);
+function stat(sp,r){const b=sp.b.filter(x=>inR(x.iso,r)),g=sp.g.filter(x=>inR(x.iso,r));const aB=b.reduce((n,x)=>n+x.amt,0),aR=g.reduce((n,x)=>n+x.amt,0);return{b,g,nB:b.length,nR:g.length,aB,aR,total:aB+aR}}
+const CMP={this:'previous month',prev:'the month before',year:'last year',custom:'the previous period',all:''};
+function delta(cur,prev){if(prev==null||prev<=0)return'';const p=Math.round((cur-prev)/prev*100);return pill((p>=0?'+':'')+p+'% vs '+CMP[S.per],p>=0?'ok':'bad')}
+
+function periodBar(r){const label=S.per==='all'?'All time':dd(r[0])+' – '+dd(r[1]);
+const PL=[['this','This month'],['prev','Previous month'],['year','This year'],['all','All time'],['custom','Custom']];
+return `<div class="card" style="padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center">
+<div style="min-width:150px"><div class="cap">Period</div><div style="font-weight:600;margin-top:2px">${label}</div></div>
+<div class="seg">${PL.map(p=>`<button type="button" class="${S.per===p[0]?'on':''}" data-h="${h(()=>set({per:p[0],bl:5,rl:5}))}">${p[1]}</button>`).join('')}</div>
+${S.per==='custom'?`<div class="fi" style="display:flex;align-items:center;gap:8px"><input id="cf" class="field" type="date" style="width:150px;height:36px" aria-label="From date" value="${S.cf}" data-c="${h(v=>set({cf:v}))}"><span class="sub">to</span><input id="ct" class="field" type="date" style="width:150px;height:36px" aria-label="To date" value="${S.ct}" data-c="${h(v=>set({ct:v}))}"></div>`:''}
+<div class="sub" style="flex:1 1 280px;min-width:240px;line-height:1.45">${S.view==='list'?'Counts and amounts show what was credited in this period. Opening a salesperson keeps this period.':'Credited totals, breakdowns and history follow this period. The currently assigned and managed lists always show today.'}</div></div>`}
+
+/* ---------- LIST ---------- */
+function listView(r,pr){
+const all=S.sps.map(sp=>({sp,st:stat(sp,r),pt:pr?stat(sp,pr).total:null}));
+const sum=k=>all.reduce((n,d)=>n+d.st[k],0),grand=sum('total'),q=S.q.trim().toLowerCase();
+const counts={Active:all.filter(d=>d.sp.status==='Active').length,Inactive:all.filter(d=>d.sp.status==='Inactive').length,All:all.length};
+let rows=all.filter(d=>(S.st==='All'||d.sp.status===S.st)&&(!q||(d.sp.name+' '+d.sp.role+' '+d.sp.email).toLowerCase().includes(q)));
+const key={name:d=>d.sp.name.toLowerCase(),nB:d=>d.st.nB,nR:d=>d.st.nR,total:d=>d.st.total};
+rows=rows.slice().sort((a,b)=>{const x=key[S.sk](a),y=key[S.sk](b);return(x<y?-1:x>y?1:0)*S.sd});
+const ar=k=>S.sk===k?(S.sd===-1?' ↓':' ↑'):'',sortBy=k=>h(()=>set({sk:k,sd:S.sk===k?-S.sd:(k==='name'?1:-1)}));
+const prevGrand=pr?all.reduce((n,d)=>n+d.pt,0):null;
+const more=rows.length>S.lim;
+return `<div class="fi" style="display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div><h1 style="margin:0;font-size:22px;font-weight:600">Salespersons</h1><div class="sub" style="margin-top:2px">Credited at booking assignment and at registration fee payment</div></div>${btn('Export CSV',()=>toast('Exporting salespersons as CSV'))}</div>
+${periodBar(r)}
+<div class="card" style="padding:18px 24px;display:flex;flex-wrap:wrap;gap:16px 56px;align-items:flex-end">
+<div><div class="cap">Total credited</div><div style="display:flex;align-items:center;gap:10px;margin-top:4px"><span class="num" style="font-size:28px;font-weight:700">${rs(grand)}</span>${delta(grand,prevGrand)}</div></div>
+<div><div class="cap">Bookings credited</div><div style="margin-top:6px"><b class="num" style="font-size:20px">${sum('nB')}</b> <span class="sub num">· ${rs(sum('aB'))}</span></div></div>
+<div><div class="cap">Registrations credited</div><div style="margin-top:6px"><b class="num" style="font-size:20px">${sum('nR')}</b> <span class="sub num">· ${rs(sum('aR'))}</span></div></div>
+<div><div class="cap">Salespersons with credit</div><div style="margin-top:6px"><b class="num" style="font-size:20px">${all.filter(d=>d.st.total>0).length}</b> <span class="sub">of ${all.length}</span></div></div></div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+<input id="q" class="field" style="height:36px;flex:1 1 240px;max-width:320px" type="text" aria-label="Search salespersons" placeholder="Search name, role or email, then Enter" value="${S.q}" data-c="${h(v=>set({q:v,lim:6}))}">
+<div class="seg">${['Active','Inactive','All'].map(k=>`<button type="button" class="${S.st===k?'on':''}" data-h="${h(()=>set({st:k,lim:6}))}">${k} · ${counts[k]}</button>`).join('')}</div></div>
+<div class="card" style="overflow:hidden"><div style="overflow-x:auto"><div style="min-width:1060px">
+<div class="gl hd"><div>#</div><div><button type="button" data-h="${sortBy('name')}">Salesperson${ar('name')}</button></div><div>Status</div><div style="text-align:right"><button type="button" data-h="${sortBy('nB')}">Bookings${ar('nB')}</button></div><div style="text-align:right"><button type="button" data-h="${sortBy('nR')}">Registrations${ar('nR')}</button></div>
+<div style="padding-left:24px"><button type="button" data-h="${sortBy('total')}">Total credited${ar('total')}</button><div style="text-transform:none;letter-spacing:0;font-weight:500;font-size:11px;color:#64748b;margin-top:2px">Bar and % = share of the team total</div></div><div></div></div>
+${rows.slice(0,S.lim).map((d,i)=>{const pct=grand>0?d.st.total/grand*100:0,open=h(()=>set({view:'detail',id:d.sp.id,tab:'b',bf:'All',rf:'All',bl:5,rl:5,histOpen:false,curAll:false}));
+return `<div class="gl row"><div class="sub num">${i+1}</div>
+<div style="min-width:0"><button type="button" class="lk" data-h="${open}">${d.sp.name}</button><div class="sub">${d.sp.role} · ${d.sp.email}</div></div>
+<div>${pill(d.sp.status,STP[d.sp.status])}</div>
+<div style="text-align:right"><b class="num" style="color:#0f172a">${d.st.nB}</b><div class="sub num">${rs(d.st.aB)}</div></div>
+<div style="text-align:right"><b class="num" style="color:#0f172a">${d.st.nR}</b><div class="sub num">${rs(d.st.aR)}</div></div>
+<div style="padding-left:24px"><div style="display:flex;align-items:center;gap:8px"><b class="num" style="color:#0f172a;min-width:105px">${rs(d.st.total)}</b><div title="${d.sp.name} is ${Math.round(pct)}% of the team total for this period" style="display:contents">${bar(pct)}</div><span class="sub num" style="width:84px;text-align:right">${Math.round(pct)}% of team</span></div>${delta(d.st.total,d.pt)?`<div style="margin-top:3px">${delta(d.st.total,d.pt)}</div>`:''}</div>
+<div style="text-align:right"><button type="button" class="btn ghost sm" style="padding:0;width:30px" aria-label="Open salesperson" data-h="${open}">›</button></div></div>`}).join('')}
+${rows.length===0?`<div style="padding:40px;text-align:center;color:#64748b">No salespersons match. ${btn('Clear filters',()=>set({q:'',st:'All'}))}</div>`:''}
+${more?`<div style="padding:14px;text-align:center;border-bottom:1px solid #f1f5f9">${btn('Show '+Math.min(6,rows.length-S.lim)+' more',()=>set({lim:S.lim+6}))}</div>`:''}
+<div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:13px">Showing ${Math.min(rows.length,S.lim)} of ${all.length} salespersons · The bar shows each person's share of the team total credited in the selected period; the green/red chip compares their total with the previous period.</div>
+</div></div></div></div>`}
+
+/* ---------- DETAIL ---------- */
+function detailView(r,pr){
+const M=S.sps.find(x=>x.id===S.id),st=stat(M,r),pst=pr?stat(M,pr):null,isB=S.tab==='b',share=(a,t)=>t>0?a/t*100:0;
+const mo=[['Jul','2026-07-01','2026-07-31'],['Aug','2026-08-01','2026-08-31'],['Sep','2026-09-01','2026-09-30'],['Oct','2026-10-01','2026-10-31'],['Nov','2026-11-01','2026-11-30'],['Dec','2026-12-01','2026-12-31']].map(m=>({l:m[0],a:m[1],z:m[2],v:M.b.concat(M.g).filter(x=>x.iso>=m[1]&&x.iso<=m[2]).reduce((n,x)=>n+x.amt,0)}));
+const mx=Math.max(1,...mo.map(m=>m.v));
+const sortSeg=(k,key)=>`<div class="seg"><button type="button" class="${S[k]==='new'?'on':''}" data-h="${h(()=>set({[k]:'new'}))}">Newest</button><button type="button" class="${S[k]==='high'?'on':''}" data-h="${h(()=>set({[k]:'high'}))}">Highest</button></div>`;
+const chips=(arr,cur,fk,lk,cnt)=>arr.map(k=>`<button type="button" class="chip ${cur===k?'on':''}" data-h="${h(()=>set({[fk]:k,[lk]:5}))}">${k==='All'?'All':cap(k)} · ${cnt(k)}</button>`).join('');
+const ordr=(a,s)=>a.slice().sort((x,y)=>s==='new'?y.iso.localeCompare(x.iso):y.amt-x.amt);
+const curRows=isB?M.cb:M.cg,cshow=S.curAll?curRows:curRows.slice(0,3);
+const curHdr=`<div style="padding:12px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9"><div><b>${isB?'Currently assigned':'Currently managed clients'}</b> <span class="sub">· ${curRows.length} ${isB?'bookings':'clients'} · today, not filtered by period</span></div>${curRows.length>3?btn(S.curAll?'Show fewer':'Show all '+curRows.length,()=>set({curAll:!S.curAll}),'ghost sm'):''}</div>`;
+const curList=cshow.map(c=>isB
+?`<div style="display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid #f1f5f9;flex-wrap:wrap"><button type="button" class="lk b" data-h="${h(()=>toast('Opens booking '+c.code))}">${c.code}</button>${pill(cap(c.status),STP[c.status])}${c.sw?pill('Switched in','mute'):''}<span class="sub">${c.line}</span></div>`
+:`<div style="display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid #f1f5f9;flex-wrap:wrap"><button type="button" class="lk" data-h="${h(()=>toast('Opens client '+c.name))}">${c.name}</button>${pill(cap(c.status),STP[c.status])}${c.soon?pill('Expires in '+Math.round((new Date(c.exp)-new Date(TODAY))/864e5)+' days','warn'):''}${c.sw?pill('Switched in','mute'):''}<span class="sub">${c.line}</span></div>`).join('')+(curRows.length===0?`<div class="sub" style="padding:18px 20px">Nothing currently assigned.</div>`:'');
+let table;
+if(isB){const all=st.b,rows=ordr(all.filter(x=>S.bf==='All'||x.status===S.bf),S.bsort);
+table=`<div class="card" style="overflow:hidden"><div style="padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div style="font-weight:600">Sales breakdown by booking <span class="sub" style="font-weight:400">· ${all.length} in this period</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chips(['All','ACTIVE','COMPLETED','SCHEDULED','CANCELLED'],S.bf,'bf','bl',k=>all.filter(x=>k==='All'||x.status===k).length)}${sortSeg('bsort')}</div></div>
+<div style="overflow-x:auto"><div style="min-width:900px"><div class="gb hd"><div>Booking</div><div>Client / care profile</div><div>Credited on</div><div>Share</div><div style="text-align:right">Amount</div></div>
+${rows.slice(0,S.bl).map(x=>{const p=share(x.amt,st.aB);return `<div class="gb row"><div><button type="button" class="lk b" data-h="${h(()=>toast('Opens booking '+x.code))}">${x.code}</button><div style="margin-top:3px">${pill(cap(x.status),STP[x.status])}</div></div><div><div style="color:#0f172a">${x.client}</div><div class="sub">${x.patient}</div></div><div class="sub">${dd(x.iso)}</div><div style="display:flex;align-items:center;gap:8px">${bar(p)}<span class="sub num" style="width:34px;text-align:right">${Math.round(p)}%</span></div><div class="num" style="text-align:right;font-weight:600;color:#0f172a">${rs(x.amt)}</div></div>`}).join('')}
+${rows.length===0?`<div class="sub" style="padding:32px;text-align:center">No credited bookings in this period.</div>`:''}
+${rows.length>S.bl?`<div style="padding:12px;text-align:center;border-bottom:1px solid #f1f5f9">${btn('Show '+Math.min(5,rows.length-S.bl)+' more',()=>set({bl:S.bl+5}))}</div>`:''}
+<div class="gb" style="min-height:46px;background:#f8fafc;font-weight:600"><div style="grid-column:1 / 5;color:#475569">Total in this period</div><div class="num" style="text-align:right;color:#0f172a">${rs(st.aB)}</div></div></div></div></div>`}
+else{const all=st.g,rows=ordr(all.filter(x=>S.rf==='All'||x.status===S.rf),S.rsort);
+table=`<div class="card" style="overflow:hidden"><div style="padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div style="font-weight:600">Registrations breakdown by client <span class="sub" style="font-weight:400">· ${all.length} in this period</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chips(['All','PAID','PENDING','EXPIRED'],S.rf,'rf','rl',k=>all.filter(x=>k==='All'||x.status===k).length)}${sortSeg('rsort')}</div></div>
+<div style="overflow-x:auto"><div style="min-width:900px"><div class="gb hd"><div>Client</div><div>Reg. status</div><div>Credited on</div><div>Share</div><div style="text-align:right">Amount</div></div>
+${rows.slice(0,S.rl).map(x=>{const p=share(x.amt,st.aR);return `<div class="gb row"><div><button type="button" class="lk" data-h="${h(()=>toast('Opens client '+x.name))}">${x.name}</button><div class="sub">${x.mobile}</div></div><div>${pill(cap(x.status),STP[x.status])}</div><div class="sub">${dd(x.iso)}</div><div style="display:flex;align-items:center;gap:8px">${bar(p)}<span class="sub num" style="width:34px;text-align:right">${Math.round(p)}%</span></div><div class="num" style="text-align:right;font-weight:600;color:#0f172a">${rs(x.amt)}</div></div>`}).join('')}
+${rows.length===0?`<div class="sub" style="padding:32px;text-align:center">No credited registrations in this period.</div>`:''}
+${rows.length>S.rl?`<div style="padding:12px;text-align:center;border-bottom:1px solid #f1f5f9">${btn('Show '+Math.min(5,rows.length-S.rl)+' more',()=>set({rl:S.rl+5}))}</div>`:''}
+<div class="gb" style="min-height:46px;background:#f8fafc;font-weight:600"><div style="grid-column:1 / 5;color:#475569">Total in this period</div><div class="num" style="text-align:right;color:#0f172a">${rs(st.aR)}</div></div></div></div></div>`}
+const hl=(isB?M.hb:M.hg).filter(x=>inR(x.iso,r)).sort((a,b)=>b.iso.localeCompare(a.iso));
+const hist=`<div class="card" style="overflow:hidden"><button type="button" aria-expanded="${S.histOpen}" data-h="${h(()=>set({histOpen:!S.histOpen}))}" style="width:100%;background:none;border:0;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;text-align:left"><span style="font-weight:600">${isB?'Booking assignment history':'Client assignment history'} <span class="sub" style="font-weight:400">· ${hl.length} records in this period</span></span><span class="btn ghost sm" style="pointer-events:none">${S.histOpen?'Hide':'Show'}</span></button>
+${S.histOpen?`<div class="fi">${hl.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 20px;border-top:1px solid #f1f5f9"><div><span style="font-weight:600;color:#0f172a">${x.label}</span> <span class="pill ${x.action==='CREDITED'?'info':'mute'}" style="margin-left:6px">${x.action}</span>${x.cur?' <span class="pill ok">Current</span>':''}<div class="sub">${dd(x.iso)}${x.why}</div></div><div class="num" style="font-weight:600;color:#0f172a">${x.amt==null?'—':rs(x.amt)}</div></div>`).join('')}${hl.length===0?`<div class="sub" style="padding:18px 20px;border-top:1px solid #f1f5f9">No history in this period.</div>`:''}</div>`:''}</div>`;
+return `<div class="fi" style="display:flex;flex-direction:column;gap:16px">
+<div>${btn('← Salespersons',()=>set({view:'list'}),'ghost sm')}</div>
+<div class="card" style="padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:16px"><div style="width:48px;height:48px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-weight:700;display:flex;align-items:center;justify-content:center">${M.name.split(' ').map(w=>w[0]).slice(0,2).join('')}</div>
+<div style="flex:1 1 260px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="margin:0;font-size:20px;font-weight:600">${M.name}</h1>${pill(M.status,STP[M.status])}</div><div class="sub" style="margin-top:2px">${M.role} · ${M.email} · ${M.phone} · Joined ${dd(M.joined)}</div></div>
+<div style="display:flex;gap:8px">${btn('Call',()=>toast('Calling '+M.phone),'sm')}${btn('WhatsApp',()=>toast('Opening WhatsApp chat'),'sm')}${btn('Email',()=>toast('Composing an email to '+M.email),'sm')}</div></div>
+${periodBar(r)}
+<div class="card" style="padding:18px 24px;display:flex;flex-wrap:wrap;gap:16px 48px;align-items:flex-end">
+<div><div class="cap">Total credited</div><div style="display:flex;align-items:center;gap:10px;margin-top:4px"><span class="num" style="font-size:28px;font-weight:700">${rs(st.total)}</span>${delta(st.total,pst?pst.total:null)}</div></div>
+<div><div class="cap">Bookings credited</div><div style="margin-top:6px"><b class="num" style="font-size:20px">${st.nB}</b> <span class="sub num">· ${rs(st.aB)}</span></div></div>
+<div><div class="cap">Registrations credited</div><div style="margin-top:6px"><b class="num" style="font-size:20px">${st.nR}</b> <span class="sub num">· ${rs(st.aR)}</span></div></div>
+<div><div class="cap">Average per booking</div><div class="num" style="font-size:20px;font-weight:700;margin-top:6px">${rs(st.nB?st.aB/st.nB:0)}</div></div>
+<div><div class="cap">Average per registration</div><div class="num" style="font-size:20px;font-weight:700;margin-top:6px">${rs(st.nR?st.aR/st.nR:0)}</div></div></div>
+<div class="card" style="padding:16px 20px"><div style="display:flex;justify-content:space-between;align-items:center"><div class="cap">Credited per month · click a month to filter</div><div class="sub">Bookings + registrations</div></div>
+<div style="display:flex;gap:12px;align-items:flex-end;margin-top:10px;height:96px">${mo.map(m=>{const inside=(!r[0]||m.z>=r[0])&&(!r[1]||m.a<=r[1]);return `<button type="button" aria-label="Filter to ${m.l}" data-h="${h(()=>set({per:'custom',cf:m.a,ct:m.z}))}" style="flex:1;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><span class="sub num" style="font-size:11px">${m.v?Math.round(m.v/1000)+'k':'0'}</span><span style="display:block;width:100%;max-width:56px;border-radius:4px 4px 0 0;height:${Math.max(3,m.v/mx*52)}px;background:${inside?'#2563eb':'#cbd5e1'}"></span><span style="font-size:12px;font-weight:600;color:#475569">${m.l}</span></button>`}).join('')}</div></div>
+<div class="seg" style="width:fit-content"><button type="button" class="${isB?'on':''}" data-h="${h(()=>set({tab:'b',histOpen:false,curAll:false}))}">Bookings · ${st.nB} · ${rs(st.aB)}</button><button type="button" class="${!isB?'on':''}" data-h="${h(()=>set({tab:'r',histOpen:false,curAll:false}))}">Registrations · ${st.nR} · ${rs(st.aR)}</button></div>
+<div class="card" style="overflow:hidden">${curHdr}${curList}</div>
+${table}${hist}</div>`}
+
+/* ---------- render (rebuilds DOM, restores focus + caret by id) ---------- */
+function render(){H.length=0;const a=document.activeElement,fid=a&&a.id,pos=a&&a.selectionStart;
+const r=range(),pr=prevRange(r);
+document.getElementById('app').innerHTML=S.view==='list'?listView(r,pr):detailView(r,pr);
+if(fid){const el=document.getElementById(fid);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}}}
+render();
+</script></body></html>

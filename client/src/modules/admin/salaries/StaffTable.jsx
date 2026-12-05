@@ -5,12 +5,12 @@ import StaffSheetsPanel from './StaffSheetsPanel';
 import { btn, cx } from './drawerUi';
 import { fmt, fmtDate, num, bankIssue, isUnsent } from './salaryUtils';
 
-// checkbox | staff | to pay | earned | paid | last paid | bank | sheets | action
-const COLS = '36px minmax(200px,1.5fr) 140px 140px 140px 100px 170px 150px 64px';
+// checkbox | staff | to pay | days worked | earned | paid | last paid | bank | sheets | action
+const COLS = '36px minmax(200px,1.5fr) 140px 90px 140px 140px 100px 170px 150px 64px';
 const GRID = { display: 'grid', gridTemplateColumns: COLS, columnGap: 12, alignItems: 'center', padding: '0 20px' };
 
-const HEAD = ['Staff member', 'To pay', 'Earned', 'Paid', 'Last paid', 'Bank account', 'Salary sheets'];
-const RIGHT = new Set(['To pay', 'Earned', 'Paid']);
+const HEAD = ['Staff member', 'To pay', 'Days worked', 'Earned', 'Paid', 'Last paid', 'Bank account', 'Salary sheets'];
+const RIGHT = new Set(['To pay', 'Days worked', 'Earned', 'Paid']);
 
 export function StaffTableSkeleton() {
   return (
@@ -19,7 +19,7 @@ export function StaffTableSkeleton() {
         <div key={i} style={{ ...GRID, minHeight: 64 }} className="border-b border-slate-100">
           <div className="w-4 h-4 rounded bg-slate-100 animate-pulse" />
           <div className="space-y-1.5"><div className="h-3.5 w-40 rounded bg-slate-100 animate-pulse" /><div className="h-3 w-24 rounded bg-slate-100 animate-pulse" /></div>
-          {Array.from({ length: 3 }).map((__, j) => <div key={j} className="h-3.5 w-20 rounded bg-slate-100 animate-pulse ml-auto" />)}
+          {Array.from({ length: 4 }).map((__, j) => <div key={j} className="h-3.5 w-20 rounded bg-slate-100 animate-pulse ml-auto" />)}
           <div className="h-3 w-16 rounded bg-slate-100 animate-pulse" />
           <div className="h-3.5 w-28 rounded bg-slate-100 animate-pulse" />
           <div className="h-7 w-24 rounded bg-slate-100 animate-pulse" />
@@ -44,7 +44,7 @@ export default function StaffTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[1280px]">
+      <div className="min-w-[1380px]">
         <div style={{ ...GRID, minHeight: 40 }} className="bg-slate-50 border-y border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500">
           <div><Check on={allSelected} label="Select all staff in view" onClick={onToggleAll} /></div>
           {HEAD.map(h => <div key={h} className={RIGHT.has(h) ? 'text-right' : ''}>{h}</div>)}
@@ -79,6 +79,7 @@ export default function StaffTable({
                     {net < 0 ? `Owes ${fmt(-net)}` : net > 0 && net !== toPay ? `Total owed ${fmt(net)}` : ''}
                   </div>
                 </div>
+                <div className="text-right tabular-nums">{s.days_worked ?? '—'}</div>
                 <div className="text-right tabular-nums">{fmt(s.earned_in_period)}</div>
                 <div className="text-right tabular-nums">{fmt(s.paid_in_period)}</div>
                 <div className="text-[13px] text-slate-500">{s.last_paid_at ? fmtDate(s.last_paid_at) : '—'}</div>
@@ -131,6 +132,7 @@ export default function StaffTable({
           <div />
           <div className="text-slate-600">{totals.count} staff in view</div>
           <div className="text-right tabular-nums text-amber-700">{fmt(totals.toPay)}</div>
+          <div className="text-right tabular-nums">{totals.days}</div>
           <div className="text-right tabular-nums">{fmt(totals.earned)}</div>
           <div className="text-right tabular-nums">{fmt(totals.paid)}</div>
           <div /><div /><div /><div />

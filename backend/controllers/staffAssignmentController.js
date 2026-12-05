@@ -707,10 +707,10 @@ exports.assignStaffToBooking = async (req, res) => {
       await db.query(`UPDATE bookings SET repeat_days = $2 WHERE booking_id = $1`, [booking_id, repeatDays]);
     }
 
-    // Optional: credit the salesperson who brought this booking in. Idempotent and
+    // Credit the client's salesperson (or, if the client has none, the one picked here). Idempotent and
     // best-effort — a credit failure must not undo a successful staff assignment.
     let salespersonCredit = null;
-    if (salesperson_id) {
+    {
       try {
         salespersonCredit = await creditSalespersonForBooking(db, {
           booking_id,
@@ -724,7 +724,7 @@ exports.assignStaffToBooking = async (req, res) => {
             actionType: 'SALESPERSON_CREDITED',
             entityType: 'booking',
             entityId: String(booking_id),
-            details: { booking_id, salesperson_id, credited_amount: salespersonCredit.credited_amount },
+            details: { booking_id, salesperson_id: salespersonCredit.assignment.salesperson_id, credited_amount: salespersonCredit.credited_amount },
           }).catch((e) => console.error('[Salesperson] activity log error:', e.message));
         }
       } catch (e) {
