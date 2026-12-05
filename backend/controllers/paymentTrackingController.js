@@ -14,6 +14,7 @@ const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
 const { creditClientWallet, settleQuoteBookingFromWallet } = require('../services/walletService');
 const { reconcileBookingDays } = require('../services/dayAllocation');
+const { releaseClosedBookingSurplus } = require('../services/bookingSurplus');
 const { payFromWallet } = require('../services/walletPayments');
 const bookingQuotes = require('../services/bookingQuotes');
 
@@ -1505,6 +1506,8 @@ const recordBookingPayment = async (req, res) => {
     const remaining_balance = parseFloat(booking.total_amount || 0) - new_total;
 
     await reconcileBookingDays(client, booking_id);
+    // Paying more than a finished booking owes: the excess belongs in the wallet.
+    await releaseClosedBookingSurplus(client, booking_id);
 
     await client.query('COMMIT');
 

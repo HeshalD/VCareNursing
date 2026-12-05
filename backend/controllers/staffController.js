@@ -929,7 +929,7 @@ exports.getAttendanceCalendar = async (req, res) => {
                 SELECT
                     attendance_id, booking_id, assignment_id, service_date::text as service_date,
                     in_time, out_time, hours_served, entry_mode, salary_status, salary_amount,
-                    decided_by_name, decided_at, notes, shift_slot_id, reschedule_id
+                    decided_by_name, decided_at, notes, shift_slot_id, reschedule_id, corrected_at
                 FROM staff_daily_attendance
                 WHERE staff_profile_id = $1
                 ORDER BY service_date ASC

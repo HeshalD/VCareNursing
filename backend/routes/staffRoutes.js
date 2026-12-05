@@ -453,8 +453,23 @@ router.get(
 router.get(
   '/:staff_profile_id/salary-days',
   protect,
-  requirePermission('ATTENDANCE_REVOKE'),
+  // Preview for both deleting and correcting, so either permission opens it.
+  async (req, res, next) => {
+    try {
+      if (await userHasPermission(req.user, 'BOOKING_CORRECT_AMOUNT')) return next();
+      return requirePermission('ATTENDANCE_REVOKE')(req, res, next);
+    } catch (err) {
+      return next(err);
+    }
+  },
   dailyAttendanceController.listStaffPaidSalaryDays
+);
+
+router.post(
+  '/:staff_profile_id/salary-days/correct',
+  protect,
+  requirePermission('BOOKING_CORRECT_AMOUNT'),
+  dailyAttendanceController.correctStaffSalaryDays
 );
 
 router.post(

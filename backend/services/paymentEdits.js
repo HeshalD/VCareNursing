@@ -26,6 +26,7 @@
 // the edited rows automatically.
 
 const db = require('../config/db');
+const { hasReleasedSurplus } = require('./bookingSurplus');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { creditClientWallet } = require('./walletService');
 const { reconcileBookingDays } = require('./dayAllocation');
@@ -330,6 +331,9 @@ async function editBookingPayment(client, { receipt, changes, newTotal, actor, r
   );
   if (txRes.rows.length === 0 || num(txRes.rows[0].gap) > 120) {
     fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be edited.');
+  }
+  if (await hasReleasedSurplus(client, txRes.rows[0].transaction_id)) {
+    fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be edited here.');
   }
 
   await client.query(
@@ -1068,6 +1072,9 @@ async function deleteBookingPayment(client, { receipt, effects }) {
   );
   if (txRes.rows.length === 0 || num(txRes.rows[0].gap) > 120) {
     fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be deleted.');
+  }
+  if (await hasReleasedSurplus(client, txRes.rows[0].transaction_id)) {
+    fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be deleted here.');
   }
   await client.query('DELETE FROM booking_payment_tracking WHERE booking_payment_id = $1', [bpt.booking_payment_id]);
   await client.query('DELETE FROM transactions WHERE transaction_id = $1', [txRes.rows[0].transaction_id]);

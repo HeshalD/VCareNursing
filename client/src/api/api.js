@@ -1399,6 +1399,13 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff/${staffProfileId}/salary-days?${qs}`);
   }
 
+  async correctStaffSalaryDays(staffProfileId, { items, reason }) {
+    return this.request(`/staff/${staffProfileId}/salary-days/correct`, {
+      method: 'POST',
+      body: JSON.stringify({ items, reason }),
+    });
+  }
+
   async revokeStaffSalaryRange(staffProfileId, { dates, from, to, reason, password }) {
     return this.request(`/staff/${staffProfileId}/salary-days/revoke`, {
       method: 'POST',

@@ -89,10 +89,11 @@ const hatchedBar = (color) =>
 //                        the resume date read as available/off, and from the resume date onward this staff reads
 //                        as assigned back to that booking (open-ended unless scheduled_end_date caps it), even
 //                        though the real booking_staff_assignments row doesn't exist yet.
-const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords = [], reschedules = [], leaveDays = [], pendingResumptions = [], interactive = true, onDeleteSalaries }) => {
+const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords = [], reschedules = [], leaveDays = [], pendingResumptions = [], interactive = true, onDeleteSalaries, onCorrectSalaries }) => {
+  const canSelect = Boolean(onDeleteSalaries || onCorrectSalaries);
   const [monthOffset, setMonthOffset] = useState(0);
-  // Select mode (only when the parent passes onDeleteSalaries): clicking a day with a
-  // paid shift toggles it instead of opening the booking, then "Delete salaries" hands
+  // Select mode (only when the parent passes a salary action): clicking a day with a
+  // paid shift toggles it instead of opening the booking, then the action button hands
   // the picked ISO dates to the parent.
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDates, setSelectedDates] = useState([]);
@@ -396,7 +397,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
           <p className="text-sm text-[#6F6A60] mt-1">Each block is one calendar day; multiple shifts on the same day stack as separate bars. Colour shows the booking.</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {onDeleteSalaries && (
+          {canSelect && (
             <button
               onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
               className="px-2.5 h-8 rounded-lg border text-xs font-semibold transition"
@@ -443,13 +444,24 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
             {selectedDates.length > 0 && (
               <button onClick={() => setSelectedDates([])} className="text-xs font-semibold text-rose-700 hover:underline">Clear</button>
             )}
-            <button
-              disabled={selectedDates.length === 0}
-              onClick={() => { onDeleteSalaries(selectedDates); exitSelectMode(); }}
-              className="px-3 h-8 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 disabled:opacity-50 transition"
-            >
-              Delete salaries
-            </button>
+            {onCorrectSalaries && (
+              <button
+                disabled={selectedDates.length === 0}
+                onClick={() => { onCorrectSalaries(selectedDates); exitSelectMode(); }}
+                className="px-3 h-8 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500 disabled:opacity-50 transition"
+              >
+                Correct amounts
+              </button>
+            )}
+            {onDeleteSalaries && (
+              <button
+                disabled={selectedDates.length === 0}
+                onClick={() => { onDeleteSalaries(selectedDates); exitSelectMode(); }}
+                className="px-3 h-8 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 disabled:opacity-50 transition"
+              >
+                Delete salaries
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -583,6 +595,9 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                         </span>
                         {cell.isWork && cell.isLeave && (
                           <span className="text-[8px] font-bold leading-none px-1 py-[1px] rounded" style={{ background: '#E9DDF0', color: '#7A4A94' }} title="On approved leave">L</span>
+                        )}
+                        {shifts.some((s) => s.record?.corrected_at) && (
+                          <span className="text-[8px] font-bold leading-none px-1 py-[1px] rounded" style={{ background: '#DBEAFE', color: '#1D4ED8' }} title="Salary amount edited">E</span>
                         )}
                         {cell.endingShift && (
                           <span className="text-[8px] font-bold leading-none px-1 py-[1px] rounded" style={{ background: '#FDE2E1', color: '#A23A3A' }} title="Booking ends">END</span>
@@ -723,6 +738,9 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                                         <span className="text-[10px] text-[#8E887E]">{ENTRY_MODE_LABEL[s.record.entry_mode] || s.record.entry_mode} entry</span>
                                       )}
                                     </div>
+                                    {s.record?.corrected_at && (
+                                      <div className="text-[10px] mt-1" style={{ color: '#A9C8E6' }}>Amount edited on {fmtShort(new Date(s.record.corrected_at))}</div>
+                                    )}
                                     {s.record?.decided_by_name && (
                                       <div className="text-[10px] text-[#8E887E] mt-1">by {s.record.decided_by_name}</div>
                                     )}
@@ -793,6 +811,9 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
         ))}
         <div className="flex items-center gap-1.5 text-sm text-[#4A463E] font-semibold">
           <span className="w-3 h-3 rounded-sm inline-block" style={{ background: STATUS_META.leave.bar }} />On leave
+        </div>
+        <div className="flex items-center gap-1.5 text-sm text-[#4A463E] font-semibold">
+          <span className="text-[8px] font-bold leading-none px-1 py-[2px] rounded" style={{ background: '#DBEAFE', color: '#1D4ED8' }}>E</span>Salary edited
         </div>
         <div className="flex items-center gap-1.5 text-sm text-[#4A463E] font-semibold">
           <span className="text-[8px] font-bold leading-none px-1 py-[2px] rounded" style={{ background: '#FDE2E1', color: '#A23A3A' }}>END</span>Booking ends

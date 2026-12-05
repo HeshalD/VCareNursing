@@ -5,6 +5,7 @@
 
 const { bookingChargeSql, refundedReversalSql } = require('./clientFinancials');
 const { drawWalletForBooking } = require('./walletService');
+const { releaseClosedBookingSurplus } = require('./bookingSurplus');
 
 const getBookingFinancialTotals = async (client, booking_id) => {
     const result = await client.query(
@@ -122,7 +123,7 @@ const getBookingSettlementSnapshot = async (client, booking_id, targetDateInput 
 // rather than meaning "do nothing".
 const VALID_BOOKING_SETTLEMENT_ACTIONS = ['WALLET_DEPOSIT', 'BANK_REFUND', 'NO_REFUND'];
 
-const applyBookingSettlement = async (client, booking, settlementAction, settlementNote, reason, actorLabel) => {
+const settleEarmark = async (client, booking, settlementAction, settlementNote, reason, actorLabel) => {
     // What the client prepaid for this booking and never consumed. Under the lazy
     // wallet model this is exactly bookings.wallet_earmarked — the money is sitting
     // in the shared wallet reserved for this booking (see services/walletService.js).
@@ -204,6 +205,14 @@ const applyBookingSettlement = async (client, booking, settlementAction, settlem
         settlement_action: settlementAction,
         settlement_notes: settlementNotes
     };
+};
+
+// Ends a booking's money position: settles its reservation as the admin chose, then returns
+// anything paid directly onto the booking beyond its charges to the wallet.
+const applyBookingSettlement = async (client, booking, ...args) => {
+    const result = await settleEarmark(client, booking, ...args);
+    const surplus_released = await releaseClosedBookingSurplus(client, booking.booking_id);
+    return { ...result, surplus_released };
 };
 
 module.exports = {

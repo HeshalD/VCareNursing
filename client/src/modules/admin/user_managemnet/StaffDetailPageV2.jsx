@@ -59,6 +59,7 @@ import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import StaffCareTimeline from './StaffCareTimeline';
+import SalaryCorrectModal from './SalaryCorrectModal';
 import StaffPayoutsTab from './StaffPayoutsTab';
 import StaffSwitcherSidebar from './StaffSwitcherSidebar';
 import { dotForAction, ROLE_DOT, fmt as fmtActivityDate, ACTION_TYPE_OPTIONS as ACTIVITY_ACTION_TYPES } from '../activity_log/activityLogConstants';
@@ -686,6 +687,8 @@ const StaffDetailPageV2 = () => {
   const [recruiterError, setRecruiterError] = useState('');
   const emptySalaryDelete = { isOpen: false, dates: [], from: '', to: '', reason: '', password: '', days: [], total: 0, previewLoading: false, previewed: false, submitting: false, error: '' };
   const [salaryDelete, setSalaryDelete] = useState(emptySalaryDelete);
+  // Dates picked on the care timeline for amount correction (null = modal closed).
+  const [salaryCorrectDates, setSalaryCorrectDates] = useState(null);
 
   const profile = detail?.profile || {};
   const overviewEarnings = detail?.earnings || {};
@@ -1469,6 +1472,7 @@ const StaffDetailPageV2 = () => {
       leaveDays={leaveSummary.approved_leaves}
       pendingResumptions={attendanceCalendar.pendingResumptions}
       onDeleteSalaries={hasPermission('ATTENDANCE_REVOKE') ? openSalaryDeleteForDates : undefined}
+      onCorrectSalaries={hasPermission('BOOKING_CORRECT_AMOUNT') ? (dates) => setSalaryCorrectDates([...dates].sort()) : undefined}
     />
   );
 
@@ -3418,6 +3422,16 @@ const StaffDetailPageV2 = () => {
       <div className="min-w-0 flex-1">
       {renderBankModal()}
       {renderSalaryDeleteModal()}
+      {salaryCorrectDates && (
+        <SalaryCorrectModal
+          staffProfileId={staffProfileId}
+          staffName={profile.full_name}
+          dates={salaryCorrectDates}
+          run={runAdminRequest}
+          onClose={() => setSalaryCorrectDates(null)}
+          onDone={() => { setSalaryCorrectDates(null); loadPage(); }}
+        />
+      )}
       {renderEditProfileModal()}
 
       {/* HEADER ROW */}

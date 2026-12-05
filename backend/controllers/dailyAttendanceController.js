@@ -1524,6 +1524,8 @@ exports.listStaffPaidSalaryDays = async (req, res) => {
         const result = await db.query(
             `SELECT sda.attendance_id, sda.service_date::text AS service_date, sda.booking_id, b.booking_code,
                     sda.salary_amount, sda.shift_slot_id,
+                    (SELECT COALESCE(ss.label, 'Shift ' || ss.shift_number) FROM booking_shift_slots ss
+                      WHERE ss.shift_slot_id = sda.shift_slot_id) AS shift_label,
                     NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name
              FROM staff_daily_attendance sda
              JOIN bookings b ON b.booking_id = sda.booking_id
@@ -1539,6 +1541,75 @@ exports.listStaffPaidSalaryDays = async (req, res) => {
     } catch (error) {
         console.error('List staff paid salary days error:', error);
         res.status(500).json({ status: 'error', message: 'Failed to load paid salary days' });
+    }
+};
+
+/**
+ * @route   POST /api/staff/:staff_profile_id/salary-days/correct
+ * @desc    Restate the salary on specific paid shifts of one staff member, across
+ *          bookings, each with its own amount. All or nothing.
+ * @body    items: [{ attendance_id, new_amount }], reason
+ * @access  Private (BOOKING_CORRECT_AMOUNT)
+ */
+exports.correctStaffSalaryDays = async (req, res) => {
+    const { staff_profile_id } = req.params;
+    const { items, reason } = req.body;
+
+    if (!Array.isArray(items) || items.length === 0 || items.length > 366) {
+        return res.status(400).json({ status: 'error', message: 'Provide between 1 and 366 days to correct' });
+    }
+    const amountById = new Map(items.map(i => [String(i?.attendance_id), i?.new_amount]));
+    if (amountById.size !== items.length
+        || [...amountById.values()].some(v => v === '' || v === null || !Number.isFinite(Number(v)) || Number(v) < 0)) {
+        return res.status(400).json({ status: 'error', message: 'Each day needs one amount of 0 or more' });
+    }
+    if (!reason || !String(reason).trim()) {
+        return res.status(400).json({ status: 'error', message: 'A reason is required' });
+    }
+
+    const client = await db.pool.connect();
+    try {
+        await client.query('BEGIN');
+        // Scoped to this staff member, so an id belonging to someone else is rejected.
+        const rows = await client.query(
+            `SELECT attendance_id, booking_id FROM staff_daily_attendance
+             WHERE staff_profile_id = $1 AND attendance_id::text = ANY($2::text[])
+             ORDER BY service_date, attendance_id
+             FOR UPDATE`,
+            [staff_profile_id, [...amountById.keys()]]
+        );
+        if (rows.rows.length !== amountById.size) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ status: 'error', message: 'Some of those days do not belong to this staff member' });
+        }
+
+        const actorName = await getDeciderName(req.user?.user_id);
+        const appliedByBooking = new Map();
+        const applied = [];
+        for (const row of rows.rows) {
+            const result = await correctSalaryAmount(client, {
+                booking_id: row.booking_id, attendance_id: row.attendance_id,
+                new_amount: amountById.get(String(row.attendance_id)), reason: String(reason).trim(),
+                actorUserId: req.user?.user_id || null, actorName,
+            });
+            if (!result.changed) continue;
+            applied.push(result);
+            if (!appliedByBooking.has(row.booking_id)) appliedByBooking.set(row.booking_id, []);
+            appliedByBooking.get(row.booking_id).push(result);
+        }
+        await client.query('COMMIT');
+
+        for (const [booking_id, list] of appliedByBooking) logCorrections(req, booking_id, list);
+        res.json({ status: 'success', data: { applied, net_delta: applied.reduce((s, a) => s + a.delta, 0) } });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        }
+        console.error('Correct staff salary days error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to correct the salaries' });
+    } finally {
+        client.release();
     }
 };
 
