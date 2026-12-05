@@ -4647,6 +4647,9 @@ async function migrateBookingQuotations() {
     LEFT JOIN patient_profiles pp ON pp.patient_id = b.patient_id
     WHERE q.request_id IS NULL AND q.quote_purpose = 'BOOKING' AND q.quote_type = 'SERVICE'
   `);
+
+  // One definition of "salary earned" (reversals netted, day worked) — see services/salaryLedger.js.
+  await db.query(require('./services/salaryLedger').SALARY_LEDGER_VIEW_SQL);
 }
 
 // Upserts the curated city list. Idempotent: re-running refreshes name/coordinates

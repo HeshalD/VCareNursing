@@ -5,7 +5,8 @@
  * the amount paid to that booking is credited ONCE to the salesperson who brought
  * the booking in, and their "bookings brought" count is incremented by 1. A booking
  * follows its client's salesperson: when the client has one, that person is used
- * whatever was picked, and setting/switching the client's moves their bookings. Both the
+ * whatever was picked, and setting/switching the client's moves their bookings. When the
+ * client has none, the one picked for a booking becomes the client's too. Both the
  * credited amount and the count are PERMANENT — they stay with the original
  * (origin) salesperson forever and never move.
  *
@@ -34,6 +35,20 @@ class SalespersonError extends Error {
 }
 
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
+
+/** A salesperson picked for a booking becomes the client's too, if the client has none. */
+async function adoptForClient(executor, { booking_id, salesperson_id, assigned_by }) {
+  const res = await executor.query(
+    `SELECT b.client_id FROM bookings b
+     WHERE b.booking_id = $1
+       AND NOT EXISTS (SELECT 1 FROM client_salesperson_assignments c WHERE c.client_id = b.client_id AND c.is_current)`,
+    [booking_id]
+  );
+  if (!res.rows.length) return;
+  // Required here: clientSalespersonService requires this module.
+  const { creditSalespersonForRegistration } = require('./clientSalespersonService');
+  await creditSalespersonForRegistration(executor, { client_id: res.rows[0].client_id, salesperson_id, assigned_by });
+}
 
 /**
  * Credit the booking's paid amount to a salesperson and mark them current + origin.
@@ -131,6 +146,8 @@ async function creditSalespersonForBooking(executor, { booking_id, salesperson_i
     [salesperson_id, creditedAmount]
   );
 
+  await adoptForClient(executor, { booking_id, salesperson_id, assigned_by });
+
   return {
     credited: true,
     credited_amount: creditedAmount,
@@ -186,6 +203,8 @@ async function switchBookingSalesperson(executor, { booking_id, new_salesperson_
      RETURNING id, booking_id, salesperson_id, is_current, is_origin, action, switch_reason, assigned_at`,
     [booking_id, new_salesperson_id, switch_reason || null, assigned_by || null]
   );
+
+  await adoptForClient(executor, { booking_id, salesperson_id: new_salesperson_id, assigned_by });
 
   return {
     switched: true,

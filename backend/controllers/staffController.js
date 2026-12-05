@@ -5,6 +5,7 @@ const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
 const { sendSms } = require('../utils/sms');
 const { logActivity } = require('../utils/activityLogger');
+const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal } = require('../services/salaryLedger');
 const { transactionEditColumns } = require('../utils/editedAmount');
 const { generateAndUploadSalarySheet } = require('../utils/salaryPdf');
 const { creditRecruiterForStaff } = require('../services/recruiterService');
@@ -48,48 +49,14 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     const staff = staffRes.rows[0];
 
     const params = [staffProfileId];
-    let joinMonthFilter = '';   // for queries where transactions is aliased as "t"
-    let plainMonthFilter = '';  // for standalone queries with no alias
+    let plainMonthFilter = '';
     if (monthYear) {
         params.push(monthYear.year, monthYear.month);
-        const yi = params.length - 1;
-        const mi = params.length;
-        joinMonthFilter  = `AND EXTRACT(YEAR FROM t.created_at) = $${yi} AND EXTRACT(MONTH FROM t.created_at) = $${mi}`;
-        plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $${yi} AND EXTRACT(MONTH FROM created_at) = $${mi}`;
+        plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3`;
     }
 
-    const breakdownRes = await db.query(`
-        SELECT
-            bsa.booking_id, b.booking_code,
-            bsa.service_start_date, bsa.service_end_date, bsa.daily_rate,
-            NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
-            NULLIF(CONCAT_WS(' ', NULLIF(pp.honorific, ''), pp.full_name), '') AS patient_name,
-            COALESCE(json_agg(
-                json_build_object(
-                            'date', t.created_at::date, 'amount', t.amount,
-                            'original_amount', t.original_amount, 'edited_at', t.edited_at,
-                            'edited_by_name', t.edited_by_name, 'edit_reason', t.edit_reason,
-                            'edit_count', t.edit_count
-                        )
-                ORDER BY t.created_at
-            ) FILTER (WHERE t.transaction_id IS NOT NULL), '[]'::json) AS daily_entries,
-            COALESCE(SUM(t.amount), 0) AS total_salary_earned
-        FROM booking_staff_assignments bsa
-        JOIN bookings b ON bsa.booking_id = b.booking_id
-        LEFT JOIN client_profiles cp ON b.client_id = cp.client_profile_id
-        LEFT JOIN patient_profiles pp ON b.patient_id = pp.patient_id
-        LEFT JOIN transactions t
-            ON t.staff_profile_id = bsa.staff_profile_id
-            AND t.booking_id = bsa.booking_id
-            AND t.category = 'STAFF_SALARY'
-            ${joinMonthFilter}
-        WHERE bsa.staff_profile_id = $1
-        GROUP BY bsa.assignment_id, bsa.booking_id, b.booking_code,
-                 bsa.service_start_date, bsa.service_end_date, bsa.daily_rate,
-                 cp.honorific, cp.full_name, pp.honorific, pp.full_name
-        HAVING COALESCE(SUM(t.amount), 0) > 0
-        ORDER BY bsa.service_start_date DESC
-    `, params);
+    // Salary goes by the day worked; bonuses/deductions/advances by the date made.
+    const breakdownRes = { rows: await getSalaryBreakdown(db, staffProfileId, monthYear || {}) };
 
     const deductionsRes = await db.query(`
         SELECT amount, notes AS reason, created_at
@@ -129,16 +96,16 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     // Outstanding balance carried over from all months before the selected one
     let previous_leftover = 0;
     if (monthYear) {
-        const [preTxnRes, prePayRes] = await Promise.all([
+        const [preSalary, preTxnRes, prePayRes] = await Promise.all([
+            getSalaryEarnedBefore(db, staffProfileId, monthYear.year, monthYear.month),
             db.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
                 FROM transactions
                 WHERE staff_profile_id = $1
-                  AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+                  AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
                   AND (
                       EXTRACT(YEAR  FROM created_at)::int < $2
                    OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
@@ -156,7 +123,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
             `, [staffProfileId, monthYear.year, monthYear.month]),
         ]);
         const pre = preTxnRes.rows[0];
-        previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
+        previous_leftover = Math.round((parseFloat(preSalary) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
     }
 
     const now = new Date();
@@ -248,23 +215,10 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     const lkrFmt = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 2 });
 
     const params = [payout.staff_profile_id, monthYear.year, monthYear.month];
-    const joinMonthFilter = `AND EXTRACT(YEAR FROM t.created_at) = $2 AND EXTRACT(MONTH FROM t.created_at) = $3`;
     const plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3`;
 
-    const [breakdownRes, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
-        db.query(`
-            SELECT COALESCE(SUM(t.amount), 0) AS total_salary_earned
-            FROM booking_staff_assignments bsa
-            JOIN bookings b ON bsa.booking_id = b.booking_id
-            LEFT JOIN transactions t
-                ON t.staff_profile_id = bsa.staff_profile_id
-                AND t.booking_id = bsa.booking_id
-                AND t.category = 'STAFF_SALARY'
-                ${joinMonthFilter}
-            WHERE bsa.staff_profile_id = $1
-            GROUP BY bsa.assignment_id
-            HAVING COALESCE(SUM(t.amount), 0) > 0
-        `, params),
+    const [breakdownRows, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
+        getSalaryBreakdown(db, payout.staff_profile_id, monthYear),
         db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_DEDUCTION' ${plainMonthFilter} ORDER BY created_at`, params),
         db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_ADVANCE' ${plainMonthFilter} ORDER BY created_at`, params),
         db.query(`SELECT amount FROM transactions WHERE staff_profile_id = $1 AND category = 'STAFF_BONUS' ${plainMonthFilter} ORDER BY created_at`, params),
@@ -279,16 +233,16 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
         ORDER BY paid_at
     `, [payout.staff_profile_id, monthYear.year, monthYear.month, staffPaymentId]);
 
-    const [preTxnRes, prePayRes] = await Promise.all([
+    const [preSalary, preTxnRes, prePayRes] = await Promise.all([
+        getSalaryEarnedBefore(db, payout.staff_profile_id, monthYear.year, monthYear.month),
         db.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
             FROM transactions
             WHERE staff_profile_id = $1
-              AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+              AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
               AND (EXTRACT(YEAR FROM created_at)::int < $2 OR (EXTRACT(YEAR FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3))
         `, [payout.staff_profile_id, monthYear.year, monthYear.month]),
         db.query(`
@@ -301,8 +255,8 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     ]);
 
     const pre = preTxnRes.rows[0];
-    const previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
-    const _grossTotal        = breakdownRes.rows.reduce((s, r) => s + parseFloat(r.total_salary_earned || 0), 0);
+    const previous_leftover = Math.round((parseFloat(preSalary) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayRes.rows[0].pre_payouts)) * 100) / 100;
+    const _grossTotal        = breakdownRows.reduce((s, r) => s + parseFloat(r.total_salary_earned || 0), 0);
     const _totalDeductions   = deductionsRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalAdvances     = advancesRes.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
     const _totalPriorPayouts = priorPayoutsRes.rows.reduce((s, r) => s + parseFloat(r.amount_paid || 0), 0);
@@ -523,11 +477,7 @@ exports.getAdminStaffDetail = async (req, res) => {
         const profile = profileRes.rows[0];
 
         // 2) Earnings summary
-        const totalEarnedRes = await db.query(`
-            SELECT COALESCE(SUM(amount), 0) as total_earned
-            FROM transactions
-            WHERE staff_profile_id = $1 AND category = 'STAFF_SALARY' AND transaction_type = 'CREDIT' AND status = 'COMPLETED'
-        `, [staff_profile_id]);
+        const earnedTotal = await getSalaryEarnedTotal(db, staff_profile_id);
 
         const totalPaidRes = await db.query(`
             SELECT COALESCE(SUM(amount), 0) as total_paid_out
@@ -536,7 +486,7 @@ exports.getAdminStaffDetail = async (req, res) => {
         `, [staff_profile_id]);
 
         const currentEarnings = parseFloat(profile.current_earnings || 0);
-        const totalEarned = parseFloat(totalEarnedRes.rows[0].total_earned || 0);
+        const totalEarned = parseFloat(earnedTotal);
         const totalPaidOut = parseFloat(totalPaidRes.rows[0].total_paid_out || 0);
         const outstanding = currentEarnings; // current_earnings reflects unpaid balance
 
@@ -579,11 +529,11 @@ exports.getAdminStaffDetail = async (req, res) => {
             LEFT JOIN client_profiles c ON b.client_id = c.client_profile_id
             LEFT JOIN patient_profiles p ON b.patient_id = p.patient_id
             LEFT JOIN (
-                SELECT staff_profile_id, booking_id, COALESCE(SUM(amount),0) as total_salary_paid
-                FROM transactions
-                WHERE category = 'STAFF_SALARY' OR category = 'STAFF_SALARY_PAID'
-                GROUP BY staff_profile_id, booking_id
-            ) salary_totals ON salary_totals.staff_profile_id = bsa.staff_profile_id AND salary_totals.booking_id = bsa.booking_id
+                SELECT assignment_id, SUM(signed_amount) AS total_salary_paid
+                FROM staff_salary_ledger
+                WHERE status::text = 'COMPLETED' AND staff_profile_id = $1
+                GROUP BY assignment_id
+            ) salary_totals ON salary_totals.assignment_id = bsa.assignment_id
             WHERE bsa.staff_profile_id = $1
             ORDER BY bsa.service_start_date DESC
             LIMIT 20
@@ -680,11 +630,7 @@ exports.getEarningsSummary = async (req, res) => {
 
         const currentEarnings = parseFloat(profileRes.rows[0].current_earnings || 0);
 
-        const totalEarnedRes = await db.query(`
-            SELECT COALESCE(SUM(amount),0) as total_earned
-            FROM transactions
-            WHERE staff_profile_id = $1 AND category = 'STAFF_SALARY' AND transaction_type = 'CREDIT' AND status = 'COMPLETED'
-        `, [staff_profile_id]);
+        const earnedTotal = await getSalaryEarnedTotal(db, staff_profile_id);
 
         const totalPaidRes = await db.query(`
             SELECT COALESCE(SUM(amount),0) as total_paid_out
@@ -692,7 +638,7 @@ exports.getEarningsSummary = async (req, res) => {
             WHERE staff_profile_id = $1 AND category = 'STAFF_SALARY_PAID' AND transaction_type = 'DEBIT' AND status = 'COMPLETED'
         `, [staff_profile_id]);
 
-        const totalEarned = parseFloat(totalEarnedRes.rows[0].total_earned || 0);
+        const totalEarned = parseFloat(earnedTotal);
         const totalPaidOut = parseFloat(totalPaidRes.rows[0].total_paid_out || 0);
         const outstanding = currentEarnings;
 
@@ -820,11 +766,11 @@ exports.getBookingHistory = async (req, res) => {
             LEFT JOIN client_profiles c ON b.client_id = c.client_profile_id
             LEFT JOIN patient_profiles p ON b.patient_id = p.patient_id
             LEFT JOIN (
-                SELECT staff_profile_id, booking_id, COALESCE(SUM(amount),0) as total_salary
-                FROM transactions
-                WHERE category = 'STAFF_SALARY' OR category = 'STAFF_SALARY_PAID'
-                GROUP BY staff_profile_id, booking_id
-            ) salary_totals ON salary_totals.staff_profile_id = bsa.staff_profile_id AND salary_totals.booking_id = bsa.booking_id
+                SELECT assignment_id, SUM(signed_amount) AS total_salary
+                FROM staff_salary_ledger
+                WHERE status::text = 'COMPLETED' AND staff_profile_id = $1
+                GROUP BY assignment_id
+            ) salary_totals ON salary_totals.assignment_id = bsa.assignment_id
             WHERE bsa.staff_profile_id = $1
             ${status ? "AND bsa.status = $2" : ''}
             ORDER BY bsa.service_start_date DESC
@@ -4071,65 +4017,24 @@ exports.getTotalEarningsBreakdown = async (req, res) => {
         const staff_name = profileRes.rows[0].full_name;
 
         // Summary totals
-        const summaryRes = await db.query(`
-            SELECT
-                COALESCE(SUM(t.amount), 0)            AS total_earned,
-                COUNT(DISTINCT t.booking_id)           AS total_bookings,
-                COUNT(t.transaction_id)                AS total_days_credited
-            FROM transactions t
-            WHERE t.staff_profile_id = $1
-              AND t.category = 'STAFF_SALARY'
-              AND t.transaction_type = 'CREDIT'
-              AND t.status = 'COMPLETED'
-        `, [staff_profile_id]);
+        const earnedRows = (await getSalaryBreakdown(db, staff_profile_id))
+            .filter(r => Number(r.total_salary_earned) !== 0);
+        const summaryRes = { rows: [{
+            total_earned: await getSalaryEarnedTotal(db, staff_profile_id),
+            total_bookings: new Set(earnedRows.map(r => r.booking_id)).size,
+            total_days_credited: earnedRows.reduce((n, r) => n + r.days_worked, 0),
+        }] };
 
-        // Per-booking grouped breakdown
-        const breakdownRes = await db.query(`
-            SELECT
-                t.booking_id,
-                b.start_date                          AS booking_start_date,
-                b.service_type,
-                b.service_model,
-                NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name,
-                NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '')                           AS patient_name,
-                b.client_id, b.patient_id,
-                bsa.daily_rate,
-                bsa.service_start_date,
-                bsa.service_end_date,
-                bsa.amount_allocated,
-                bsa.status                            AS assignment_status,
-                COALESCE(SUM(t.amount), 0)            AS total_earned_from_booking,
-                COUNT(t.transaction_id)               AS days_credited,
-                MIN(t.created_at)                     AS first_earning_date,
-                MAX(t.created_at)                     AS last_earning_date
-            FROM transactions t
-            LEFT JOIN bookings b ON t.booking_id = b.booking_id
-            LEFT JOIN client_profiles c ON b.client_id = c.client_profile_id
-            LEFT JOIN patient_profiles p ON b.patient_id = p.patient_id
-            LEFT JOIN booking_staff_assignments bsa
-                   ON bsa.booking_id = t.booking_id
-                  AND bsa.staff_profile_id = t.staff_profile_id
-            WHERE t.staff_profile_id = $1
-              AND t.category = 'STAFF_SALARY'
-              AND t.transaction_type = 'CREDIT'
-              AND t.status = 'COMPLETED'
-            GROUP BY
-                t.booking_id,
-                b.start_date,
-                b.service_type,
-                b.service_model,
-                b.client_id, b.patient_id,
-                c.honorific,
-                c.full_name,
-                p.honorific,
-                p.full_name,
-                bsa.daily_rate,
-                bsa.service_start_date,
-                bsa.service_end_date,
-                bsa.amount_allocated,
-                bsa.status
-            ORDER BY last_earning_date DESC
-        `, [staff_profile_id]);
+        // One row per assignment, most recently worked first
+        const breakdownRes = { rows: earnedRows.map(r => ({
+            ...r,
+            assignment_status: r.status,
+            total_earned_from_booking: r.total_salary_earned,
+            days_credited: r.days_worked,
+            first_earning_date: r.daily_entries[0]?.date,
+            last_earning_date: r.daily_entries[r.daily_entries.length - 1]?.date,
+            daily_entries: undefined,
+        })).sort((x, y) => String(y.last_earning_date).localeCompare(String(x.last_earning_date))) };
 
         return res.status(200).json({
             status: 'success',
@@ -4170,7 +4075,7 @@ exports.getCurrentEarningsBreakdown = async (req, res) => {
         // Summary
         const summaryRes = await db.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'      AND transaction_type = 'CREDIT' THEN amount ELSE 0 END), 0) AS total_earned,
+                COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY' THEN CASE WHEN transaction_type = 'DEBIT' THEN -amount ELSE amount END ELSE 0 END), 0) AS total_earned,
                 COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY_PAID' AND transaction_type = 'DEBIT'  THEN amount ELSE 0 END), 0) AS total_paid_out
             FROM transactions
             WHERE staff_profile_id = $1
@@ -4481,8 +4386,8 @@ exports.getStaffSalariesOverview = async (req, res) => {
             FROM staff_profiles sp
             JOIN users u ON sp.user_id = u.user_id
             LEFT JOIN (
-                SELECT staff_profile_id, SUM(amount) AS total_earned
-                FROM transactions WHERE category = 'STAFF_SALARY'
+                SELECT staff_profile_id, SUM(signed_amount) AS total_earned
+                FROM staff_salary_ledger WHERE status::text = 'COMPLETED'
                 GROUP BY staff_profile_id
             ) earned ON earned.staff_profile_id = sp.staff_profile_id
             LEFT JOIN (
@@ -4555,45 +4460,7 @@ exports.getStaffBookingSalaryBreakdown = async (req, res) => {
             return res.status(404).json({ status: 'error', message: 'Staff not found' });
         }
 
-        const breakdownRes = await db.query(`
-            SELECT
-                bsa.assignment_id,
-                bsa.booking_id,
-                b.booking_code,
-                bsa.service_start_date,
-                bsa.service_end_date,
-                bsa.daily_rate,
-                bsa.amount_allocated,
-                bsa.status,
-                pp.patient_id,
-                NULLIF(CONCAT_WS(' ', NULLIF(pp.honorific, ''), pp.full_name), '') AS patient_name,
-                COALESCE(
-                    json_agg(
-                        json_build_object(
-                            'date', t.created_at::date, 'amount', t.amount,
-                            'original_amount', t.original_amount, 'edited_at', t.edited_at,
-                            'edited_by_name', t.edited_by_name, 'edit_reason', t.edit_reason,
-                            'edit_count', t.edit_count
-                        )
-                        ORDER BY t.created_at
-                    ) FILTER (WHERE t.transaction_id IS NOT NULL),
-                    '[]'::json
-                ) AS daily_entries,
-                COALESCE(SUM(t.amount), 0) AS total_salary_earned
-            FROM booking_staff_assignments bsa
-            JOIN bookings b ON bsa.booking_id = b.booking_id
-            LEFT JOIN patient_profiles pp ON b.patient_id = pp.patient_id
-            LEFT JOIN transactions t
-                ON t.staff_profile_id = bsa.staff_profile_id
-                AND t.booking_id = bsa.booking_id
-                AND t.category = 'STAFF_SALARY'
-            WHERE bsa.staff_profile_id = $1
-            GROUP BY bsa.assignment_id, bsa.booking_id, b.booking_code,
-                     bsa.service_start_date, bsa.service_end_date,
-                     bsa.daily_rate, bsa.amount_allocated, bsa.status,
-                     pp.patient_id, pp.full_name
-            ORDER BY bsa.service_start_date DESC
-        `, [staff_profile_id]);
+        const breakdownRes = { rows: await getSalaryBreakdown(db, staff_profile_id, { includeEmpty: true }) };
 
         const [payoutsRes, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
             db.query(`
@@ -4683,48 +4550,7 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
             return res.status(404).json({ status: 'error', message: 'Staff not found' });
         }
 
-        const breakdownRes = await db.query(`
-            SELECT
-                bsa.assignment_id,
-                bsa.booking_id,
-                b.booking_code,
-                bsa.service_start_date,
-                bsa.service_end_date,
-                bsa.daily_rate,
-                bsa.status,
-                NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
-                NULLIF(CONCAT_WS(' ', NULLIF(pp.honorific, ''), pp.full_name), '') AS patient_name,
-                b.client_id, b.patient_id,
-                COALESCE(
-                    json_agg(
-                        json_build_object(
-                            'date', t.created_at::date, 'amount', t.amount,
-                            'original_amount', t.original_amount, 'edited_at', t.edited_at,
-                            'edited_by_name', t.edited_by_name, 'edit_reason', t.edit_reason,
-                            'edit_count', t.edit_count
-                        )
-                        ORDER BY t.created_at
-                    ) FILTER (WHERE t.transaction_id IS NOT NULL),
-                    '[]'::json
-                ) AS daily_entries,
-                COALESCE(SUM(t.amount), 0) AS total_salary_earned
-            FROM booking_staff_assignments bsa
-            JOIN bookings b ON bsa.booking_id = b.booking_id
-            LEFT JOIN client_profiles cp ON b.client_id = cp.client_profile_id
-            LEFT JOIN patient_profiles pp ON b.patient_id = pp.patient_id
-            LEFT JOIN transactions t
-                ON t.staff_profile_id = bsa.staff_profile_id
-                AND t.booking_id = bsa.booking_id
-                AND t.category = 'STAFF_SALARY'
-                AND EXTRACT(YEAR FROM t.created_at) = $2
-                AND EXTRACT(MONTH FROM t.created_at) = $3
-            WHERE bsa.staff_profile_id = $1
-            GROUP BY bsa.assignment_id, bsa.booking_id, b.booking_code,
-                     bsa.service_start_date, bsa.service_end_date,
-                     bsa.daily_rate, bsa.status, cp.honorific, cp.full_name, pp.honorific, pp.full_name, b.client_id, b.patient_id
-            HAVING COALESCE(SUM(t.amount), 0) > 0
-            ORDER BY bsa.service_start_date DESC
-        `, [staff_profile_id, parseInt(year), parseInt(month)]);
+        const breakdownRes = { rows: await getSalaryBreakdown(db, staff_profile_id, { year: parseInt(year), month: parseInt(month) }) };
 
         const deductionsRes = await db.query(`
             SELECT amount, notes AS reason, created_at
@@ -4760,16 +4586,16 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
         `, [staff_profile_id, parseInt(year), parseInt(month)]);
 
         // Transactions and payouts strictly before the selected month — to compute carried-over outstanding
-        const [preTxnRes, prePayoutsRes] = await Promise.all([
+        const [preSalary, preTxnRes, prePayoutsRes] = await Promise.all([
+            getSalaryEarnedBefore(db, staff_profile_id, parseInt(year), parseInt(month)),
             db.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'    THEN amount ELSE 0 END), 0) AS pre_gross,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_BONUS'     THEN amount ELSE 0 END), 0) AS pre_bonuses,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_DEDUCTION' THEN amount ELSE 0 END), 0) AS pre_deductions,
                     COALESCE(SUM(CASE WHEN category = 'STAFF_ADVANCE'   THEN amount ELSE 0 END), 0) AS pre_advances
                 FROM transactions
                 WHERE staff_profile_id = $1
-                  AND category IN ('STAFF_SALARY', 'STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
+                  AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
                   AND (
                       EXTRACT(YEAR  FROM created_at)::int < $2
                    OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
@@ -4795,7 +4621,7 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
         const month_net = gross_total + total_bonuses - total_deductions - total_advances - total_payouts;
 
         const pre = preTxnRes.rows[0];
-        const previous_leftover = Math.round((parseFloat(pre.pre_gross) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)) * 100) / 100;
+        const previous_leftover = Math.round((parseFloat(preSalary) + parseFloat(pre.pre_bonuses) - parseFloat(pre.pre_deductions) - parseFloat(pre.pre_advances) - parseFloat(prePayoutsRes.rows[0].pre_payouts)) * 100) / 100;
 
         const month_total = month_net + previous_leftover;
 
@@ -5135,9 +4961,9 @@ exports.getStaffSalariesExportData = async (req, res) => {
                 FROM staff_profiles sp
                 JOIN users u ON sp.user_id = u.user_id
                 LEFT JOIN (
-                    SELECT staff_profile_id, SUM(amount) AS total_earned
-                    FROM transactions WHERE category = 'STAFF_SALARY'
-                    GROUP BY staff_profile_id
+                    SELECT staff_profile_id, SUM(signed_amount) AS total_earned
+                FROM staff_salary_ledger WHERE status::text = 'COMPLETED'
+                GROUP BY staff_profile_id
                 ) earned ON earned.staff_profile_id = sp.staff_profile_id
                 LEFT JOIN (
                     SELECT staff_profile_id, SUM(amount_paid) AS total_paid

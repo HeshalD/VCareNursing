@@ -619,12 +619,19 @@ const getPayablesAging = async (req, res) => {
         WHERE transaction_type = 'DEBIT' AND category::text IN ('STAFF_SALARY_PAID', 'STAFF_ADVANCE') AND status = 'COMPLETED'
         GROUP BY staff_profile_id
       ),
+      staff_days AS (
+        -- Net per day worked, so a reversed day drops out.
+        SELECT staff_profile_id, work_date, MIN(created_at) AS created_at, SUM(signed_amount) AS amount
+        FROM staff_salary_ledger
+        WHERE status::text = 'COMPLETED'
+        GROUP BY staff_profile_id, work_date
+      ),
       staff_credits AS (
         SELECT
-          staff_profile_id, created_at, amount,
-          SUM(amount) OVER (PARTITION BY staff_profile_id ORDER BY created_at, transaction_id) AS running_credit
-        FROM transactions
-        WHERE transaction_type = 'CREDIT' AND category::text = 'STAFF_SALARY' AND status = 'COMPLETED'
+          staff_profile_id, created_at,
+          SUM(amount) OVER (PARTITION BY staff_profile_id ORDER BY work_date) AS running_credit
+        FROM staff_days
+        WHERE amount > 0
       ),
       oldest_unpaid AS (
         SELECT sc.staff_profile_id, MIN(sc.created_at) AS oldest_unpaid_date
@@ -1139,7 +1146,7 @@ async function computeBalanceSheet({ date }) {
   const staffWalletQuery = `
     WITH per_staff AS (
       SELECT staff_profile_id,
-             SUM(CASE WHEN transaction_type = 'CREDIT' AND category::text = 'STAFF_SALARY' THEN amount
+             SUM(CASE WHEN category::text = 'STAFF_SALARY' THEN CASE WHEN transaction_type = 'DEBIT' THEN -amount ELSE amount END
                       WHEN transaction_type = 'DEBIT' AND category::text IN ('STAFF_SALARY_PAID', 'STAFF_ADVANCE') THEN -amount
                       ELSE 0 END) AS balance
       FROM transactions

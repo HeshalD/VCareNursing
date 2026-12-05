@@ -1940,15 +1940,11 @@ exports.getBookingStaffAllocationHistory = async (req, res) => {
              FROM booking_staff_assignments bsa
              JOIN staff_profiles sp ON bsa.staff_profile_id = sp.staff_profile_id
              LEFT JOIN (
-                 SELECT staff_profile_id, booking_id, COALESCE(SUM(amount), 0) as total_salary_paid
-                 FROM transactions
-                 WHERE category = 'STAFF_SALARY'
-                   AND transaction_type = 'CREDIT'
-                   AND status = 'COMPLETED'
-                 GROUP BY staff_profile_id, booking_id
-             ) salary_totals
-               ON salary_totals.staff_profile_id = bsa.staff_profile_id
-              AND salary_totals.booking_id = bsa.booking_id
+                 SELECT assignment_id, SUM(signed_amount) AS total_salary_paid
+                 FROM staff_salary_ledger
+                 WHERE booking_id = $1 AND status::text = 'COMPLETED'
+                 GROUP BY assignment_id
+             ) salary_totals ON salary_totals.assignment_id = bsa.assignment_id
              WHERE bsa.booking_id = $1
              ORDER BY bsa.service_start_date ASC`,
             [booking_id]

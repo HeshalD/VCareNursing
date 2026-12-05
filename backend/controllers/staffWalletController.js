@@ -443,7 +443,7 @@ const getMyCurrentEarningsBreakdown = async (req, res) => {
     const [summaryRes, advanceSumRes, countRes, ledgerRes, advancesRes] = await Promise.all([
       pool.query(`
         SELECT
-          COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY'      AND transaction_type = 'CREDIT' THEN amount ELSE 0 END), 0) AS total_earned,
+          COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY' THEN CASE WHEN transaction_type = 'DEBIT' THEN -amount ELSE amount END ELSE 0 END), 0) AS total_earned,
           COALESCE(SUM(CASE WHEN category = 'STAFF_SALARY_PAID' AND transaction_type = 'DEBIT'  THEN amount ELSE 0 END), 0) AS total_paid_out
         FROM transactions
         WHERE staff_profile_id = $1

@@ -22,11 +22,11 @@ module.exports = (data) => {
 
     const bookingSections = breakdown.map(b => {
         const entries = Array.isArray(b.daily_entries) ? b.daily_entries : [];
-        const daysWorked = entries.length;
+        const daysWorked = b.days_worked ?? entries.length;
 
         const dayRows = entries.map(e => `
             <tr class="day-row">
-                <td>${fmtDate(e.date)}</td>
+                <td>${fmtDate(e.date)}${e.is_reversal ? ' (reversed)' : ''}</td>
                 <td class="tr">LKR ${fmt(e.amount)}</td>
             </tr>
         `).join('');

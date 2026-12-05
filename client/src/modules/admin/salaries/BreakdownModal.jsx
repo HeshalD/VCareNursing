@@ -135,7 +135,7 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                               {fmtDate(row.service_start_date)} → {row.service_end_date ? fmtDate(row.service_end_date) : <span className="text-emerald-600 font-medium">Ongoing</span>}
                             </td>
                             <td className="px-4 py-3 text-right text-slate-700">{fmt(row.daily_rate)}</td>
-                            <td className="px-4 py-3 text-right text-slate-700">{(row.daily_entries || []).length}</td>
+                            <td className="px-4 py-3 text-right text-slate-700">{row.days_worked ?? (row.daily_entries || []).length}</td>
                             <td className="px-4 py-3 text-right font-semibold text-slate-900">{fmt(row.total_salary_earned)}</td>
                             <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
                             <td className="px-4 py-3">
@@ -152,7 +152,7 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                           </tr>
                           {expanded[row.assignment_id] && (row.daily_entries || []).map((entry, i) => (
                             <tr key={i} className="bg-slate-50/80">
-                              <td colSpan={2} className="pl-10 pr-4 py-2 text-xs text-slate-500 italic">Day {i + 1}</td>
+                              <td colSpan={2} className="pl-10 pr-4 py-2 text-xs text-slate-500 italic">{entry.is_reversal ? 'Reversal' : 'Salary'}</td>
                               <td className="px-4 py-2 text-xs text-slate-600">{fmtDate(entry.date)}</td>
                               <td colSpan={3} className="px-4 py-2 text-right text-xs font-semibold text-slate-700">{fmt(entry.amount)}<EditedAmountBadge record={entry} className="ml-1.5" /></td>
                               <td colSpan={2}></td>
