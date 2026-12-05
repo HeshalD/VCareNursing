@@ -1,913 +1,437 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import {
-  ArrowLeft, Loader2, Plus, X, Eye, CheckCircle2, Target, ChevronDown,
-  Wallet, Receipt, ShieldCheck, Calendar,
-} from 'lucide-react';
+// Full-screen salary sheet builder. Every edit is unsaved until "Save draft".
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
-import { ClientLink, InternalStaffLink } from '../components/EntityLinks';
 import apiClient from '../../../api/api';
+import { useAdminAuth } from '../../../context/AdminAuthContext';
+import { ClientLink } from '../components/EntityLinks';
+import { calcSalary, money, monthLabel, SHEET_STATUS } from '../../../utils/internalSalary';
+import { card, cap, field, Btn, Pill, Chip, Avatar, Segmented, Stat, Confirm, Spinner, useToast } from '../internal_staff/ui';
+import PayslipPreviewModal from './PayslipPreviewModal';
 
-const EPF_EMPLOYEE_RATE = 0.08;
-const EPF_EMPLOYER_RATE = 0.12;
-const ETF_EMPLOYER_RATE = 0.03;
+const num = (v) => Math.max(0, parseFloat(v) || 0);
+const sumType = (items, type) => items.filter((i) => i.item_type === type).reduce((s, i) => s + num(i.amount), 0);
 
-const money = (value) =>
-  `LKR ${parseFloat(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const toForm = (sheet, registrations) => ({
+  items: sheet.line_items.map((i) => ({ item_type: i.item_type, preset_id: i.preset_id, label: i.label, amount: parseFloat(i.amount) })),
+  epf: sheet.epf_employee_applicable,
+  etf: sheet.etf_employer_applicable,
+  commission: String(parseFloat(sheet.commission_amount || 0)),
+  mode: sheet.performance_allowance_mode || 'NONE',
+  regComm: Object.fromEntries(registrations.map((r) => [r.id, String(r.commission_amount)])),
+});
 
-const monthLabel = (month) => {
-  if (!month) return '—';
-  const [y, m] = month.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-};
-
-const SideNavItem = ({ active, icon: Icon, label, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] transition-all border-l-2 ${
-      active
-        ? 'border-blue-600 bg-blue-50 text-blue-700 font-semibold'
-        : 'border-transparent text-gray-600 font-medium hover:bg-gray-50 hover:text-gray-900'
-    }`}
-  >
-    <Icon className="h-4 w-4 shrink-0" />
-    <span>{label}</span>
-  </button>
-);
-
-const SectionCard = ({ title, action, children }) => (
-  <div className="rounded-lg border border-gray-200 bg-white overflow-hidden mb-4 last:mb-0">
-    <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-4 py-2.5">
-      <h3 className="text-[13px] font-semibold text-gray-700">{title}</h3>
-      {action}
-    </div>
-    <div className="p-4 @xl:p-5">{children}</div>
-  </div>
-);
-
-const LineItemRow = ({ item, onRemove }) => (
-  <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-gray-50 border border-gray-100">
-    <span className="text-sm text-gray-700">{item.label}</span>
-    <div className="flex items-center gap-3">
-      <span className="text-sm font-medium text-gray-800">{money(item.amount)}</span>
-      <button type="button" onClick={onRemove} className="text-gray-400 hover:text-red-600 transition-colors">
-        <X className="w-3.5 h-3.5" />
-      </button>
-    </div>
-  </div>
-);
-
-const LineItemAdder = ({ presets, onAdd }) => {
-  const [presetId, setPresetId] = useState('');
-  const [customLabel, setCustomLabel] = useState('');
+const LineItems = ({ type, title, empty, items, presets, readOnly, onChange, children }) => {
+  const [label, setLabel] = useState('');
+  const [presetId, setPresetId] = useState(null);
   const [amount, setAmount] = useState('');
+  const [bad, setBad] = useState(false);
 
-  const add = () => {
-    const amt = parseFloat(amount);
-    if (!amt || amt <= 0) return;
-    const preset = presets.find((p) => String(p.id) === String(presetId));
-    const label = preset ? preset.name : customLabel.trim();
-    if (!label) return;
-    onAdd({ preset_id: preset ? preset.id : null, label, amount: amt });
-    setPresetId('');
-    setCustomLabel('');
-    setAmount('');
+  const add = (e) => {
+    e.preventDefault();
+    if (!label.trim() || !(parseFloat(amount) > 0)) { setBad(true); return; }
+    onChange([...items, { item_type: type, preset_id: presetId, label: label.trim(), amount: parseFloat(amount) }]);
+    setLabel(''); setAmount(''); setPresetId(null); setBad(false);
   };
+  const mine = items.filter((i) => i.item_type === type);
 
   return (
-    <div className="flex items-center gap-2 mt-3">
-      <select
-        value={presetId}
-        onChange={(e) => setPresetId(e.target.value)}
-        className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500"
-      >
-        <option value="">Custom label…</option>
-        {presets.map((p) => (
-          <option key={p.id} value={p.id}>{p.name}</option>
-        ))}
-      </select>
-      {!presetId && (
-        <input
-          value={customLabel}
-          onChange={(e) => setCustomLabel(e.target.value)}
-          placeholder="Label"
-          className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500"
-        />
+    <div className={`${card} px-5 py-4`}>
+      <b className="text-sm">{title}</b>
+      {children}
+      {mine.map((item) => (
+        <div key={items.indexOf(item)} className="flex items-center justify-between gap-3 border-b border-slate-100 py-1.5 text-[13px]">
+          <span>{item.label}</span>
+          <span className="flex items-center gap-2.5">
+            <b className="tabular-nums">{money(item.amount)}</b>
+            {!readOnly && (
+              <button type="button" aria-label={`Remove ${item.label}`} onClick={() => onChange(items.filter((x) => x !== item))} className="rounded p-1 text-red-700 hover:bg-red-50"><X className="h-3.5 w-3.5" /></button>
+            )}
+          </span>
+        </div>
+      ))}
+      {!mine.length && <p className="py-2.5 text-[13px] text-slate-500">{empty}</p>}
+      {!readOnly && (
+        <form onSubmit={add} className="mt-3">
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {presets.filter((p) => p.type === type).map((p) => (
+              <Chip key={p.id} on={presetId === p.id} onClick={() => { setPresetId(p.id); setLabel(p.name); }}>{p.name}</Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input aria-label={`${title} label`} placeholder="Label" className={`${field} min-w-40 flex-1`} value={label} onChange={(e) => { setLabel(e.target.value); setPresetId(null); }} />
+            <input aria-label={`${title} amount`} type="number" min="0" step="0.01" placeholder="Amount (LKR)" className={`${field} !w-40`} value={amount} onChange={(e) => setAmount(e.target.value)} onWheel={(e) => e.target.blur()} />
+            <Btn type="submit" variant="primary" className="!h-10">Add</Btn>
+          </div>
+          {bad && <p className="mt-1 text-xs text-red-700">Enter a label and an amount above 0.</p>}
+        </form>
       )}
-      <input
-        type="number"
-        min="0"
-        step="0.01"
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-        onWheel={(e) => e.target.blur()}
-        placeholder="Amount (LKR)"
-        className="w-36 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500"
-      />
-      <button
-        type="button"
-        onClick={add}
-        className="p-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors flex-shrink-0"
-      >
-        <Plus className="w-4 h-4" />
-      </button>
     </div>
-  );
-};
-
-// Editable per-registration commission amount — local draft value while
-// typing, committed via onSave on blur (or Enter) so we don't fire a save
-// request on every keystroke.
-const CommissionInput = ({ value, onSave, disabled }) => {
-  const [draft, setDraft] = useState(String(value ?? 0));
-
-  useEffect(() => { setDraft(String(value ?? 0)); }, [value]);
-
-  const commit = () => {
-    const amt = parseFloat(draft);
-    if (isNaN(amt) || amt < 0 || amt === parseFloat(value || 0)) { setDraft(String(value ?? 0)); return; }
-    onSave(amt);
-  };
-
-  return (
-    <input
-      type="number"
-      min="0"
-      step="0.01"
-      disabled={disabled}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onWheel={(e) => e.target.blur()}
-      onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-      className="w-28 px-2 py-1 text-xs text-right border border-gray-300 rounded-md outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500 disabled:bg-gray-50"
-    />
   );
 };
 
 const InternalStaffSalaryBuilder = () => {
   const { sheetId } = useParams();
+  const [params] = useSearchParams();
+  const from = params.get('from') === 'profile' ? 'profile' : 'payroll';
   const navigate = useNavigate();
+  const { hasPermission } = useAdminAuth();
 
-  const [sheet, setSheet] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState(null);
+  const [saved, setSaved] = useState('');
   const [error, setError] = useState(null);
-  const [presets, setPresets] = useState([]);
-  const [saving, setSaving] = useState(false);
-  const [finalizing, setFinalizing] = useState(false);
+  const [tab, setTab] = useState('earnings');
+  const [busy, setBusy] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [preview, setPreview] = useState(null);
-  const [attribution, setAttribution] = useState({ registrations: [], bookings: [] });
-  const [toast, setToast] = useState(null);
-  const [activeSection, setActiveSection] = useState('earnings');
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const actionsDropdownRef = useRef(null);
-
-  const [lineItems, setLineItems] = useState([]);
-  const [epfApplicable, setEpfApplicable] = useState(true);
-  const [etfApplicable, setEtfApplicable] = useState(true);
-  const [commissionAmount, setCommissionAmount] = useState('0');
-  const [performanceMode, setPerformanceMode] = useState('NONE');
-  const [performanceSummary, setPerformanceSummary] = useState(null);
-  const [goals, setGoals] = useState([]);
-  const [advancesDeducted, setAdvancesDeducted] = useState(0);
-
-  const isReadOnly = sheet?.status === 'FINALIZED';
-
-  const showToast = (msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
-  };
+  const [confirm, setConfirm] = useState(null);
+  const [leaveTo, setLeaveTo] = useState(null);
+  const [toastNode, toast] = useToast();
 
   const load = useCallback(async () => {
     try {
-      setLoading(true);
-      const [sheetRes, presetsRes] = await Promise.all([
-        apiClient.getSalarySheet(sheetId),
+      const { sheet } = await apiClient.getSalarySheet(sheetId);
+      const [presets, attribution, summary, advances, siblings] = await Promise.all([
         apiClient.listSalaryPresets(),
+        apiClient.getSalesAttribution(sheet.staff_id, sheet.month),
+        apiClient.getPerformanceSummary(sheet.staff_id, sheet.month),
+        apiClient.listStaffAdvances(sheet.staff_id),
+        apiClient.listSalarySheets({ staff_id: sheet.staff_id }),
       ]);
-      const s = sheetRes.sheet;
-      setSheet(s);
-      setLineItems(s.line_items || []);
-      setEpfApplicable(s.epf_employee_applicable);
-      setEtfApplicable(s.etf_employer_applicable);
-      setCommissionAmount(String(s.commission_amount || 0));
-      setPerformanceMode(s.performance_allowance_mode || 'NONE');
-      setAdvancesDeducted(parseFloat(s.advances_deducted || 0));
-      setPresets((presetsRes.presets || []).filter((p) => p.is_active));
+      const next = toForm(sheet, attribution.registrations);
+      setData({
+        sheet,
+        attribution,
+        summary,
+        presets: (presets.presets || []).filter((p) => p.is_active),
+        pendingAdvances: (advances.advances || []).filter((a) => a.month === sheet.month && !a.settled_sheet_id).reduce((s, a) => s + parseFloat(a.amount), 0),
+        siblings: (siblings.sheets || []).sort((a, b) => a.month.localeCompare(b.month)),
+      });
+      setForm(next);
+      setSaved(JSON.stringify(next));
       setError(null);
-
-      // Registration commissions and the performance allowance are always
-      // available, regardless of role — any internal staff member can bring
-      // in registrations and earn commission/goal rewards for them.
-      const [attrRes, perfRes, goalsRes] = await Promise.all([
-        apiClient.getSalesAttribution(s.staff_id, s.month),
-        apiClient.getPerformanceSummary(s.staff_id, s.month),
-        apiClient.listStaffGoals(s.staff_id).catch(() => ({ goals: [] })),
-      ]);
-      setAttribution(attrRes);
-      setPerformanceSummary(perfRes);
-      setGoals(goalsRes.goals || []);
-    } catch (err) {
-      setError(err.message || 'Failed to load salary sheet');
-    } finally {
-      setLoading(false);
+    } catch (e) {
+      setError(e.message || 'Failed to load salary sheet');
     }
   }, [sheetId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setData(null); setShowPreview(false); load(); }, [load]);
 
+  const dirty = !!form && JSON.stringify(form) !== saved;
+
+  // Catch tab close and in-app links (sidebar etc.) while there are unsaved edits.
   useEffect(() => {
-    if (!actionsOpen) return;
-    const handleClickOutside = (e) => {
-      if (actionsDropdownRef.current && !actionsDropdownRef.current.contains(e.target)) {
-        setActionsOpen(false);
-      }
+    if (!dirty) return undefined;
+    const onUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
+    const onClick = (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || a.target === '_blank' || a.origin !== window.location.origin || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaveTo(a.pathname + a.search);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [actionsOpen]);
+    window.addEventListener('beforeunload', onUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [dirty]);
 
-  const payGoal = performanceMode === 'GOAL' || performanceMode === 'BOTH';
-  const payPerReg = performanceMode === 'PER_REGISTRATION' || performanceMode === 'BOTH';
-  const togglePayMethod = (method) => {
-    const nextGoal = method === 'goal' ? !payGoal : payGoal;
-    const nextPerReg = method === 'perReg' ? !payPerReg : payPerReg;
-    setPerformanceMode(nextGoal && nextPerReg ? 'BOTH' : nextGoal ? 'GOAL' : nextPerReg ? 'PER_REGISTRATION' : 'NONE');
+  if (error) return <AdminLayout title="Salary Sheet"><div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div></AdminLayout>;
+  if (!data || !form || data.sheet.id !== sheetId) return <AdminLayout title="Salary Sheet" subtitle="Loading…"><Spinner /></AdminLayout>;
+
+  const { sheet, attribution, summary, presets, siblings } = data;
+  const readOnly = sheet.status !== 'DRAFT';
+  const canBuild = hasPermission('INTERNAL_STAFF_SALARY_BUILD');
+  const canFinalize = hasPermission('INTERNAL_STAFF_SALARY_FINALIZE');
+  const locked = readOnly || !canBuild;
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  const payGoal = form.mode === 'GOAL' || form.mode === 'BOTH';
+  const payPer = form.mode === 'PER_REGISTRATION' || form.mode === 'BOTH';
+  const setMethods = (goal, per) => set({ mode: goal && per ? 'BOTH' : goal ? 'GOAL' : per ? 'PER_REGISTRATION' : 'NONE' });
+
+  const regs = attribution.registrations;
+  const goal = summary.goal;
+  const regCount = summary.registration_count;
+  const achieved = !!goal && regCount >= goal.target_count;
+  const perTotal = regs.reduce((s, r) => s + num(form.regComm[r.id]), 0);
+
+  // Drafts are computed live; locked sheets show exactly what was stored.
+  const regPay = readOnly ? num(sheet.registration_commission_amount) : (payPer ? perTotal : 0);
+  const goalPay = readOnly ? num(sheet.goal_reward_amount) : (payGoal && achieved ? num(goal.reward_amount) : 0);
+  const performance = readOnly || form.mode === 'TIER' ? num(sheet.performance_allowance_amount) : regPay + goalPay;
+  const advances = readOnly ? num(sheet.advances_deducted) : data.pendingAdvances;
+  const totals = calcSalary({
+    basic: sheet.basic_salary,
+    allowances: sumType(form.items, 'ALLOWANCE'),
+    deductions: sumType(form.items, 'DEDUCTION'),
+    commission: form.commission,
+    performance,
+    advances,
+    epf: form.epf,
+    etf: form.etf,
+  });
+
+  const list = (type) => form.items.filter((i) => i.item_type === type).map((i) => ({ label: i.label, amount: i.amount }));
+  const preview = {
+    staff_name: sheet.staff_name,
+    designation: sheet.staff_role,
+    month: sheet.month,
+    status: sheet.status,
+    finalized_at: sheet.finalized_at,
+    pdf_url: sheet.pdf_url,
+    basic_salary: num(sheet.basic_salary),
+    allowances: list('ALLOWANCE'),
+    deductions: list('DEDUCTION'),
+    commission_amount: num(form.commission),
+    performance_allowance_amount: performance,
+    registration_commission_amount: regPay,
+    goal_reward_amount: goalPay,
+    advances_deducted: advances,
+    epf_employee_applicable: form.epf,
+    etf_employer_applicable: form.etf,
   };
 
-  const performanceAllowanceAmount = useMemo(() => {
-    if (!performanceSummary) return 0;
-    return (payGoal ? (performanceSummary.goal_amount || 0) : 0) + (payPerReg ? (performanceSummary.per_registration_amount || 0) : 0);
-  }, [performanceSummary, payGoal, payPerReg]);
+  const persist = () => apiClient.updateSalarySheet(sheetId, {
+    epf_employee_applicable: form.epf,
+    etf_employer_applicable: form.etf,
+    commission_amount: num(form.commission),
+    performance_allowance_mode: form.mode,
+    line_items: form.items,
+    registration_commissions: regs.map((r) => ({ id: r.id, amount: num(form.regComm[r.id]) })),
+  });
 
-  const totals = useMemo(() => {
-    const basicSalary = parseFloat(sheet?.basic_salary || 0);
-    const allowancesTotal = lineItems.filter((i) => i.item_type === 'ALLOWANCE').reduce((s, i) => s + parseFloat(i.amount || 0), 0);
-    const deductionsTotal = lineItems.filter((i) => i.item_type === 'DEDUCTION').reduce((s, i) => s + parseFloat(i.amount || 0), 0);
-    const commission = parseFloat(commissionAmount || 0);
-    const epfEmployeeAmount = epfApplicable ? basicSalary * EPF_EMPLOYEE_RATE : 0;
-    const epfEmployerAmount = epfApplicable ? basicSalary * EPF_EMPLOYER_RATE : 0;
-    const etfEmployerAmount = etfApplicable ? basicSalary * ETF_EMPLOYER_RATE : 0;
-    const grossEarnings = basicSalary + allowancesTotal + commission + performanceAllowanceAmount;
-    const totalDeductions = deductionsTotal + epfEmployeeAmount + advancesDeducted;
-    const netPayable = grossEarnings - totalDeductions;
-    return { basicSalary, allowancesTotal, deductionsTotal, commission, epfEmployeeAmount, epfEmployerAmount, etfEmployerAmount, grossEarnings, totalDeductions, netPayable };
-  }, [sheet, lineItems, epfApplicable, etfApplicable, commissionAmount, performanceAllowanceAmount, advancesDeducted]);
-
-  const addLineItem = (type) => (item) => setLineItems((items) => [...items, { ...item, item_type: type }]);
-  const removeLineItem = (idx) => setLineItems((items) => items.filter((_, i) => i !== idx));
-
-  // Admin sets/edits the commission the staff member personally earns for one
-  // specific registration. Saved immediately (not deferred to Save Draft),
-  // then re-syncs the performance summary since the PER_REGISTRATION total
-  // is a live sum computed server-side.
-  const updateRegistrationCommission = async (assignmentId, amount) => {
-    setAttribution((prev) => ({
-      ...prev,
-      registrations: prev.registrations.map((r) => (r.id === assignmentId ? { ...r, commission_amount: amount } : r)),
-    }));
+  const save = async () => {
+    setBusy(true);
     try {
-      await apiClient.updateRegistrationCommission(assignmentId, amount);
-      const perfRes = await apiClient.getPerformanceSummary(sheet.staff_id, sheet.month);
-      setPerformanceSummary(perfRes);
-    } catch (err) {
-      showToast(err.message || 'Failed to save commission', 'error');
-    }
-  };
-
-  const saveDraft = async () => {
-    setSaving(true);
-    try {
-      const res = await apiClient.updateSalarySheet(sheetId, {
-        epf_employee_applicable: epfApplicable,
-        etf_employer_applicable: etfApplicable,
-        commission_amount: parseFloat(commissionAmount || 0),
-        performance_allowance_mode: performanceMode,
-        line_items: lineItems.map((i) => ({ item_type: i.item_type, preset_id: i.preset_id, label: i.label, amount: i.amount })),
-      });
-      setSheet(res.sheet);
-      setLineItems(res.sheet.line_items || []);
-      setAdvancesDeducted(parseFloat(res.sheet.advances_deducted || 0));
-      return res.sheet;
-    } catch (err) {
-      showToast(err.message || 'Failed to save draft', 'error');
-      return null;
+      await persist();
+      await load();
+      toast('Draft saved');
+    } catch (e) {
+      toast(e.message || 'Failed to save draft', 'error');
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const openPreview = async () => {
-    const saved = await saveDraft();
-    if (!saved) return;
+  const finalize = async () => {
     try {
-      const res = await apiClient.previewSalarySheet(sheetId);
-      setPreview(res.preview);
-      setShowPreview(true);
-    } catch (err) {
-      showToast(err.message || 'Failed to build preview', 'error');
-    }
-  };
-
-  const confirmAndPay = async () => {
-    setFinalizing(true);
-    try {
+      if (canBuild) await persist();
       const res = await apiClient.finalizeSalarySheet(sheetId);
-      setSheet(res.sheet);
       setShowPreview(false);
-      showToast(
-        res.notify_sent
-          ? 'Salary sheet finalized and sent via WhatsApp.'
-          : 'Salary sheet finalized. WhatsApp notification could not be sent.'
-      );
-      setTimeout(() => navigate(`/admin/internal-staff/${res.sheet.staff_id}`), 1200);
-    } catch (err) {
-      showToast(err.message || 'Failed to finalize salary sheet', 'error');
-    } finally {
-      setFinalizing(false);
+      await load();
+      toast(res.notify_sent ? 'Finalized and sent on WhatsApp' : 'Finalized. WhatsApp could not be sent.', res.notify_sent ? 'success' : 'error');
+    } catch (e) {
+      toast(e.message || 'Failed to finalize', 'error');
     }
   };
 
-  const sectionConfig = useMemo(() => ([
-    { id: 'earnings', label: 'Earnings', icon: Wallet },
-    { id: 'deductions', label: 'Deductions', icon: Receipt },
-    { id: 'statutory', label: 'EPF / ETF', icon: ShieldCheck },
-  ]), []);
+  const runConfirm = async () => {
+    try {
+      if (confirm === 'reopen') await apiClient.reopenSalarySheet(sheetId);
+      else await apiClient.bulkPaySalarySheets([sheetId]);
+      await load();
+      toast(confirm === 'reopen' ? 'Sheet reopened as a draft' : 'Marked as paid');
+    } catch (e) {
+      toast(e.message || 'Action failed', 'error');
+    }
+    setConfirm(null);
+  };
 
-  if (loading) {
-    return (
-      <AdminLayout title="Salary Sheet" subtitle="Loading…">
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-        </div>
-      </AdminLayout>
-    );
-  }
-
-  if (error || !sheet) {
-    return (
-      <AdminLayout title="Salary Sheet">
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
-          {error || 'Sheet not found'}
-        </div>
-      </AdminLayout>
-    );
-  }
-
-  const activeNavSection = sectionConfig.find((s) => s.id === activeSection);
-  const ActiveSectionIcon = activeNavSection?.icon;
+  const go = (path) => (dirty ? setLeaveTo(path) : navigate(path));
+  const profilePath = `/admin/internal-staff/${sheet.staff_id}`;
+  const backPath = from === 'profile' ? `${profilePath}?tab=sheets` : '/admin/internal-staff?view=payroll';
+  const index = siblings.findIndex((s) => s.id === sheet.id);
+  const sibling = (k) => siblings[index + k] && `/admin/internal-staff-salary/build/${siblings[index + k].id}?from=${from}`;
+  const status = SHEET_STATUS[sheet.status];
 
   return (
-    <AdminLayout title={sheet.staff_name} subtitle={sheet.staff_role}>
-      {toast && (
-        <div
-          className={`fixed top-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium ${
-            toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-green-600 text-white'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
-
-      <div className="@container min-w-0 space-y-4">
-        {/* Top action bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link to={`/admin/internal-staff/${sheet.staff_id}`} onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1.5 rounded border border-gray-200 bg-white px-3 py-1.5 text-[13px] font-medium text-gray-600 hover:bg-gray-50"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to Profile
-          </Link>
-
-          <div className="relative" ref={actionsDropdownRef}>
-            <button
-              type="button"
-              onClick={() => setActionsOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded bg-blue-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700"
-            >
-              Actions <ChevronDown className="h-4 w-4" />
-            </button>
-
-            {actionsOpen && (
-              <div className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
-                <Link to={`/admin/internal-staff/${sheet.staff_id}`} onClick={() => setActionsOpen(false)}
-                  className="w-full px-4 py-2 text-left text-[13px] text-gray-700 hover:bg-gray-50"
-                >
-                  View Staff Profile
-                </Link>
-                {sheet.pdf_url && (
-                  <a
-                    href={sheet.pdf_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => setActionsOpen(false)}
-                    className="block w-full px-4 py-2 text-left text-[13px] text-gray-700 hover:bg-gray-50"
-                  >
-                    Open PDF
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
+    <AdminLayout title="Salary Sheet" subtitle={`${sheet.staff_name} · ${monthLabel(sheet.month)}`}>
+      {toastNode}
+      <div className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap gap-1">
+          <Btn sm variant="ghost" onClick={() => go(backPath)}><ArrowLeft className="h-4 w-4" />{from === 'profile' ? sheet.staff_name : 'Payroll'}</Btn>
+          <Btn sm variant="ghost" onClick={() => go(profilePath)}>Open staff profile</Btn>
         </div>
 
-        {/* ── Zoho Books-style header ── */}
-        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-4 py-4 @xl:px-6">
-            <div className="flex min-w-0 items-center gap-3 @xl:gap-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-lg font-bold text-white">
-                {(sheet.staff_name || 'S').charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-[15px] font-semibold text-gray-900 break-words @xl:text-[17px]"><InternalStaffLink id={sheet.staff_id}>{sheet.staff_name}</InternalStaffLink></h1>
-                  <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                    isReadOnly ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200'
-                  }`}>
-                    {isReadOnly ? 'Finalized' : 'Draft'}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-gray-400">
-                  <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" />{monthLabel(sheet.month)}</span>
-                  <span>{sheet.staff_role}</span>
-                </div>
-              </div>
+        <div className={`${card} flex flex-wrap items-center gap-3.5 px-5 py-4`}>
+          <Avatar lg name={sheet.staff_name} />
+          <div className="flex-1 basis-72">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold text-slate-900">{sheet.staff_name}</h1>
+              <Pill tone={status.tone}>{status.label}</Pill>
             </div>
+            <p className="text-[13px] text-slate-500">{(sheet.staff_role || '').replace(/_/g, ' ')}</p>
           </div>
-
-          {/* Financial snapshot strip */}
-          <div className="grid grid-cols-2 gap-px bg-gray-100 @xl:grid-cols-3 @4xl:grid-cols-6">
-            {[
-              { label: 'Basic Salary',     value: money(totals.basicSalary) },
-              { label: 'Allowances',       value: money(totals.allowancesTotal) },
-              { label: 'Gross Earnings',   value: money(totals.grossEarnings), cls: 'text-blue-700' },
-              { label: 'Total Deductions', value: money(totals.totalDeductions), cls: 'text-red-600' },
-              { label: 'EPF Employee',     value: money(totals.epfEmployeeAmount) },
-              { label: 'Net Payable',      value: money(totals.netPayable), cls: 'text-emerald-700' },
-            ].map(({ label, value, cls }) => (
-              <div key={label} className="min-w-0 bg-white px-4 py-3 @xl:px-5">
-                <p className="truncate text-[11px] font-medium uppercase tracking-wider text-gray-400">{label}</p>
-                <p title={value} className={`mt-0.5 break-words text-[13px] font-semibold leading-tight @xl:text-sm ${cls || 'text-gray-900'}`}>
-                  {value}
-                </p>
-              </div>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <Btn sm aria-label="Previous month" disabled={!sibling(-1)} onClick={() => go(sibling(-1))}><ChevronLeft className="h-4 w-4" /></Btn>
+            <span className="min-w-[110px] text-center text-sm font-semibold">{monthLabel(sheet.month)}</span>
+            <Btn sm aria-label="Next month" disabled={!sibling(1)} onClick={() => go(sibling(1))}><ChevronRight className="h-4 w-4" /></Btn>
           </div>
+          {sheet.status === 'FINALIZED' && canFinalize && (
+            <>
+              <Btn onClick={() => setConfirm('reopen')}>Reopen</Btn>
+              <Btn variant="success" onClick={() => setConfirm('pay')}>Mark as paid</Btn>
+            </>
+          )}
         </div>
 
-        {/* ── Sidebar + content ── */}
-        <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-start">
-          <div className="-mx-1 overflow-x-auto px-1 pb-1 @3xl:hidden">
-            <nav className="flex w-max items-center gap-1.5">
-              {sectionConfig.map((section) => {
-                const Icon = section.icon;
-                const active = activeSection === section.id;
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    onClick={() => setActiveSection(section.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors ${
-                      active
-                        ? 'border-blue-600 bg-blue-600 text-white font-semibold'
-                        : 'border-gray-200 bg-white text-gray-600 font-medium hover:bg-gray-50 hover:text-gray-900'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    {section.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+        <div className={`${card} flex flex-wrap items-end gap-x-10 gap-y-3 px-6 py-3.5`}>
+          <Stat label="Basic" value={money(totals.basic)} />
+          <Stat label="Allowances" value={money(totals.allowances)} />
+          <Stat label="Gross earnings" value={money(totals.gross)} color="text-blue-700" />
+          <Stat label="Total deductions" value={money(totals.totalDeductions)} color="text-red-700" />
+          <Stat label="Net payable" value={money(totals.net)} color="text-emerald-700" />
+        </div>
 
-          <aside className="hidden w-56 shrink-0 space-y-4 @3xl:block">
-            <div className="sticky top-6 space-y-4">
-              <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                <div className="border-b border-gray-100 px-4 py-2.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Sections</p>
+        <Segmented label="Sheet section" value={tab} onChange={setTab} options={[{ key: 'earnings', label: 'Earnings' }, { key: 'deductions', label: 'Deductions & statutory' }]} />
+
+        {tab === 'earnings' && (
+          <>
+            <div className={`${card} flex items-center justify-between px-5 py-3.5`}>
+              <div><b className="text-sm">Basic salary</b><p className="text-[13px] text-slate-500">Snapshot from the staff profile when the sheet was created</p></div>
+              <b className="text-lg tabular-nums">{money(sheet.basic_salary)}</b>
+            </div>
+
+            <LineItems type="ALLOWANCE" title="Allowances" empty="No allowances added." items={form.items} presets={presets} readOnly={locked} onChange={(items) => set({ items })} />
+
+            <div className={`${card} px-5 py-4`}>
+              <b className="text-sm">Performance pay</b>
+              <p className="mb-3 text-[13px] text-slate-500">Choose how registrations are rewarded this month. Everything is saved with the sheet.</p>
+              <div className="flex flex-wrap gap-2.5">
+                {[
+                  { label: 'Pay per goal', desc: goal ? 'Fixed reward when the monthly goal is met' : 'No goal is set on this staff profile', on: payGoal, disabled: locked || (!goal && !payGoal), toggle: () => setMethods(!payGoal, payPer) },
+                  { label: 'Pay per registration', desc: 'A commission for each registration', on: payPer, disabled: locked, toggle: () => setMethods(payGoal, !payPer) },
+                ].map((m) => (
+                  <label key={m.label} className={`flex min-w-56 flex-1 items-start gap-2.5 rounded-[10px] border p-3 ${m.on ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'} ${m.disabled ? 'opacity-60' : 'cursor-pointer'}`}>
+                    <input type="checkbox" className="mt-0.5" checked={m.on} disabled={m.disabled} onChange={m.toggle} />
+                    <span><span className="block text-sm font-semibold text-slate-900">{m.label}</span><span className="block text-xs text-slate-500">{m.desc}</span></span>
+                  </label>
+                ))}
+              </div>
+
+              {payGoal && goal && (
+                <div className={`mt-3.5 rounded-[10px] border px-3.5 py-3 ${achieved ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
+                  <div className="flex justify-between gap-2">
+                    <div><b className="text-sm">Goal: {goal.target_count} registrations</b><div className="text-[13px] text-slate-500">Reward {money(goal.reward_amount)}</div></div>
+                    <Pill tone={achieved ? 'ok' : 'mute'}>{achieved ? 'Goal achieved' : `${goal.target_count - regCount} to go`}</Pill>
+                  </div>
+                  <div className="mt-2.5 h-2 overflow-hidden rounded bg-slate-200"><div className={`h-full ${achieved ? 'bg-emerald-600' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, (regCount / goal.target_count) * 100)}%` }} /></div>
+                  <p className="mt-1 text-[13px] text-slate-500">{regCount} of {goal.target_count} registrations this month</p>
                 </div>
-                <nav className="py-1">
-                  {sectionConfig.map((section) => (
-                    <SideNavItem
-                      key={section.id}
-                      active={activeSection === section.id}
-                      icon={section.icon}
-                      label={section.label}
-                      onClick={() => setActiveSection(section.id)}
-                    />
+              )}
+
+              {payPer && (
+                <div className="mt-3.5">
+                  <div className={`${cap} mb-1.5`}>Commission per registration</div>
+                  {regs.map((r) => (
+                    <div key={r.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-1.5">
+                      <div>
+                        <div className="text-sm"><ClientLink id={r.client_id}>{r.client_name}</ClientLink></div>
+                        <div className="text-xs text-slate-500">Registration fee {money(r.credited_amount)}</div>
+                      </div>
+                      <input type="number" min="0" step="0.01" aria-label={`Commission for ${r.client_name}`} className={`${field} !h-9 !w-32 text-right`} disabled={locked} value={form.regComm[r.id]} onChange={(e) => set({ regComm: { ...form.regComm, [r.id]: e.target.value } })} onWheel={(e) => e.target.blur()} />
+                    </div>
                   ))}
-                </nav>
-              </div>
-
-              {/* Summary & primary actions */}
-              <div className="overflow-hidden rounded-lg border border-gray-200 bg-white p-4">
-                <h3 className="text-[13px] font-semibold text-gray-700 mb-3">Summary</h3>
-                <div className="space-y-1.5 text-[13px]">
-                  <div className="flex justify-between"><span className="text-gray-500">Basic Salary</span><span className="text-gray-800">{money(totals.basicSalary)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-500">Allowances</span><span className="text-gray-800">{money(totals.allowancesTotal)}</span></div>
-                  {totals.commission > 0 && <div className="flex justify-between"><span className="text-gray-500">Booking Commission</span><span className="text-gray-800">{money(totals.commission)}</span></div>}
-                  {performanceAllowanceAmount > 0 && <div className="flex justify-between"><span className="text-gray-500">Performance Allowance</span><span className="text-gray-800">{money(performanceAllowanceAmount)}</span></div>}
-                  <div className="flex justify-between pt-1.5 border-t border-gray-100 font-semibold"><span>Gross Earnings</span><span className="text-blue-700">{money(totals.grossEarnings)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-500">Deductions</span><span className="text-red-600">{money(totals.deductionsTotal)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-500">EPF Employee</span><span className="text-red-600">{money(totals.epfEmployeeAmount)}</span></div>
-                  {advancesDeducted > 0 && <div className="flex justify-between"><span className="text-gray-500">Advances</span><span className="text-red-600">{money(advancesDeducted)}</span></div>}
-                  <div className="flex justify-between pt-1.5 border-t border-gray-100 font-semibold"><span>Total Deductions</span><span className="text-red-700">{money(totals.totalDeductions)}</span></div>
-                  <div className="flex justify-between pt-2 border-t-2 border-gray-900 text-sm font-bold"><span>Net Payable</span><span className="text-emerald-700">{money(totals.netPayable)}</span></div>
+                  {!regs.length && <p className="py-2.5 text-[13px] text-slate-500">No registrations this month.</p>}
+                  <div className="flex justify-between py-1.5 text-[13px] font-semibold"><span>Total registration commissions</span><span className="tabular-nums">{money(perTotal)}</span></div>
                 </div>
+              )}
 
-                {!isReadOnly ? (
-                  <div className="mt-4 space-y-2">
-                    <button
-                      onClick={saveDraft}
-                      disabled={saving}
-                      className="w-full px-4 py-2 border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors disabled:opacity-50"
-                    >
-                      {saving ? 'Saving…' : 'Save Draft'}
-                    </button>
-                    <button
-                      onClick={openPreview}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-500 transition-colors"
-                    >
-                      <Eye className="w-4 h-4" /> Preview Payslip
-                    </button>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex items-center gap-2 text-emerald-700 text-sm font-medium bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                    <CheckCircle2 className="w-4 h-4" /> Finalized
-                  </div>
-                )}
+              <div className="mt-3.5 flex items-center justify-between rounded-[10px] bg-blue-600 px-4 py-2.5 text-white">
+                <span className="text-xs font-bold uppercase tracking-wide text-blue-100">Applied to payslip</span>
+                <b className="tabular-nums">{money(performance)}</b>
               </div>
             </div>
-          </aside>
 
-          <div className="@container min-w-0 flex-1">
-            <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-              <div className="flex items-center gap-2.5 border-b border-gray-100 bg-gray-50 px-4 py-3 @xl:px-5">
-                {ActiveSectionIcon && <ActiveSectionIcon className="h-4 w-4 shrink-0 text-gray-400" />}
-                <h2 className="text-[13px] font-semibold text-gray-700">{activeNavSection?.label}</h2>
+            <div className={`${card} px-5 py-4`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><b className="text-sm">Booking commission</b><p className="text-[13px] text-slate-500">Bookings credited to this person in {monthLabel(sheet.month)}</p></div>
+                <input type="number" min="0" step="0.01" aria-label="Booking commission" className={`${field} !w-40`} disabled={locked} value={form.commission} onChange={(e) => set({ commission: e.target.value })} onWheel={(e) => e.target.blur()} />
               </div>
+              {attribution.bookings.map((b) => (
+                <div key={b.id} className="mt-1.5 flex justify-between gap-3 border-t border-slate-100 pt-1.5 text-[13px]">
+                  <span><span className="font-mono text-blue-700">{b.booking_code}</span> · <ClientLink id={b.client_id}>{b.client_name}</ClientLink></span>
+                  <span className="tabular-nums">{money(b.credited_amount)}</span>
+                </div>
+              ))}
+              {!attribution.bookings.length && <p className="pt-2 text-[13px] text-slate-500">No bookings credited this month.</p>}
+            </div>
+          </>
+        )}
 
-              <div className="p-4 @xl:p-5">
-                {/* ── Earnings ── */}
-                {activeSection === 'earnings' && (
-                  <>
-                    <SectionCard title="Basic Salary">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-500">Basic Salary (snapshot)</span>
-                        <span className="text-lg font-semibold text-gray-900">{money(sheet.basic_salary)}</span>
-                      </div>
-                    </SectionCard>
-
-                    <SectionCard title="Allowances">
-                      <div className="space-y-2">
-                        {lineItems.filter((i) => i.item_type === 'ALLOWANCE').length === 0 && (
-                          <p className="text-sm text-gray-400">No allowances added.</p>
-                        )}
-                        {lineItems.map((item, idx) => item.item_type === 'ALLOWANCE' && (
-                          <LineItemRow key={idx} item={item} onRemove={() => removeLineItem(idx)} />
-                        ))}
-                      </div>
-                      {!isReadOnly && <LineItemAdder presets={presets.filter((p) => p.type === 'ALLOWANCE')} onAdd={addLineItem('ALLOWANCE')} />}
-                    </SectionCard>
-
-                    <SectionCard title="Registration Commissions">
-                      <p className="text-xs text-gray-500 mb-3">
-                        Choose how this staff member is paid for registrations — per goal, per registration, or both — then set each registration's commission below.
-                      </p>
-                      <div className="mb-4">
-                        <p className="text-xs font-semibold text-gray-500 uppercase mb-1.5">Assigned goals &amp; progress</p>
-                        {(() => {
-                          const regCount = performanceSummary?.registration_count ?? attribution.registrations.length;
-                          const relevant = goals.filter((g) => g.status !== 'CLOSED' && (!g.month || g.month === sheet.month));
-                          if (relevant.length === 0) {
-                            return <p className="text-xs text-gray-400 rounded-lg border border-dashed border-gray-200 p-3">No goals assigned for {monthLabel(sheet.month)}. Add one from the staff profile page.</p>;
-                          }
-                          return (
-                            <div className="space-y-2">
-                              {relevant.map((g) => {
-                                const achieved = regCount >= g.target_count;
-                                const pct = Math.min(100, Math.round((regCount / g.target_count) * 100));
-                                return (
-                                  <div key={g.id} className={`rounded-lg border p-3 ${achieved ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200 bg-gray-50/50'}`}>
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div>
-                                        <p className="text-[13px] font-semibold text-gray-800">{g.target_count} registrations{g.month ? '' : ' · Recurring'}</p>
-                                        <p className="text-[11px] text-gray-500">Reward {money(g.reward_amount)}</p>
-                                      </div>
-                                      {achieved ? (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"><CheckCircle2 className="w-3 h-3" /> Achieved</span>
-                                      ) : (
-                                        <span className="text-[11px] font-semibold text-gray-500">{g.target_count - regCount} to go</span>
-                                      )}
-                                    </div>
-                                    <div className="mt-2">
-                                      <div className="flex items-center justify-between text-[11px] text-gray-500 mb-1">
-                                        <span>Progress</span>
-                                        <span className="font-semibold text-gray-700">{regCount} / {g.target_count}</span>
-                                      </div>
-                                      <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-                                        <div className={`h-full rounded-full ${achieved ? 'bg-emerald-500' : 'bg-blue-500'}`} style={{ width: `${pct}%` }} />
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="flex flex-wrap gap-3 mb-4">
-                        {[
-                          { key: 'goal', label: 'Pay per goal', desc: 'Fixed reward when the monthly goal is met', checked: payGoal },
-                          { key: 'perReg', label: 'Pay per registration', desc: 'Commission on each registration', checked: payPerReg },
-                        ].map((opt) => (
-                          <label
-                            key={opt.key}
-                            className={`flex-1 min-w-[200px] flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
-                              opt.checked ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:bg-gray-50'
-                            } ${isReadOnly ? 'opacity-60 cursor-not-allowed' : ''}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={opt.checked}
-                              disabled={isReadOnly}
-                              onChange={() => togglePayMethod(opt.key)}
-                              className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                            />
-                            <span>
-                              <span className="block text-[13px] font-semibold text-gray-800">{opt.label}</span>
-                              <span className="block text-[11px] text-gray-500">{opt.desc}</span>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                      <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-60 overflow-y-auto">
-                        {attribution.registrations.length === 0 ? (
-                          <p className="text-xs text-gray-400 p-3">No registrations this month.</p>
-                        ) : attribution.registrations.map((r) => (
-                          <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                            <div className="min-w-0">
-                              <p className="text-xs font-medium text-gray-800 truncate"><ClientLink id={r.client_id}>{r.client_name}</ClientLink></p>
-                              <p className="text-[11px] text-gray-400">Reg. fee {money(r.credited_amount)}</p>
-                            </div>
-                            <CommissionInput
-                              value={r.commission_amount}
-                              disabled={isReadOnly}
-                              onSave={(amt) => updateRegistrationCommission(r.id, amt)}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      {attribution.registrations.length > 0 && (
-                        <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100 text-xs">
-                          <span className="text-gray-500">Total commission this month</span>
-                          <span className="font-semibold text-gray-800">
-                            {money(attribution.registrations.reduce((s, r) => s + parseFloat(r.commission_amount || 0), 0))}
-                          </span>
-                        </div>
-                      )}
-                    </SectionCard>
-
-                    <SectionCard title="Bookings This Month">
-                      <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-40 overflow-y-auto">
-                        {attribution.bookings.length === 0 ? (
-                          <p className="text-xs text-gray-400 p-3">None</p>
-                        ) : attribution.bookings.map((b) => (
-                          <div key={b.id} className="flex items-center justify-between px-3 py-2 text-xs">
-                            <span className="text-gray-700"><ClientLink id={b.client_id}>{b.client_name}</ClientLink> · {b.booking_code}</span>
-                            <span className="font-medium text-gray-800">{money(b.credited_amount)}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-3">
-                        <label className="block text-xs font-medium text-gray-600 mb-1">Booking Commission (LKR, manual)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={isReadOnly}
-                          value={commissionAmount}
-                          onChange={(e) => setCommissionAmount(e.target.value)}
-                          onWheel={(e) => e.target.blur()}
-                          className="w-48 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-500 disabled:bg-gray-50"
-                        />
-                      </div>
-                    </SectionCard>
-
-                    <SectionCard title="Performance Allowance">
-                      <p className="text-xs text-gray-400 mb-3">
-                        Based on the payment method(s) selected in Registration Commissions above.
-                      </p>
-                      {!payGoal && !payPerReg && (
-                        <p className="text-sm text-gray-400 mb-3">No payment method selected — nothing will be added to the payslip.</p>
-                      )}
-
-                      {!performanceSummary ? (
-                        <p className="text-sm text-gray-400">No performance data for this month.</p>
-                      ) : (
-                        <>
-                          <p className="text-xs text-gray-500 mb-3">
-                            <span className="font-semibold text-gray-700">{performanceSummary.registration_count}</span> registrations this month
-                          </p>
-
-                          {payGoal && (
-                            performanceSummary.goal ? (
-                              <div className={`rounded-lg border p-3 mb-3 ${performanceSummary.goal_amount > 0 ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200 bg-gray-50'}`}>
-                                <div className="flex items-center justify-between">
-                                  <span className="text-sm text-gray-700">Target: {performanceSummary.goal.target_count} registrations</span>
-                                  <span className={`inline-flex items-center gap-1 text-xs font-bold ${performanceSummary.goal_amount > 0 ? 'text-emerald-700' : 'text-gray-500'}`}>
-                                    {performanceSummary.goal_amount > 0 ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Target className="w-3.5 h-3.5" />}
-                                    {performanceSummary.goal_amount > 0 ? 'Goal Achieved' : 'Not Achieved'}
-                                  </span>
-                                </div>
-                                <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-200">
-                                  <span className="text-xs text-gray-500">Reward</span>
-                                  <span className="text-sm font-bold text-gray-800">{money(performanceSummary.goal.reward_amount)}</span>
-                                </div>
-                              </div>
-                            ) : (
-                              <p className="text-sm text-gray-400 mb-3">No active goal set for this staff member. Set one on their profile page.</p>
-                            )
-                          )}
-
-                          {payPerReg && (
-                            <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 mb-3">
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm text-gray-700">Sum of registration commissions set above</span>
-                                <span className="text-sm font-bold text-gray-800">{money(performanceSummary.per_registration_amount)}</span>
-                              </div>
-                              <p className="text-[11px] text-gray-400 mt-1">Edit individual amounts in the Registration Commissions card above.</p>
-                            </div>
-                          )}
-
-                          <div className="flex items-center justify-between bg-blue-600 text-white rounded-lg px-4 py-2.5">
-                            <span className="text-xs font-semibold uppercase tracking-wide">Applied to Payslip</span>
-                            <span className="text-base font-bold">{money(performanceAllowanceAmount)}</span>
-                          </div>
-                        </>
-                      )}
-                    </SectionCard>
-                  </>
-                )}
-
-                {/* ── Deductions ── */}
-                {activeSection === 'deductions' && (
-                  <SectionCard title="Deductions">
-                    <div className="space-y-2">
-                      {advancesDeducted > 0 && (
-                        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-100">
-                          <span className="text-sm text-gray-700">Advances (this month)</span>
-                          <span className="text-sm font-medium text-amber-700">{money(advancesDeducted)}</span>
-                        </div>
-                      )}
-                      {lineItems.filter((i) => i.item_type === 'DEDUCTION').length === 0 && advancesDeducted === 0 && (
-                        <p className="text-sm text-gray-400">No deductions added.</p>
-                      )}
-                      {lineItems.map((item, idx) => item.item_type === 'DEDUCTION' && (
-                        <LineItemRow key={idx} item={item} onRemove={() => removeLineItem(idx)} />
-                      ))}
-                    </div>
-                    {!isReadOnly && <LineItemAdder presets={presets.filter((p) => p.type === 'DEDUCTION')} onAdd={addLineItem('DEDUCTION')} />}
-                  </SectionCard>
-                )}
-
-                {/* ── Statutory ── */}
-                {activeSection === 'statutory' && (
-                  <SectionCard title="EPF / ETF">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => setEpfApplicable((v) => !v)}
-                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-60 ${
-                          epfApplicable ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 bg-white text-gray-500'
-                        }`}
-                      >
-                        EPF (8% Employee / 12% Employer) {epfApplicable ? 'Applied' : 'Not Applied'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => setEtfApplicable((v) => !v)}
-                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-60 ${
-                          etfApplicable ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 bg-white text-gray-500'
-                        }`}
-                      >
-                        ETF (3% Employer) {etfApplicable ? 'Applied' : 'Not Applied'}
-                      </button>
-                    </div>
-                    <div className="mt-4 grid grid-cols-1 @xl:grid-cols-3 gap-4 text-sm">
-                      <div><p className="text-xs text-gray-400 uppercase">EPF Employee</p><p className="font-medium text-red-600">{money(totals.epfEmployeeAmount)}</p></div>
-                      <div><p className="text-xs text-gray-400 uppercase">EPF Employer</p><p className="font-medium text-gray-600">{money(totals.epfEmployerAmount)}</p></div>
-                      <div><p className="text-xs text-gray-400 uppercase">ETF Employer</p><p className="font-medium text-gray-600">{money(totals.etfEmployerAmount)}</p></div>
-                    </div>
-                  </SectionCard>
-                )}
+        {tab === 'deductions' && (
+          <>
+            <LineItems type="DEDUCTION" title="Deductions" empty="No other deductions added." items={form.items} presets={presets} readOnly={locked} onChange={(items) => set({ items })}>
+              {advances > 0 && (
+                <div className="mt-2 flex justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-[13px]">
+                  <span>Advance repayment <span className="text-slate-500">· automatic from the staff profile</span></span>
+                  <b className="tabular-nums text-amber-700">{money(advances)}</b>
+                </div>
+              )}
+            </LineItems>
+            <div className={`${card} px-5 py-4`}>
+              <b className="text-sm">EPF / ETF</b>
+              <p className="mb-2.5 text-[13px] text-slate-500">Calculated on the basic salary</p>
+              <div className="flex flex-wrap gap-2">
+                <Chip on={form.epf} disabled={locked} onClick={() => set({ epf: !form.epf })}>EPF · 8% employee / 12% employer · {form.epf ? 'Applied' : 'Not applied'}</Chip>
+                <Chip on={form.etf} disabled={locked} onClick={() => set({ etf: !form.etf })}>ETF · 3% employer · {form.etf ? 'Applied' : 'Not applied'}</Chip>
+              </div>
+              <div className="mt-3.5 flex flex-wrap gap-10">
+                <Stat label="EPF employee (deducted)" value={money(totals.epfEmployee)} color="text-red-700" />
+                <Stat label="EPF employer" value={money(totals.epfEmployer)} />
+                <Stat label="ETF employer" value={money(totals.etfEmployer)} />
               </div>
             </div>
+          </>
+        )}
+
+        <div className="sticky bottom-3 z-20">
+          <div className={`${card} flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 shadow-lg`}>
+            <div className="flex flex-1 basis-48 items-center gap-2 text-sm font-semibold text-slate-700">
+              <span className={`h-2.5 w-2.5 rounded-full ${readOnly ? 'bg-emerald-600' : dirty ? 'bg-amber-500' : 'bg-slate-400'}`} />
+              {readOnly ? 'Sheet is locked' : dirty ? 'Unsaved changes' : 'All changes saved'}
+            </div>
+            <div className="text-right">
+              <div className={cap}>Net payable</div>
+              <div className="text-xl font-bold tabular-nums text-emerald-700">{money(totals.net)}</div>
+            </div>
+            {!locked && <Btn busy={busy} onClick={save}>Save draft</Btn>}
+            <Btn variant="primary" onClick={() => setShowPreview(true)}>{readOnly ? 'View payslip' : 'Preview payslip'}</Btn>
           </div>
         </div>
       </div>
 
-      {/* Preview modal */}
-      {showPreview && preview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-900">Payslip Preview</h2>
-              <button onClick={() => setShowPreview(false)} className="p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-1">
-                <div>
-                  <p className="text-xs text-gray-400 uppercase">Employee</p>
-                  <p className="font-semibold text-gray-900"><InternalStaffLink id={preview.staff_id}>{preview.staff_name}</InternalStaffLink></p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs text-gray-400 uppercase">Pay Period</p>
-                  <p className="font-semibold text-gray-900">{preview.month_label}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-6 mt-5">
-                <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Earnings</p>
-                  <div className="space-y-1.5 text-sm">
-                    <div className="flex justify-between"><span className="text-gray-600">Basic Salary</span><span>{money(preview.basic_salary)}</span></div>
-                    {preview.allowances.map((a, i) => (
-                      <div key={i} className="flex justify-between"><span className="text-gray-600">{a.label}</span><span>{money(a.amount)}</span></div>
-                    ))}
-                    {preview.commission_amount > 0 && (
-                      <div className="flex justify-between"><span className="text-gray-600">Sales Commission</span><span>{money(preview.commission_amount)}</span></div>
-                    )}
-                    {preview.performance_allowance_amount > 0 && (
-                      <div className="flex justify-between"><span className="text-gray-600">Performance Allowance</span><span>{money(preview.performance_allowance_amount)}</span></div>
-                    )}
-                    <div className="flex justify-between pt-1.5 border-t border-gray-100 font-semibold"><span>Total</span><span>{money(preview.gross_earnings)}</span></div>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Deductions</p>
-                  <div className="space-y-1.5 text-sm">
-                    {preview.epf_employee_applicable && (
-                      <div className="flex justify-between"><span className="text-gray-600">EPF Employee (8%)</span><span>{money(preview.epf_employee_amount)}</span></div>
-                    )}
-                    {preview.deductions.map((d, i) => (
-                      <div key={i} className="flex justify-between"><span className="text-gray-600">{d.label}</span><span>{money(d.amount)}</span></div>
-                    ))}
-                    {preview.advances_deducted > 0 && (
-                      <div className="flex justify-between"><span className="text-gray-600">Advances</span><span>{money(preview.advances_deducted)}</span></div>
-                    )}
-                    <div className="flex justify-between pt-1.5 border-t border-gray-100 font-semibold"><span>Total</span><span>{money(preview.total_deductions)}</span></div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-5 bg-blue-600 text-white rounded-lg px-5 py-3.5 flex items-center justify-between">
-                <span className="text-sm font-semibold uppercase tracking-wide">Net Payable Salary</span>
-                <span className="text-xl font-bold">{money(preview.net_payable)}</span>
-              </div>
-
-              {(preview.epf_employee_applicable || preview.etf_employer_applicable) && (
-                <div className="mt-5">
-                  <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Employer Statutory Contributions (Not Deducted From Employee)</p>
-                  <div className="space-y-1.5 text-sm">
-                    {preview.epf_employee_applicable && (
-                      <div className="flex justify-between"><span className="text-gray-600">EPF Employer (12%)</span><span>{money(preview.epf_employer_amount)}</span></div>
-                    )}
-                    {preview.etf_employer_applicable && (
-                      <div className="flex justify-between"><span className="text-gray-600">ETF Employer (3%)</span><span>{money(preview.etf_employer_amount)}</span></div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 border-t border-gray-200 px-6 py-4">
-              <button
-                type="button"
-                onClick={() => setShowPreview(false)}
-                className="flex-1 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                Back to Edit
-              </button>
-              <button
-                type="button"
-                onClick={confirmAndPay}
-                disabled={finalizing}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 transition-colors disabled:opacity-50"
-              >
-                {finalizing && <Loader2 className="w-4 h-4 animate-spin" />}
-                {finalizing ? 'Processing…' : 'Confirm & Pay'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {showPreview && (
+        <PayslipPreviewModal
+          sheetId={sheetId}
+          preview={preview}
+          toast={toast}
+          canFinalize={canFinalize}
+          closeLabel={readOnly ? 'Close' : 'Back to edit'}
+          onClose={() => setShowPreview(false)}
+          onFinalize={finalize}
+        />
+      )}
+      {confirm === 'reopen' && (
+        <Confirm title="Reopen this sheet?" body="It goes back to Draft so you can correct it. The salary transaction is removed until you finalize again. The employee is not notified until then." okLabel="Reopen sheet" variant="danger" onCancel={() => setConfirm(null)} onOk={runConfirm} />
+      )}
+      {confirm === 'pay' && (
+        <Confirm title="Mark this sheet as paid?" body="Use this once the money has left the bank. Paid sheets are fully locked and cannot be reopened." okLabel="Mark as paid" variant="success" onCancel={() => setConfirm(null)} onOk={runConfirm} />
+      )}
+      {leaveTo && (
+        <Confirm
+          title="Leave without saving?"
+          body="You have unsaved changes on this sheet. If you leave now they will be lost."
+          okLabel="Discard changes"
+          cancelLabel="Keep editing"
+          variant="danger"
+          onCancel={() => setLeaveTo(null)}
+          onOk={() => { const path = leaveTo; setLeaveTo(null); setSaved(JSON.stringify(form)); navigate(path); }}
+        />
       )}
     </AdminLayout>
   );

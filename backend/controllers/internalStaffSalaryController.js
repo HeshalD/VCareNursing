@@ -22,6 +22,12 @@ const monthRange = (month) => {
   return { start: start.toISOString(), end: end.toISOString() };
 };
 
+// Everything the client needs to compute net with the shared salaryCalc util.
+const SHEET_PARTS = `sh.basic_salary, sh.commission_amount, sh.performance_allowance_amount, sh.advances_deducted,
+  sh.epf_employee_applicable, sh.etf_employer_applicable,
+  (SELECT COALESCE(SUM(li.amount), 0) FROM internal_staff_salary_line_items li WHERE li.sheet_id = sh.id AND li.item_type = 'ALLOWANCE') AS allowances_total,
+  (SELECT COALESCE(SUM(li.amount), 0) FROM internal_staff_salary_line_items li WHERE li.sheet_id = sh.id AND li.item_type = 'DEDUCTION') AS deductions_total`;
+
 // ── Presets ──────────────────────────────────────────────────────────────
 
 exports.listPresets = async (req, res) => {
@@ -105,7 +111,7 @@ exports.deactivatePreset = async (req, res) => {
 // ── Company-wide sheet list (module list page) ───────────────────────────
 
 exports.listSheets = async (req, res) => {
-  const { status, search } = req.query;
+  const { status, search, from, to, staff_id } = req.query;
   const clauses = [];
   const values = [];
   let idx = 1;
@@ -119,12 +125,17 @@ exports.listSheets = async (req, res) => {
     values.push(`%${search}%`);
   }
 
+  if (MONTH_RE.test(from || '')) { clauses.push(`sh.month >= $${idx++}`); values.push(from); }
+  if (MONTH_RE.test(to || '')) { clauses.push(`sh.month <= $${idx++}`); values.push(to); }
+  if (staff_id) { clauses.push(`sh.staff_id = $${idx++}`); values.push(staff_id); }
+
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
 
   try {
     const result = await db.query(
-      `SELECT sh.id, sh.month, sh.status, sh.net_payable, sh.finalized_at, sh.created_at,
-              s.id AS staff_id, s.full_name AS staff_name, s.role AS staff_role
+      `SELECT sh.id, sh.month, sh.status, sh.net_payable, sh.finalized_at, sh.paid_at, sh.created_at, sh.pdf_url,
+              ${SHEET_PARTS},
+              s.id AS staff_id, s.full_name AS staff_name, s.role AS staff_role, s.phone AS staff_phone
        FROM internal_staff_salary_sheets sh
        JOIN internal_staff s ON s.id = sh.staff_id
        ${where}
@@ -153,8 +164,9 @@ exports.getStaffProfile = async (req, res) => {
     if (!staffRes.rows.length) return res.status(404).json({ message: 'Staff member not found' });
 
     const sheetsRes = await db.query(
-      `SELECT id, month, status, gross_earnings, total_deductions, net_payable, pdf_url, finalized_at, created_at
-       FROM internal_staff_salary_sheets WHERE staff_id = $1 ORDER BY month DESC`,
+      `SELECT sh.id, sh.month, sh.status, sh.gross_earnings, sh.total_deductions, sh.net_payable, sh.pdf_url,
+              sh.finalized_at, sh.paid_at, sh.created_at, ${SHEET_PARTS}
+       FROM internal_staff_salary_sheets sh WHERE sh.staff_id = $1 ORDER BY sh.month DESC`,
       [staffId]
     );
 
@@ -170,11 +182,20 @@ exports.getStaffProfile = async (req, res) => {
 
 exports.getSalesAttribution = async (req, res) => {
   const { staffId } = req.params;
-  const { month } = req.query;
-  if (!month || !MONTH_RE.test(month)) {
-    return res.status(400).json({ message: 'month is required in YYYY-MM format' });
+  const { month, from, to } = req.query;
+  // Either one month, or an optional from/to day range (omitted side = open).
+  const DAY_RE = /^d{4}-d{2}-d{2}$/;
+  let start;
+  let end;
+  if (month) {
+    if (!MONTH_RE.test(month)) return res.status(400).json({ message: 'month must be in YYYY-MM format' });
+    ({ start, end } = monthRange(month));
+  } else {
+    start = DAY_RE.test(from || '') ? from : '1970-01-01';
+    const last = new Date(DAY_RE.test(to || '') ? `${to}T00:00:00Z` : '9999-01-01T00:00:00Z');
+    last.setUTCDate(last.getUTCDate() + 1);
+    end = last.toISOString();
   }
-  const { start, end } = monthRange(month);
   try {
     const registrations = await db.query(
       `SELECT csa.id, csa.client_id, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
@@ -189,7 +210,7 @@ exports.getSalesAttribution = async (req, res) => {
     );
 
     const bookings = await db.query(
-      `SELECT bsa.id, bsa.booking_id, b.client_id, b.booking_code, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
+      `SELECT bsa.id, bsa.booking_id, b.client_id, b.booking_code, b.status, NULLIF(CONCAT_WS(' ', NULLIF(cp.honorific, ''), cp.full_name), '') AS client_name,
               bsa.credited_amount, bsa.assigned_at
        FROM booking_salesperson_assignments bsa
        JOIN bookings b ON bsa.booking_id = b.booking_id
@@ -346,6 +367,42 @@ async function resolvePerformanceAllowance(client, staffId, month, mode) {
   return tierRes.rows.length ? round2(tierRes.rows[0].reward_amount) : 0;
 }
 
+// Payslips show registration commissions and goal reward on separate lines.
+async function performanceSplit(client, staffId, month, mode) {
+  const perReg = mode === 'PER_REGISTRATION' || mode === 'BOTH';
+  const goal = mode === 'GOAL' || mode === 'BOTH';
+  return {
+    registrations: perReg ? await resolvePerformanceAllowance(client, staffId, month, 'PER_REGISTRATION') : 0,
+    goal: goal ? await resolvePerformanceAllowance(client, staffId, month, 'GOAL') : 0,
+  };
+}
+
+// Re-pulls advances and performance pay just before finalizing, so a draft that
+// was generated (or bulk generated) earlier never pays stale figures.
+async function refreshDraft(client, sheet) {
+  const advances = await sumUnsettledAdvances(client, sheet.staff_id, sheet.month);
+  const mode = sheet.performance_allowance_mode;
+  const performance = await resolvePerformanceAllowance(client, sheet.staff_id, sheet.month, mode);
+  const split = await performanceSplit(client, sheet.staff_id, sheet.month, mode);
+  const totals = computeTotals({
+    basicSalary: parseFloat(sheet.basic_salary),
+    epfEmployeeApplicable: sheet.epf_employee_applicable,
+    etfEmployerApplicable: sheet.etf_employer_applicable,
+    commissionAmount: sheet.commission_amount,
+    lineItems: sheet.line_items,
+    performanceAllowanceAmount: performance,
+    advancesDeducted: advances,
+  });
+  await client.query(
+    `UPDATE internal_staff_salary_sheets
+     SET advances_deducted = $1, performance_allowance_amount = $2, registration_commission_amount = $3,
+         goal_reward_amount = $4, gross_earnings = $5, total_deductions = $6, net_payable = $7
+     WHERE id = $8`,
+    [advances, performance, split.registrations, split.goal, totals.grossEarnings, totals.totalDeductions, totals.netPayable, sheet.id]
+  );
+  return fetchSheetWithItems(client, sheet.id);
+}
+
 function round2(n) {
   return Math.round((parseFloat(n) || 0) * 100) / 100;
 }
@@ -366,27 +423,18 @@ async function fetchSheetWithItems(client, sheetId) {
   return { ...sheetRes.rows[0], line_items: itemsRes.rows };
 }
 
-exports.createDraftSheet = async (req, res) => {
-  const { staffId } = req.params;
-  const { month } = req.body;
-  if (!month || !MONTH_RE.test(month)) {
-    return res.status(400).json({ message: 'month is required in YYYY-MM format' });
-  }
-  try {
+async function createDraft(staffId, month, userId) {
     const existing = await db.query(
       `SELECT id FROM internal_staff_salary_sheets WHERE staff_id = $1 AND month = $2`,
       [staffId, month]
     );
-    if (existing.rows.length) {
-      const sheet = await fetchSheetWithItems(db, existing.rows[0].id);
-      return res.json({ sheet });
-    }
+    if (existing.rows.length) return { id: existing.rows[0].id, created: false };
 
     const staffRes = await db.query(
       `SELECT full_name, base_salary, epf_applicable, etf_applicable, status FROM internal_staff WHERE id = $1`,
       [staffId]
     );
-    if (!staffRes.rows.length) return res.status(404).json({ message: 'Staff member not found' });
+    if (!staffRes.rows.length) return null;
     const staff = staffRes.rows[0];
 
     const basicSalary = parseFloat(staff.base_salary || 0);
@@ -411,12 +459,23 @@ exports.createDraftSheet = async (req, res) => {
       [
         staffId, month, basicSalary, staff.epf_applicable, staff.etf_applicable,
         totals.epfEmployeeAmount, totals.epfEmployerAmount, totals.etfEmployerAmount,
-        totals.grossEarnings, totals.totalDeductions, totals.netPayable, advancesDeducted, req.user?.user_id,
+        totals.grossEarnings, totals.totalDeductions, totals.netPayable, advancesDeducted, userId,
       ]
     );
+    return { id: inserted.rows[0].id, created: true };
+}
 
-    const sheet = await fetchSheetWithItems(db, inserted.rows[0].id);
-    res.status(201).json({ sheet });
+exports.createDraftSheet = async (req, res) => {
+  const { staffId } = req.params;
+  const { month } = req.body;
+  if (!month || !MONTH_RE.test(month)) {
+    return res.status(400).json({ message: 'month is required in YYYY-MM format' });
+  }
+  try {
+    const out = await createDraft(staffId, month, req.user?.user_id);
+    if (!out) return res.status(404).json({ message: 'Staff member not found' });
+    const sheet = await fetchSheetWithItems(db, out.id);
+    res.status(out.created ? 201 : 200).json({ sheet });
   } catch (err) {
     console.error('internalStaffSalary.createDraftSheet error:', err);
     res.status(500).json({ message: 'Internal server error' });
@@ -436,7 +495,7 @@ exports.getSheet = async (req, res) => {
 
 exports.updateDraftSheet = async (req, res) => {
   const { id } = req.params;
-  const { epf_employee_applicable, etf_employer_applicable, commission_amount, line_items, notes, performance_allowance_mode } = req.body;
+  const { epf_employee_applicable, etf_employer_applicable, commission_amount, line_items, notes, performance_allowance_mode, registration_commissions } = req.body;
 
   const client = await db.pool.connect();
   try {
@@ -459,9 +518,17 @@ exports.updateDraftSheet = async (req, res) => {
     const performanceAllowanceMode = ['NONE', 'GOAL', 'TIER', 'PER_REGISTRATION', 'BOTH'].includes(performance_allowance_mode)
       ? performance_allowance_mode
       : sheet.performance_allowance_mode;
+    // Per-registration commissions are saved with the sheet, never on their own.
+    for (const r of Array.isArray(registration_commissions) ? registration_commissions : []) {
+      await client.query(
+        `UPDATE client_salesperson_assignments SET commission_amount = $1 WHERE id = $2 AND salesperson_id = $3`,
+        [Math.max(0, round2(r.amount)), r.id, sheet.staff_id]
+      );
+    }
     // Always recomputed server-side from live registration/goal/tier data —
     // never trusts a client-submitted amount (see resolvePerformanceAllowance).
     const performanceAllowanceAmount = await resolvePerformanceAllowance(client, sheet.staff_id, sheet.month, performanceAllowanceMode);
+    const split = await performanceSplit(client, sheet.staff_id, sheet.month, performanceAllowanceMode);
     // Advances are re-pulled every save so a mid-month advance shows up
     // immediately; only unsettled ones (settled_sheet_id IS NULL) count.
     const advancesDeducted = await sumUnsettledAdvances(client, sheet.staff_id, sheet.month);
@@ -509,7 +576,8 @@ exports.updateDraftSheet = async (req, res) => {
            epf_employee_amount = $4, epf_employer_amount = $5, etf_employer_amount = $6,
            gross_earnings = $7, total_deductions = $8, net_payable = $9,
            performance_allowance_mode = $10, performance_allowance_amount = $11, advances_deducted = $12,
-           notes = COALESCE($13, notes)
+           notes = COALESCE($13, notes),
+           registration_commission_amount = $15, goal_reward_amount = $16
        WHERE id = $14`,
       [
         epfApplicable, etfApplicable, commissionAmount,
@@ -517,6 +585,7 @@ exports.updateDraftSheet = async (req, res) => {
         totals.grossEarnings, totals.totalDeductions, totals.netPayable,
         performanceAllowanceMode, performanceAllowanceAmount, advancesDeducted,
         notes !== undefined ? notes : null, id,
+        split.registrations, split.goal,
       ]
     );
 
@@ -557,6 +626,11 @@ function buildPayslipData(sheet) {
     commission_amount: parseFloat(sheet.commission_amount || 0),
     performance_allowance_mode: sheet.performance_allowance_mode,
     performance_allowance_amount: parseFloat(sheet.performance_allowance_amount || 0),
+    registration_commission_amount: parseFloat(sheet.registration_commission_amount || 0),
+    goal_reward_amount: parseFloat(sheet.goal_reward_amount || 0),
+    status: sheet.status,
+    finalized_at: sheet.finalized_at,
+    pdf_url: sheet.pdf_url,
     advances_deducted: parseFloat(sheet.advances_deducted || 0),
     epf_employee_applicable: sheet.epf_employee_applicable,
     etf_employer_applicable: sheet.etf_employer_applicable,
@@ -570,22 +644,23 @@ function buildPayslipData(sheet) {
   };
 }
 
-exports.finalizeSheet = async (req, res) => {
-  const { id } = req.params;
+async function finalizeOne(id, user) {
   const client = await db.pool.connect();
   let finalizedSheet = null;
   try {
     await client.query('BEGIN');
 
-    const sheet = await fetchSheetWithItems(client, id);
+    await client.query(`SELECT id FROM internal_staff_salary_sheets WHERE id = $1 FOR UPDATE`, [id]);
+    let sheet = await fetchSheetWithItems(client, id);
     if (!sheet) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ message: 'Sheet not found' });
+      return { code: 404, message: 'Sheet not found' };
     }
     if (sheet.status !== 'DRAFT') {
       await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'This sheet has already been finalized' });
+      return { code: 400, message: 'This sheet has already been finalized' };
     }
+    sheet = await refreshDraft(client, sheet);
 
     const txnRes = await client.query(
       `INSERT INTO transactions
@@ -596,7 +671,7 @@ exports.finalizeSheet = async (req, res) => {
       [
         sheet.staff_id, sheet.net_payable,
         `Internal staff salary — ${sheet.staff_name} — ${monthLabel(sheet.month)}`,
-        req.user?.user_id,
+        user?.user_id,
       ]
     );
     const transactionId = txnRes.rows[0].transaction_id;
@@ -622,8 +697,8 @@ exports.finalizeSheet = async (req, res) => {
     finalizedSheet = await fetchSheetWithItems(db, id);
 
     logActivity({
-      actorUserId: req.user?.user_id,
-      actorRole: req.user?.role,
+      actorUserId: user?.user_id,
+      actorRole: user?.role,
       actionType: 'INTERNAL_STAFF_SALARY_FINALIZED',
       entityType: 'STAFF',
       entityId: String(sheet.staff_id),
@@ -632,7 +707,7 @@ exports.finalizeSheet = async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('internalStaffSalary.finalizeSheet error:', err);
-    return res.status(500).json({ message: 'Internal server error' });
+    return { code: 500, message: 'Internal server error' };
   } finally {
     client.release();
   }
@@ -661,8 +736,133 @@ exports.finalizeSheet = async (req, res) => {
     console.error('internalStaffSalary.finalizeSheet notify error:', err);
   }
 
-  res.json({ sheet: finalizedSheet, notify_sent });
+  return { code: 200, sheet: finalizedSheet, notify_sent };
+}
+
+exports.finalizeSheet = async (req, res) => {
+  const { code, ...body } = await finalizeOne(req.params.id, req.user);
+  res.status(code).json(body);
 };
+
+// ── Bulk actions, reopen, resend ─────────────────────────────────────────
+
+const idList = (v) => (Array.isArray(v) ? v.filter(Boolean).slice(0, 500) : []);
+
+exports.bulkGenerate = async (req, res) => {
+  const { month } = req.body;
+  if (!month || !MONTH_RE.test(month)) return res.status(400).json({ message: 'month is required in YYYY-MM format' });
+  try {
+    const staff = await db.query(`SELECT id FROM internal_staff WHERE COALESCE(status, 'Active') <> 'Inactive'`);
+    let created = 0;
+    for (const row of staff.rows) {
+      const out = await createDraft(row.id, month, req.user?.user_id);
+      if (out?.created) created += 1;
+    }
+    res.json({ created });
+  } catch (err) {
+    console.error('internalStaffSalary.bulkGenerate error:', err);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+exports.bulkFinalize = async (req, res) => {
+  let finalized = 0, notified = 0;
+  const failed = [];
+  for (const id of idList(req.body.ids)) {
+    try {
+      const out = await finalizeOne(id, req.user);
+      if (out.code === 200) { finalized += 1; if (out.notify_sent) notified += 1; }
+      else failed.push({ id, message: out.message });
+    } catch (err) {
+      console.error('internalStaffSalary.bulkFinalize error:', err);
+      failed.push({ id, message: 'Internal server error' });
+    }
+  }
+  res.json({ finalized, notified, failed });
+};
+
+exports.bulkMarkPaid = async (req, res) => {
+  try {
+    const result = await db.query(
+      `UPDATE internal_staff_salary_sheets SET status = 'PAID', paid_at = NOW()
+       WHERE id = ANY($1::uuid[]) AND status = 'FINALIZED' RETURNING id, staff_id, month`,
+      [idList(req.body.ids)]
+    );
+    for (const r of result.rows) {
+      logActivity({
+        actorUserId: req.user?.user_id, actorRole: req.user?.role,
+        actionType: 'INTERNAL_STAFF_SALARY_PAID', entityType: 'STAFF', entityId: String(r.staff_id),
+        details: { sheet_id: r.id, month: r.month },
+      }).catch((e) => console.error('Activity log failed:', e));
+    }
+    res.json({ paid: result.rows.length });
+  } catch (err) {
+    console.error('internalStaffSalary.bulkMarkPaid error:', err);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+// FINALIZED → DRAFT. Removes the salary transaction finalize created and frees
+// the advances, so finalizing again records both exactly once.
+exports.reopenSheet = async (req, res) => {
+  const { id } = req.params;
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(`SELECT * FROM internal_staff_salary_sheets WHERE id = $1 FOR UPDATE`, [id]);
+    const sheet = r.rows[0];
+    if (!sheet || sheet.status !== 'FINALIZED') {
+      await client.query('ROLLBACK');
+      return res.status(sheet ? 400 : 404).json({ message: sheet ? 'Only finalized, unpaid sheets can be reopened' : 'Sheet not found' });
+    }
+    await client.query(
+      `UPDATE internal_staff_salary_sheets SET status = 'DRAFT', transaction_id = NULL, finalized_at = NULL, pdf_url = NULL WHERE id = $1`,
+      [id]
+    );
+    if (sheet.transaction_id) await client.query(`DELETE FROM transactions WHERE transaction_id = $1`, [sheet.transaction_id]);
+    await client.query(`UPDATE internal_staff_advances SET status = 'GIVEN', settled_sheet_id = NULL WHERE settled_sheet_id = $1`, [id]);
+    await client.query('COMMIT');
+    logActivity({
+      actorUserId: req.user?.user_id, actorRole: req.user?.role,
+      actionType: 'INTERNAL_STAFF_SALARY_REOPENED', entityType: 'STAFF', entityId: String(sheet.staff_id),
+      details: { sheet_id: id, month: sheet.month, net_payable: sheet.net_payable, removed_transaction_id: sheet.transaction_id },
+    }).catch((e) => console.error('Activity log failed:', e));
+    res.json({ sheet: await fetchSheetWithItems(db, id) });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('internalStaffSalary.reopenSheet error:', err);
+    res.status(500).json({ message: 'Internal server error' });
+  } finally {
+    client.release();
+  }
+};
+
+exports.resendSheet = async (req, res) => {
+  try {
+    const sheet = await fetchSheetWithItems(db, req.params.id);
+    if (!sheet) return res.status(404).json({ message: 'Sheet not found' });
+    if (sheet.status === 'DRAFT') return res.status(400).json({ message: 'Finalize the sheet first' });
+    if (!sheet.staff_phone) return res.status(400).json({ message: 'This staff member has no phone number' });
+    const payload = buildPayslipData(sheet);
+    let pdfUrl = sheet.pdf_url;
+    if (!pdfUrl) {
+      pdfUrl = await generateAndUploadInternalSalaryPdf(payload);
+      await db.query(`UPDATE internal_staff_salary_sheets SET pdf_url = $1 WHERE id = $2`, [pdfUrl, sheet.id]);
+    }
+    await sendInternalStaffSalarySheet(
+      sheet.staff_phone, sheet.staff_name, monthLabel(sheet.month),
+      payload.net_payable.toLocaleString('en-LK', { minimumFractionDigits: 2 }),
+      new Date(sheet.finalized_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+      pdfUrl
+    );
+    res.json({ sent: true, pdf_url: pdfUrl });
+  } catch (err) {
+    console.error('internalStaffSalary.resendSheet error:', err);
+    res.status(500).json({ message: 'Could not send the payslip' });
+  }
+};
+
+
 
 // ── Goals ────────────────────────────────────────────────────────────────
 
@@ -980,6 +1180,38 @@ exports.giveAdvance = async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('internalStaffSalary.giveAdvance error:', err);
+    res.status(500).json({ message: 'Internal server error' });
+  } finally {
+    client.release();
+  }
+};
+
+// Only an advance not yet taken from a finalized sheet can be cancelled.
+exports.cancelAdvance = async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(
+      `DELETE FROM internal_staff_advances WHERE id = $1 AND settled_sheet_id IS NULL
+       RETURNING staff_id, amount, month, transaction_id`,
+      [req.params.id]
+    );
+    if (!r.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'This advance is already settled or does not exist' });
+    }
+    const adv = r.rows[0];
+    if (adv.transaction_id) await client.query(`DELETE FROM transactions WHERE transaction_id = $1`, [adv.transaction_id]);
+    await client.query('COMMIT');
+    logActivity({
+      actorUserId: req.user?.user_id, actorRole: req.user?.role,
+      actionType: 'INTERNAL_STAFF_ADVANCE_CANCELLED', entityType: 'STAFF', entityId: String(adv.staff_id),
+      details: { amount: adv.amount, month: adv.month },
+    }).catch((e) => console.error('Activity log failed:', e));
+    res.json({ message: 'Advance cancelled' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('internalStaffSalary.cancelAdvance error:', err);
     res.status(500).json({ message: 'Internal server error' });
   } finally {
     client.release();

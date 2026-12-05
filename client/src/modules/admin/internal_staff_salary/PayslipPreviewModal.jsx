@@ -1,113 +1,136 @@
-import React from 'react';
-import { X, FileText } from 'lucide-react';
-import { InternalStaffLink } from '../components/EntityLinks';
+// The one payslip view, shared by the builder, payroll list and staff profile.
+import React, { useEffect, useState } from 'react';
+import apiClient from '../../../api/api';
+import { calcSalary, money, fmtDate, monthLabel, SHEET_STATUS } from '../../../utils/internalSalary';
+import { Btn, Pill, Dialog, Confirm, cap } from '../internal_staff/ui';
 
-const money = (value) =>
-  `LKR ${parseFloat(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const Line = ({ label, value, strong }) => (
+  <div className={`flex justify-between gap-3 py-1 text-[13px] ${strong ? 'mt-1 border-t border-slate-200 font-bold' : ''}`}>
+    <span className="text-slate-600">{label}</span>
+    <span className="tabular-nums">{money(value)}</span>
+  </div>
+);
 
-// Read-only payslip preview — used from InternalStaffProfilePage to preview a
-// sheet without opening the full builder. Mirrors the preview modal built
-// into InternalStaffSalaryBuilder.jsx (same field shape from previewSalarySheet).
-const PayslipPreviewModal = ({ preview, pdfUrl, onClose }) => {
-  if (!preview) return null;
+export const Payslip = ({ p }) => {
+  const sum = (list) => list.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+  const c = calcSalary({
+    basic: p.basic_salary, allowances: sum(p.allowances), deductions: sum(p.deductions),
+    commission: p.commission_amount, performance: p.performance_allowance_amount,
+    advances: p.advances_deducted, epf: p.epf_employee_applicable, etf: p.etf_employer_applicable,
+  });
+  // Sheets saved before the split was stored only carry the combined figure.
+  const split = p.registration_commission_amount > 0 || p.goal_reward_amount > 0;
+  const status = SHEET_STATUS[p.status] || SHEET_STATUS.DRAFT;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 bg-slate-900 px-6 py-4 text-white">
+        <div>
+          <div className="text-base font-bold">VCare Nursing</div>
+          <div className="text-xs text-slate-400">Payslip · {monthLabel(p.month)}</div>
+        </div>
+        <Pill tone={status.tone}>{status.label}</Pill>
+      </div>
+      <div className="px-6 py-5">
+        <div className="flex flex-wrap justify-between gap-3">
+          <div>
+            <div className={cap}>Employee</div>
+            <div className="font-semibold">{p.staff_name}</div>
+            <div className="text-[13px] text-slate-500">{(p.designation || '').replace(/_/g, ' ')}</div>
+          </div>
+          <div className="text-right">
+            <div className={cap}>Pay period</div>
+            <div className="font-semibold">{monthLabel(p.month)}</div>
+            <div className="text-[13px] text-slate-500">{p.finalized_at ? `Finalized ${fmtDate(p.finalized_at)}` : 'Draft · not sent yet'}</div>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-6 sm:grid-cols-2">
+          <div>
+            <div className={`${cap} mb-1`}>Earnings</div>
+            <Line label="Basic salary" value={p.basic_salary} />
+            {p.allowances.map((a, i) => <Line key={i} label={a.label} value={a.amount} />)}
+            {p.commission_amount > 0 && <Line label="Booking commission" value={p.commission_amount} />}
+            {p.registration_commission_amount > 0 && <Line label="Registration commissions" value={p.registration_commission_amount} />}
+            {p.goal_reward_amount > 0 && <Line label="Goal reward" value={p.goal_reward_amount} />}
+            {!split && p.performance_allowance_amount > 0 && <Line label="Performance pay" value={p.performance_allowance_amount} />}
+            <Line strong label="Total earnings" value={c.gross} />
+          </div>
+          <div>
+            <div className={`${cap} mb-1`}>Deductions</div>
+            {p.epf_employee_applicable && <Line label="EPF employee (8%)" value={c.epfEmployee} />}
+            {p.deductions.map((d, i) => <Line key={i} label={d.label} value={d.amount} />)}
+            {p.advances_deducted > 0 && <Line label="Advance repayment" value={p.advances_deducted} />}
+            <Line strong label="Total deductions" value={c.totalDeductions} />
+          </div>
+        </div>
+        <div className="mt-4 flex items-center justify-between rounded-[10px] bg-blue-600 px-4 py-3 text-white">
+          <span className="text-xs font-bold uppercase tracking-wide text-blue-100">Net payable salary</span>
+          <b className="text-xl tabular-nums">{money(c.net)}</b>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          Employer contributions (not deducted from the employee): EPF {money(c.epfEmployer)} · ETF {money(c.etfEmployer)}
+        </p>
+      </div>
+    </>
+  );
+};
+
+// Give it either `preview` (unsaved builder figures) or just a `sheetId`.
+const PayslipPreviewModal = ({ sheetId, preview, onClose, closeLabel = 'Close', onFinalize, canFinalize, toast }) => {
+  const [loaded, setLoaded] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [resending, setResending] = useState(false);
+  const p = preview || loaded;
+
+  useEffect(() => {
+    if (preview) return;
+    apiClient.previewSalarySheet(sheetId)
+      .then((res) => setLoaded(res.preview))
+      .catch((e) => { toast(e.message || 'Failed to load payslip', 'error'); onClose(); });
+  }, [sheetId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!p) return null;
+  const sent = p.status !== 'DRAFT';
+
+  const resend = async () => {
+    setResending(true);
+    try {
+      await apiClient.resendSalarySheet(sheetId);
+      toast('Payslip resent on WhatsApp');
+    } catch (e) {
+      toast(e.message || 'Could not send the payslip', 'error');
+    } finally {
+      setResending(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-slate-100">
-          <h2 className="text-lg font-bold text-slate-900">Payslip Preview</h2>
-          <button onClick={onClose} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-6">
-          <div className="flex items-center justify-between mb-1">
-            <div>
-              <p className="text-xs text-slate-400 uppercase">Employee</p>
-              <p className="font-semibold text-slate-900"><InternalStaffLink id={preview.staff_id}>{preview.staff_name}</InternalStaffLink></p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-slate-400 uppercase">Pay Period</p>
-              <p className="font-semibold text-slate-900">{preview.month_label}</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-6 mt-5">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-2">Earnings</p>
-              <div className="space-y-1.5 text-sm">
-                <div className="flex justify-between"><span className="text-slate-600">Basic Salary</span><span>{money(preview.basic_salary)}</span></div>
-                {preview.allowances.map((a, i) => (
-                  <div key={i} className="flex justify-between"><span className="text-slate-600">{a.label}</span><span>{money(a.amount)}</span></div>
-                ))}
-                {preview.commission_amount > 0 && (
-                  <div className="flex justify-between"><span className="text-slate-600">Sales Commission</span><span>{money(preview.commission_amount)}</span></div>
-                )}
-                {preview.performance_allowance_amount > 0 && (
-                  <div className="flex justify-between"><span className="text-slate-600">Performance Allowance</span><span>{money(preview.performance_allowance_amount)}</span></div>
-                )}
-                <div className="flex justify-between pt-1.5 border-t border-slate-100 font-semibold"><span>Total</span><span>{money(preview.gross_earnings)}</span></div>
-              </div>
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-2">Deductions</p>
-              <div className="space-y-1.5 text-sm">
-                {preview.epf_employee_applicable && (
-                  <div className="flex justify-between"><span className="text-slate-600">EPF Employee (8%)</span><span>{money(preview.epf_employee_amount)}</span></div>
-                )}
-                {preview.deductions.map((d, i) => (
-                  <div key={i} className="flex justify-between"><span className="text-slate-600">{d.label}</span><span>{money(d.amount)}</span></div>
-                ))}
-                {preview.advances_deducted > 0 && (
-                  <div className="flex justify-between"><span className="text-slate-600">Advances</span><span>{money(preview.advances_deducted)}</span></div>
-                )}
-                <div className="flex justify-between pt-1.5 border-t border-slate-100 font-semibold"><span>Total</span><span>{money(preview.total_deductions)}</span></div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 bg-blue-600 text-white rounded-lg px-5 py-3.5 flex items-center justify-between">
-            <span className="text-sm font-semibold uppercase tracking-wide">Net Payable Salary</span>
-            <span className="text-xl font-bold">{money(preview.net_payable)}</span>
-          </div>
-
-          {(preview.epf_employee_applicable || preview.etf_employer_applicable) && (
-            <div className="mt-5">
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-2">Employer Statutory Contributions (Not Deducted From Employee)</p>
-              <div className="space-y-1.5 text-sm">
-                {preview.epf_employee_applicable && (
-                  <div className="flex justify-between"><span className="text-slate-600">EPF Employer (12%)</span><span>{money(preview.epf_employer_amount)}</span></div>
-                )}
-                {preview.etf_employer_applicable && (
-                  <div className="flex justify-between"><span className="text-slate-600">ETF Employer (3%)</span><span>{money(preview.etf_employer_amount)}</span></div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 border-t border-gray-200 px-6 py-4">
-          {pdfUrl && (
-            <a
-              href={pdfUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              <FileText className="w-4 h-4" /> Open PDF
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 transition-colors"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+    <>
+      <Dialog
+        bare
+        title="Payslip"
+        width="max-w-2xl"
+        onClose={onClose}
+        footer={(
+          <>
+            <Btn onClick={onClose}>{closeLabel}</Btn>
+            {sent && p.pdf_url && <a href={p.pdf_url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-lg border border-slate-300 px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100">Download PDF</a>}
+            {sent && canFinalize && <Btn busy={resending} onClick={resend}>Resend on WhatsApp</Btn>}
+            {!sent && canFinalize && onFinalize && <Btn variant="primary" onClick={() => setConfirming(true)}>Finalize &amp; send payslip…</Btn>}
+          </>
+        )}
+      >
+        <Payslip p={p} />
+      </Dialog>
+      {confirming && (
+        <Confirm
+          title="Finalize this salary sheet?"
+          body="The sheet locks, pending advances for the month are marked as settled and the payslip is sent to the employee on WhatsApp. You can reopen it until it is paid."
+          okLabel="Finalize & send"
+          onCancel={() => setConfirming(false)}
+          onOk={async () => { await onFinalize(); setConfirming(false); }}
+        />
+      )}
+    </>
   );
 };
 

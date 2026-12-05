@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Internal Staff — Staff, Payroll & Payslips (reference)</title>
+<style>
+body{margin:0;background:#f8fafc;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input,textarea{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}
+.btn.dng{background:#dc2626;border-color:#dc2626;color:#fff}.btn.dng:hover{background:#b91c1c}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
+.field.err{border-color:#dc2626}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}.errt{font-size:12px;color:#b91c1c;margin-top:4px}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}.chip[disabled]{opacity:.45;cursor:not-allowed}
+.seg{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}.seg button{border:0;background:none;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;color:#475569}.seg button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,.12)}
+.gs{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(170px,1.2fr) 140px 96px 112px 190px 110px 44px;column-gap:12px;align-items:center;padding:0 20px}
+.gr{display:grid;grid-template-columns:minmax(120px,1.3fr) 120px 140px 130px minmax(190px,auto);column-gap:12px;align-items:center;padding:0 20px}
+.btn.grn{background:#059669;border-color:#059669;color:#fff}.btn.grn:hover{background:#047857}.field[disabled]{background:#f8fafc;color:#64748b}
+.gp{display:grid;grid-template-columns:minmax(240px,1.5fr) 190px 150px 130px minmax(230px,auto);column-gap:12px;align-items:center;padding:0 20px}
+.sub-row{min-height:50px;padding-top:8px;padding-bottom:8px;border-bottom:1px solid #f1f5f9;background:#f8fafc;color:#475569}
+.ln{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:13px}
+.hd{min-height:40px;background:#f8fafc;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.hd button{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:inherit}.hd button:hover{color:#0f172a}
+.row{min-height:62px;padding-top:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;background:#fff;color:#334155}.row:hover{background:#f8fafc}
+.lk{background:none;border:0;padding:0;text-align:left;font-size:14px;font-weight:600;color:#0f172a}.lk:hover{color:#1d4ed8}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.pill.sm{padding:2px 8px;font-size:11px}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}.num{font-variant-numeric:tabular-nums}
+.av{width:34px;height:34px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.track{height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden}.fill{height:100%;background:#2563eb;border-radius:4px}
+.menu{position:absolute;right:0;top:100%;margin-top:4px;width:210px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.14);padding:4px;z-index:30}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;border-radius:6px;font-size:13px;color:#334155}.menu button:hover{background:#f1f5f9}.menu button.red{color:#b91c1c}
+@keyframes ti{from{transform:translate(-50%,-10px);opacity:0}to{opacity:1}}@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}@keyframes si{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}.ti{animation:ti .2s ease-out}.fi{animation:fi .18s ease-out}.si{animation:si .2s ease-out}
+
+*{animation:none!important}</style></head>
+<body>
+<!-- Visual + behaviour reference only. Re-implement in React/Tailwind; do not copy this runtime. All data is sample data. -->
+<div id="app"></div>
+<script type="text/html" id="tpl">
+
+<div style="max-width:1240px;margin:0 auto;padding:20px 28px 64px">
+
+<!-- ================= LIST ================= -->
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ true }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Internal Staff</h1><div class="sub" style="margin-top:2px">Manage your internal team, their access and their pay</div></div>
+    <div style="display:flex;gap:8px"><button type="button" class="btn" onClick="{{ L.exportCsv }}">Export CSV</button><button type="button" class="btn pri" onClick="{{ L.add }}">+ Add staff</button></div>
+  </div>
+  <div class="seg" style="width:fit-content"><sc-for list="{{ T.tabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div class="seg"><sc-for list="{{ L.sts }}" as="s" hint-placeholder-count="4"><button type="button" class="{{ s.cls }}" onClick="{{ s.go }}">{{ s.label }}</button></sc-for></div>
+    <input class="field" style="height:36px;width:300px;max-width:100%" type="text" aria-label="Search staff" placeholder="Search name, role, phone or email, then Enter" value="{{ q }}" onChange="{{ onQ }}">
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="cap" style="margin-right:4px">Role</span><sc-for list="{{ L.roles }}" as="r" hint-placeholder-count="8"><button type="button" class="chip {{ r.cls }}" onClick="{{ r.go }}">{{ r.label }}</button></sc-for></div>
+  <div class="card" style="padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center">
+    <span class="cap">Sales column period</span>
+    <div class="seg"><sc-for list="{{ periods }}" as="p" hint-placeholder-count="5"><button type="button" class="{{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div>
+    <sc-if value="{{ isCustom }}" hint-placeholder-val="{{ false }}"><div class="fi" style="display:flex;align-items:center;gap:8px"><input class="field" type="date" style="width:150px;height:34px" aria-label="From date" value="{{ cf }}" onChange="{{ onCf }}"><span class="sub">to</span><input class="field" type="date" style="width:150px;height:34px" aria-label="To date" value="{{ ct }}" onChange="{{ onCt }}"></div></sc-if>
+    <span class="sub">{{ periodLabel }} · credited registrations and bookings for sales staff</span>
+  </div>
+
+  <div class="card" style="min-width:1100px">
+    <div class="gs hd" style="border-radius:12px 12px 0 0"><div><button type="button" onClick="{{ L.sName }}">Name{{ L.aName }}</button></div><div>Roles</div><div>Phone</div><div>Status</div><div>Access</div><div><button type="button" onClick="{{ L.sSales }}">Sales{{ L.aSales }}</button></div><div><button type="button" onClick="{{ L.sJoined }}">Joined{{ L.aJoined }}</button></div><div></div></div>
+    <sc-for list="{{ L.rows }}" as="r" hint-placeholder-count="6">
+      <div class="gs row">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0"><div class="av">{{ r.initials }}</div><div style="min-width:0"><button type="button" class="lk" onClick="{{ r.open }}">{{ r.name }}</button><div class="sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.email }}</div></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px"><sc-for list="{{ r.roles }}" as="x" hint-placeholder-count="2"><span class="pill sm {{ x.cls }}">{{ x.label }}</span></sc-for></div>
+        <div class="num">{{ r.phone }}</div>
+        <div><span class="pill {{ r.stCls }}">{{ r.status }}</span></div>
+        <div><span class="pill sm {{ r.loginCls }}">{{ r.login }}</span><div class="sub" style="margin-top:2px">{{ r.devices }}</div></div>
+        <div><sc-if value="{{ r.isSales }}" hint-placeholder-val="{{ true }}"><b class="num" style="color:#0f172a">{{ r.nR }} reg · {{ r.nB }} bookings</b><div class="sub num">{{ r.amt }}</div></sc-if><sc-if value="{{ r.notSales }}" hint-placeholder-val="{{ false }}"><span class="sub">—</span></sc-if></div>
+        <div class="sub">{{ r.joined }}</div>
+        <div style="position:relative;text-align:right"><button type="button" class="btn ghost sm" style="padding:0;width:34px;font-size:18px;line-height:1" aria-label="Actions for {{ r.name }}" onClick="{{ r.toggleMenu }}">⋯</button>
+          <sc-if value="{{ r.menuOpen }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close menu" onClick="{{ r.closeMenu }}" style="position:fixed;inset:0;background:transparent;border:0;z-index:25;cursor:default"></button><div class="menu fi" style="text-align:left"><sc-for list="{{ r.menu }}" as="m" hint-placeholder-count="5"><button type="button" class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></sc-if></div>
+      </div>
+    </sc-for>
+    <sc-if value="{{ L.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:40px;text-align:center;color:#64748b">No staff match your filters. <button type="button" class="btn" style="margin-left:8px" onClick="{{ L.clear }}">Clear filters</button></div></sc-if>
+    <sc-if value="{{ L.hasMore }}" hint-placeholder-val="{{ false }}"><div style="padding:14px;text-align:center;border-bottom:1px solid #f1f5f9"><button type="button" class="btn" onClick="{{ L.more }}">Show {{ L.moreN }} more</button></div></sc-if>
+    <div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:13px;border-radius:0 0 12px 12px">Showing {{ L.shown }} of {{ L.count }} team members</div>
+  </div>
+</div>
+</sc-if>
+
+<!-- ================= PROFILE ================= -->
+<sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+    <button type="button" class="btn ghost sm" style="padding:0 8px" onClick="{{ P.back }}">← Internal Staff</button>
+    <div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn" onClick="{{ P.edit }}">Edit details</button>
+      <div style="position:relative"><button type="button" class="btn pri" onClick="{{ P.toggleAct }}">Actions ▾</button>
+        <sc-if value="{{ P.actOpen }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close menu" onClick="{{ P.toggleAct }}" style="position:fixed;inset:0;background:transparent;border:0;z-index:25;cursor:default"></button><div class="menu fi"><sc-for list="{{ P.actions }}" as="m" hint-placeholder-count="6"><button type="button" class="{{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></sc-if></div></div>
+  </div>
+
+  <div class="card" style="padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:16px">
+    <div class="av" style="width:52px;height:52px;font-size:18px">{{ P.initials }}</div>
+    <div style="flex:1 1 320px;min-width:0">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h1 style="margin:0;font-size:20px;font-weight:600">{{ P.name }}</h1><span class="pill {{ P.stCls }}">{{ P.status }}</span><span class="pill sm {{ P.loginCls }}">{{ P.login }}</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"><sc-for list="{{ P.roles }}" as="x" hint-placeholder-count="2"><span class="pill sm {{ x.cls }}">{{ x.label }}</span></sc-for></div>
+      <div class="sub" style="margin-top:6px">{{ P.email }} · {{ P.phone }} · Joined {{ P.joined }}</div>
+    </div>
+    <div><div class="cap" style="margin-bottom:4px">Statutory deductions</div><div style="display:flex;gap:6px"><button type="button" class="chip {{ P.epfCls }}" onClick="{{ P.toggleEpf }}">EPF {{ P.epf }}</button><button type="button" class="chip {{ P.etfCls }}" onClick="{{ P.toggleEtf }}">ETF {{ P.etf }}</button></div><div class="sub" style="font-size:12px;margin-top:4px">Applies from the next salary sheet</div></div>
+  </div>
+
+  <div class="card" style="padding:16px 24px;display:flex;flex-wrap:wrap;gap:14px 48px;align-items:flex-end">
+    <sc-for list="{{ P.stats }}" as="s" hint-placeholder-count="4"><div><div class="cap">{{ s.label }}</div><div class="num" style="font-size:19px;font-weight:700;margin-top:4px;color:{{ s.color }}">{{ s.value }}</div><sc-if value="{{ s.hasNote }}" hint-placeholder-val="{{ false }}"><div class="sub" style="font-size:12px">{{ s.note }}</div></sc-if></div></sc-for>
+    <sc-if value="{{ P.isSales }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn ghost sm" style="margin-left:auto" onClick="{{ P.toSales }}">View on Salespersons page →</button></sc-if>
+  </div>
+
+  <div class="seg" style="width:fit-content"><sc-for list="{{ P.tabs }}" as="t" hint-placeholder-count="5"><button type="button" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+
+  <!-- overview -->
+  <sc-if value="{{ P.isOv }}" hint-placeholder-val="{{ true }}">
+    <div class="fi" style="display:flex;flex-direction:column;gap:14px">
+      <sc-if value="{{ P.calc.on }}" hint-placeholder-val="{{ false }}"><div class="card" style="padding:12px 18px;background:#eff6ff;border-color:#bfdbfe;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span style="color:#1e3a8a">{{ P.calc.text }}</span><button type="button" class="btn ghost sm" onClick="{{ P.calc.dismiss }}">Dismiss</button></div></sc-if>
+      <div class="card" style="overflow:hidden"><div style="padding:12px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9"><b>Goals &amp; progress</b><button type="button" class="btn sm" onClick="{{ P.addGoal }}">+ Add goal</button></div>
+        <sc-if value="{{ P.noGoals }}" hint-placeholder-val="{{ false }}"><div style="padding:22px 20px" class="sub">No active goal for this staff member. Goals reward registrations brought in during a month.</div></sc-if>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 20px"><sc-for list="{{ P.goals }}" as="g" hint-placeholder-count="2">
+          <div style="border:1px solid {{ g.border }};background:{{ g.bg }};border-radius:10px;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>{{ g.title }}</b><div class="sub">Reward {{ g.reward }}</div></div><span class="pill {{ g.cls }}">{{ g.badge }}</span></div>
+            <div style="display:flex;justify-content:space-between;margin:10px 0 4px" class="sub"><span>Progress</span><b class="num" style="color:#0f172a">{{ g.count }} / {{ g.target }}</b></div><div class="track"><div class="fill" style="width:{{ g.pct }}%;background:{{ g.bar }}"></div></div>
+            <div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn ghost sm" onClick="{{ g.edit }}">Edit</button><button type="button" class="btn ghost sm" onClick="{{ g.close }}">Close goal</button></div></div></sc-for></div></div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">
+        <div class="card" style="padding:16px 20px"><div class="cap">Registrations &amp; bookings per month</div>
+          <div style="display:flex;gap:10px;align-items:flex-end;height:120px;margin-top:12px"><sc-for list="{{ P.chart1 }}" as="m" hint-placeholder-count="6"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><div style="display:flex;gap:3px;align-items:flex-end;width:100%;justify-content:center"><span title="Registrations {{ m.r }}" style="width:40%;max-width:18px;border-radius:3px 3px 0 0;background:#2563eb;height:{{ m.rh }}px"></span><span title="Bookings {{ m.b }}" style="width:40%;max-width:18px;border-radius:3px 3px 0 0;background:#93c5fd;height:{{ m.bh }}px"></span></div><span class="sub" style="font-size:11px">{{ m.label }}</span></div></sc-for></div>
+          <div class="sub" style="margin-top:8px;font-size:12px"><span style="color:#2563eb">■</span> Registrations &nbsp; <span style="color:#93c5fd">■</span> Bookings</div></div>
+        <div class="card" style="padding:16px 20px"><div class="cap">Net payable per month</div>
+          <div style="display:flex;gap:10px;align-items:flex-end;height:120px;margin-top:12px"><sc-for list="{{ P.chart2 }}" as="m" hint-placeholder-count="4"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><span class="sub num" style="font-size:11px">{{ m.val }}</span><span style="width:60%;max-width:36px;border-radius:3px 3px 0 0;background:{{ m.color }};height:{{ m.h }}px"></span><span class="sub" style="font-size:11px">{{ m.label }}</span></div></sc-for></div>
+          <sc-if value="{{ P.noChart2 }}" hint-placeholder-val="{{ false }}"><div class="sub">No salary sheets yet.</div></sc-if></div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- work -->
+  <sc-if value="{{ P.isWk }}" hint-placeholder-val="{{ false }}">
+    <div class="fi" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center"><span class="cap">Period</span>
+        <div class="seg"><sc-for list="{{ periods }}" as="p" hint-placeholder-count="5"><button type="button" class="{{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div>
+        <sc-if value="{{ isCustom }}" hint-placeholder-val="{{ false }}"><div class="fi" style="display:flex;align-items:center;gap:8px"><input class="field" type="date" style="width:150px;height:34px" aria-label="From date" value="{{ cf }}" onChange="{{ onCf }}"><span class="sub">to</span><input class="field" type="date" style="width:150px;height:34px" aria-label="To date" value="{{ ct }}" onChange="{{ onCt }}"></div></sc-if>
+        <span class="sub">{{ periodLabel }} · applies to registrations and bookings</span></div>
+      <div class="card" style="overflow:hidden"><div style="padding:12px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #f1f5f9"><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ P.wkChips }}" as="c" hint-placeholder-count="5"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div>
+        <sc-for list="{{ P.wk.rows }}" as="r" hint-placeholder-count="5"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 20px;border-bottom:1px solid #f1f5f9"><div><button type="button" class="lk" onClick="{{ r.open }}">{{ r.a }}</button><div class="sub">{{ r.b }}</div></div><div style="text-align:right"><div class="num" style="font-weight:600;color:#0f172a">{{ r.c }}</div><div class="sub">{{ r.d }}</div></div></div></sc-for>
+        <sc-if value="{{ P.wk.empty }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:30px;text-align:center">Nothing here for this period.</div></sc-if>
+        <sc-if value="{{ P.wk.more }}" hint-placeholder-val="{{ false }}"><div style="padding:12px;text-align:center"><button type="button" class="btn" onClick="{{ P.wk.showMore }}">Show {{ P.wk.moreN }} more</button></div></sc-if></div>
+    </div>
+  </sc-if>
+
+  <!-- salary sheets -->
+  <sc-if value="{{ P.isSh }}" hint-placeholder-val="{{ false }}">
+    <div class="card fi" style="overflow:hidden"><div style="padding:12px 20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9"><b>Salary sheets</b><button type="button" class="btn pri sm" onClick="{{ P.genSheet }}">+ Generate salary sheet</button></div>
+      <div class="gr hd"><div>Month</div><div>Status</div><div style="text-align:right">Net payable</div><div>Finalized on</div><div></div></div>
+      <sc-for list="{{ P.sheets }}" as="s" hint-placeholder-count="4"><div class="gr row"><div style="font-weight:600;color:#0f172a">{{ s.month }}</div><div><span class="pill {{ s.cls }}">{{ s.status }}</span></div><div class="num" style="text-align:right;font-weight:600;color:#0f172a">{{ s.net }}</div><div class="sub">{{ s.fin }}</div><div style="display:flex;gap:6px;justify-content:flex-end"><button type="button" class="btn sm" onClick="{{ s.preview }}">Preview</button><button type="button" class="btn sm" onClick="{{ s.pdf }}">PDF</button><button type="button" class="btn sm" onClick="{{ s.open }}">{{ s.openLabel }}</button></div></div></sc-for>
+      <sc-if value="{{ P.noSheets }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:30px;text-align:center">No salary sheets yet. Generate the first one.</div></sc-if></div>
+  </sc-if>
+
+  <!-- advances -->
+  <sc-if value="{{ P.isAd }}" hint-placeholder-val="{{ false }}">
+    <div class="fi" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="padding:16px 24px;display:flex;flex-wrap:wrap;gap:12px 48px;align-items:center;justify-content:space-between"><div style="display:flex;gap:48px;flex-wrap:wrap"><div><div class="cap">Outstanding</div><div class="num" style="font-size:22px;font-weight:700;margin-top:4px;color:{{ P.adColor }}">{{ P.adOut }}</div></div><div><div class="cap">Total given</div><div class="num" style="font-size:22px;font-weight:700;margin-top:4px">{{ P.adAll }}</div></div></div><button type="button" class="btn pri" onClick="{{ P.giveAdv }}">+ Give advance</button></div>
+      <div class="card" style="overflow:hidden"><sc-for list="{{ P.advances }}" as="a" hint-placeholder-count="3"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid #f1f5f9;flex-wrap:wrap"><div><b class="num" style="color:#0f172a">{{ a.amt }}</b> <span class="sub">· deducts from {{ a.month }}</span><div class="sub">{{ a.reason }}</div></div><div style="display:flex;align-items:center;gap:8px"><span class="pill {{ a.cls }}">{{ a.status }}</span><sc-if value="{{ a.pending }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn ghost sm" onClick="{{ a.cancel }}">Cancel advance</button></sc-if></div></div></sc-for>
+        <sc-if value="{{ P.noAdv }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:30px;text-align:center">No advances given.</div></sc-if>
+        <div class="sub" style="padding:12px 20px;background:#f8fafc;font-size:12px">Pending advances are deducted automatically when the salary sheet for that month is finalized.</div></div>
+    </div>
+  </sc-if>
+
+  <!-- complaints -->
+  <sc-if value="{{ P.isCo }}" hint-placeholder-val="{{ false }}">
+    <div class="card fi" style="padding:30px;text-align:center"><b>Complaints &amp; warnings</b><div class="sub" style="margin-top:6px">The existing complaints panel is reused here unchanged.</div></div>
+  </sc-if>
+</div>
+</sc-if>
+<!-- ================= PAYROLL LIST ================= -->
+<sc-if value="{{ isPay }}" hint-placeholder-val="{{ true }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Internal Staff</h1><div class="sub" style="margin-top:2px">Manage your internal team, their access and their pay</div></div>
+    <div style="display:flex;gap:8px"><button type="button" class="btn" onClick="{{ PL.openPresets }}">Salary presets</button><button type="button" class="btn" onClick="{{ PL.openBank }}">Bank file</button></div>
+  </div>
+  <div class="seg" style="width:fit-content"><sc-for list="{{ T.tabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+  <div class="card" style="padding:12px 18px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center">
+    <div style="min-width:150px"><div class="cap">Period</div><div style="font-weight:600;margin-top:2px">{{ PL.label }}</div></div>
+    <div class="seg"><sc-for list="{{ PL.periods }}" as="p" hint-placeholder-count="5"><button type="button" class="{{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div>
+    <sc-if value="{{ PL.isCustom }}" hint-placeholder-val="{{ false }}"><div class="fi" style="display:flex;align-items:center;gap:8px"><input class="field" type="date" style="width:150px;height:34px" aria-label="From date" value="{{ PL.cf }}" onChange="{{ PL.onCf }}"><span class="sub">to</span><input class="field" type="date" style="width:150px;height:34px" aria-label="To date" value="{{ PL.ct }}" onChange="{{ PL.onCt }}"></div></sc-if>
+  </div>
+  <div class="card" style="padding:16px 24px;display:flex;flex-wrap:wrap;gap:14px 48px;align-items:flex-end">
+    <sc-for list="{{ PL.items }}" as="s" hint-placeholder-count="4"><div><div class="cap">{{ s.label }}</div><div class="num" style="font-size:{{ s.size }}px;font-weight:700;margin-top:4px">{{ s.value }}</div><div class="sub" style="font-size:12px">{{ s.note }}</div></div></sc-for>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ PL.chips }}" as="c" hint-placeholder-count="5"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><sc-if value="{{ PL.canGen }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ PL.genAll }}">Generate {{ PL.nNone }} drafts</button></sc-if><sc-if value="{{ PL.canFin }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn pri" onClick="{{ PL.finAll }}">Finalize {{ PL.nDraft }} drafts…</button></sc-if><input class="field" style="height:36px;width:240px" type="text" aria-label="Search staff" placeholder="Search staff, then Enter" value="{{ PL.q }}" onChange="{{ PL.onQ }}"></div>
+  </div>
+  <div class="card" style="min-width:1000px">
+    <div class="gp hd" style="border-radius:12px 12px 0 0"><div>Staff</div><div>Status</div><div style="text-align:right">Net payable</div><div>Finalized</div><div></div></div>
+    <sc-for list="{{ PL.rows }}" as="r" hint-placeholder-count="6">
+      <div class="gp row">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0"><div class="av">{{ r.initials }}</div><div style="min-width:0"><button type="button" class="lk" onClick="{{ r.toggle }}">{{ r.chev }} {{ r.name }}</button><div class="sub">{{ r.role }}</div></div></div>
+        <div><span class="pill {{ r.cls }}">{{ r.status }}</span><div class="sub" style="font-size:12px;margin-top:2px">{{ r.note }}</div></div>
+        <div class="num" style="text-align:right;font-weight:600;color:#0f172a">{{ r.net }}</div>
+        <div class="sub">{{ r.fin }}</div>
+        <div style="display:flex;gap:6px;justify-content:flex-end"><button type="button" class="btn ghost sm" onClick="{{ r.profile }}">Profile</button><button type="button" class="btn sm {{ r.actCls }}" onClick="{{ r.act }}">{{ r.actLabel }}</button></div>
+      </div>
+      <sc-for list="{{ r.sheets }}" as="x" hint-placeholder-count="0">
+        <div class="gp sub-row"><div style="padding-left:44px;font-weight:600;color:#0f172a">{{ x.month }}</div><div><span class="pill {{ x.cls }}">{{ x.status }}</span></div><div class="num" style="text-align:right;font-weight:600;color:#0f172a">{{ x.net }}</div><div class="sub">{{ x.fin }}</div><div style="display:flex;gap:6px;justify-content:flex-end"><button type="button" class="btn sm" onClick="{{ x.preview }}">Preview</button><button type="button" class="btn sm" onClick="{{ x.open }}">{{ x.openLabel }}</button></div></div>
+      </sc-for>
+      <sc-if value="{{ r.noSheetOpen }}" hint-placeholder-val="{{ false }}"><div class="gp sub-row"><div style="padding-left:44px" class="sub">No salary sheet in this period.</div><div></div><div></div><div></div><div></div></div></sc-if>
+    </sc-for>
+    <sc-if value="{{ PL.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:36px;text-align:center;color:#64748b">No staff match. <button type="button" class="btn" style="margin-left:8px" onClick="{{ PL.clear }}">Clear filters</button></div></sc-if>
+    <div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:13px;border-radius:0 0 12px 12px">{{ PL.footer }}</div>
+  </div>
+</div>
+</sc-if>
+
+<!-- ================= BUILDER ================= -->
+<sc-if value="{{ isBuilder }}" hint-placeholder-val="{{ false }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div><button type="button" class="btn ghost sm" style="padding:0 8px" onClick="{{ B.back }}">{{ B.backLabel }}</button><button type="button" class="btn ghost sm" onClick="{{ B.profile }}">Open staff profile</button></div>
+  <div class="card" style="padding:16px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+    <div class="av" style="width:48px;height:48px;font-size:16px">{{ B.initials }}</div>
+    <div style="flex:1 1 280px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h1 style="margin:0;font-size:20px;font-weight:600">{{ B.name }}</h1><span class="pill {{ B.cls }}">{{ B.status }}</span></div><div class="sub" style="margin-top:2px">{{ B.role }}</div></div>
+    <div style="display:flex;align-items:center;gap:6px"><button type="button" class="btn sm" aria-label="Previous month" onClick="{{ B.prev }}" disabled="{{ B.noPrev }}">←</button><div style="min-width:110px;text-align:center;font-weight:600">{{ B.month }}</div><button type="button" class="btn sm" aria-label="Next month" onClick="{{ B.next }}" disabled="{{ B.noNext }}">→</button></div>
+    <sc-if value="{{ B.canReopen }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ B.reopen }}">Reopen</button></sc-if>
+    <sc-if value="{{ B.canPay }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn grn" onClick="{{ B.markPaid }}">Mark as paid</button></sc-if>
+  </div>
+  <div class="card" style="padding:14px 24px;display:flex;flex-wrap:wrap;gap:12px 40px;align-items:flex-end">
+    <sc-for list="{{ B.strip }}" as="s" hint-placeholder-count="5"><div><div class="cap">{{ s.label }}</div><div class="num" style="font-size:18px;font-weight:700;margin-top:4px;color:{{ s.color }}">{{ s.value }}</div></div></sc-for>
+  </div>
+  <div class="seg" style="width:fit-content"><sc-for list="{{ B.tabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+
+  <sc-if value="{{ B.isEarn }}" hint-placeholder-val="{{ true }}">
+    <div class="fi" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center"><div><b>Basic salary</b><div class="sub">Snapshot from the staff profile when the sheet was created</div></div><b class="num" style="font-size:18px">{{ B.basic }}</b></div>
+
+      <div class="card" style="padding:16px 20px"><b>Allowances</b>
+        <sc-for list="{{ B.allow }}" as="i" hint-placeholder-count="1"><div class="ln" style="border-bottom:1px solid #f1f5f9;align-items:center"><span>{{ i.label }}</span><span style="display:flex;gap:10px;align-items:center"><b class="num" style="color:#0f172a">{{ i.amt }}</b><sc-if value="{{ i.canRemove }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn ghost sm" style="padding:0;width:28px;color:#b91c1c" aria-label="Remove {{ i.label }}" onClick="{{ i.remove }}">✕</button></sc-if></span></div></sc-for>
+        <sc-if value="{{ B.noAllow }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:10px 0">No allowances added.</div></sc-if>
+        <sc-if value="{{ B.canEdit }}" hint-placeholder-val="{{ true }}"><div style="margin-top:12px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><sc-for list="{{ B.addA.presets }}" as="p" hint-placeholder-count="3"><button type="button" class="chip {{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div>
+          <div style="display:flex;gap:8px"><input class="field" placeholder="Label" aria-label="Allowance label" value="{{ B.addA.label }}" onChange="{{ B.addA.onLabel }}"><input class="field" style="width:160px" type="number" min="0" placeholder="Amount (LKR)" aria-label="Allowance amount" value="{{ B.addA.amt }}" onChange="{{ B.addA.onAmt }}"><button type="button" class="btn pri" onClick="{{ B.addA.add }}">Add</button></div>
+          <sc-if value="{{ B.addA.err }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#b91c1c;margin-top:4px">Enter a label and an amount above 0.</div></sc-if></div></sc-if>
+      </div>
+
+      <div class="card" style="padding:16px 20px"><b>Performance pay</b><div class="sub" style="margin:2px 0 12px">Choose how registrations are rewarded this month. Everything is saved with the sheet.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap"><sc-for list="{{ B.methods }}" as="m" hint-placeholder-count="2"><button type="button" onClick="{{ m.go }}" disabled="{{ m.disabled }}" style="flex:1;min-width:230px;text-align:left;border-radius:10px;padding:12px 14px;border:1px solid {{ m.border }};background:{{ m.bg }}"><span style="display:block;font-weight:600;color:#0f172a">{{ m.mark }} {{ m.label }}</span><span class="sub" style="display:block;font-size:12px">{{ m.desc }}</span></button></sc-for></div>
+        <sc-if value="{{ B.showGoal }}" hint-placeholder-val="{{ false }}"><div style="margin-top:14px;border:1px solid {{ B.goal.border }};background:{{ B.goal.bg }};border-radius:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>Goal: {{ B.goal.target }} registrations</b><div class="sub">Reward {{ B.goal.reward }}</div></div><span class="pill {{ B.goal.cls }}">{{ B.goal.badge }}</span></div><div class="track" style="margin-top:10px"><div class="fill" style="width:{{ B.goal.pct }}%;background:{{ B.goal.bar }}"></div></div><div class="sub" style="margin-top:4px">{{ B.goal.count }} of {{ B.goal.target }} registrations this month</div></div></sc-if>
+        <sc-if value="{{ B.showPer }}" hint-placeholder-val="{{ false }}"><div style="margin-top:14px"><div class="cap" style="margin-bottom:6px">Commission per registration</div>
+          <sc-for list="{{ B.regs }}" as="r" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid #f1f5f9"><div><div style="color:#0f172a">{{ r.client }}</div><div class="sub" style="font-size:12px">Registration fee {{ r.fee }}</div></div><input class="field" style="width:130px;height:34px;text-align:right" type="number" min="0" aria-label="Commission for {{ r.client }}" value="{{ r.comm }}" disabled="{{ B.ro }}" onChange="{{ r.onComm }}"></div></sc-for>
+          <sc-if value="{{ B.noRegs }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:10px 0">No registrations this month.</div></sc-if>
+          <div class="ln" style="font-weight:600"><span>Total registration commissions</span><span class="num">{{ B.perTotal }}</span></div></div></sc-if>
+        <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;background:#2563eb;color:#fff;border-radius:10px;padding:10px 16px"><span class="cap" style="color:#dbeafe">Applied to payslip</span><b class="num" style="font-size:16px">{{ B.perfTotal }}</b></div>
+      </div>
+
+      <div class="card" style="padding:16px 20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Booking commission</b><div class="sub">Bookings credited to this person in {{ B.month }}</div></div><input class="field" style="width:160px" type="number" min="0" aria-label="Booking commission" value="{{ B.comm }}" disabled="{{ B.ro }}" onChange="{{ B.onComm }}"></div>
+        <sc-for list="{{ B.books }}" as="b" hint-placeholder-count="2"><div class="ln" style="border-top:1px solid #f1f5f9;margin-top:6px"><span><span style="font-family:ui-monospace,Menlo,monospace;color:#1d4ed8">{{ b.code }}</span> · {{ b.client }}</span><span class="num">{{ b.amt }}</span></div></sc-for>
+        <sc-if value="{{ B.noBooks }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding-top:8px">No bookings credited this month.</div></sc-if></div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ B.isDed }}" hint-placeholder-val="{{ false }}">
+    <div class="fi" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="padding:16px 20px"><b>Deductions</b>
+        <sc-if value="{{ B.hasAdv }}" hint-placeholder-val="{{ false }}"><div class="ln" style="background:#fffbeb;border-radius:8px;padding:8px 12px;margin-top:8px"><span>Advance repayment <span class="sub">· automatic from the staff profile</span></span><b class="num" style="color:#b45309">{{ B.advAmt }}</b></div></sc-if>
+        <sc-for list="{{ B.deds }}" as="i" hint-placeholder-count="1"><div class="ln" style="border-bottom:1px solid #f1f5f9;align-items:center"><span>{{ i.label }}</span><span style="display:flex;gap:10px;align-items:center"><b class="num" style="color:#0f172a">{{ i.amt }}</b><sc-if value="{{ i.canRemove }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn ghost sm" style="padding:0;width:28px;color:#b91c1c" aria-label="Remove {{ i.label }}" onClick="{{ i.remove }}">✕</button></sc-if></span></div></sc-for>
+        <sc-if value="{{ B.noDed }}" hint-placeholder-val="{{ false }}"><div class="sub" style="padding:10px 0">No other deductions added.</div></sc-if>
+        <sc-if value="{{ B.canEdit }}" hint-placeholder-val="{{ true }}"><div style="margin-top:12px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><sc-for list="{{ B.addD.presets }}" as="p" hint-placeholder-count="3"><button type="button" class="chip {{ p.cls }}" onClick="{{ p.go }}">{{ p.label }}</button></sc-for></div>
+          <div style="display:flex;gap:8px"><input class="field" placeholder="Label" aria-label="Deduction label" value="{{ B.addD.label }}" onChange="{{ B.addD.onLabel }}"><input class="field" style="width:160px" type="number" min="0" placeholder="Amount (LKR)" aria-label="Deduction amount" value="{{ B.addD.amt }}" onChange="{{ B.addD.onAmt }}"><button type="button" class="btn pri" onClick="{{ B.addD.add }}">Add</button></div>
+          <sc-if value="{{ B.addD.err }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#b91c1c;margin-top:4px">Enter a label and an amount above 0.</div></sc-if></div></sc-if></div>
+      <div class="card" style="padding:16px 20px"><b>EPF / ETF</b><div class="sub" style="margin:2px 0 10px">Calculated on the basic salary</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="chip {{ B.epfCls }}" disabled="{{ B.ro }}" onClick="{{ B.toggleEpf }}">EPF · 8% employee / 12% employer · {{ B.epfLabel }}</button><button type="button" class="chip {{ B.etfCls }}" disabled="{{ B.ro }}" onClick="{{ B.toggleEtf }}">ETF · 3% employer · {{ B.etfLabel }}</button></div>
+        <div style="display:flex;gap:40px;flex-wrap:wrap;margin-top:14px"><div><div class="cap">EPF employee (deducted)</div><div class="num" style="font-weight:700;color:#b91c1c;margin-top:2px">{{ B.epfEmp }}</div></div><div><div class="cap">EPF employer</div><div class="num" style="font-weight:700;margin-top:2px">{{ B.epfEr }}</div></div><div><div class="cap">ETF employer</div><div class="num" style="font-weight:700;margin-top:2px">{{ B.etfEr }}</div></div></div></div>
+    </div>
+  </sc-if>
+
+  <div style="position:sticky;bottom:12px;z-index:20"><div class="card" style="padding:12px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;box-shadow:0 8px 24px rgba(15,23,42,.14)">
+    <div style="display:flex;align-items:center;gap:8px;flex:1 1 200px"><span style="width:9px;height:9px;border-radius:99px;background:{{ B.dotColor }}"></span><span style="font-weight:600;color:#334155">{{ B.saveState }}</span></div>
+    <div style="text-align:right"><div class="cap">Net payable</div><div class="num" style="font-size:20px;font-weight:700;color:#047857">{{ B.net }}</div></div>
+    <sc-if value="{{ B.canEdit }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ B.save }}">Save draft</button></sc-if>
+    <button type="button" class="btn pri" onClick="{{ B.preview }}">{{ B.previewLabel }}</button></div></div>
+</div>
+</sc-if>
+
+</div>
+
+<!-- ================= DRAWER ================= -->
+<sc-if value="{{ hasDrawer }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end">
+  <button type="button" aria-label="Close panel" onClick="{{ dr.close }}" style="position:absolute;inset:0;border:0;background:rgba(15,23,42,.4)"></button>
+  <div class="si" style="position:relative;width:100%;max-width:450px;height:100%;background:#fff;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(15,23,42,.2)">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 22px;border-bottom:1px solid #e2e8f0"><div><h2 style="margin:0;font-size:16px;font-weight:600">{{ dr.title }}</h2><div class="sub">{{ dr.sub }}</div></div><button type="button" class="btn ghost sm" style="padding:0;width:32px;font-size:18px" aria-label="Close" onClick="{{ dr.close }}">✕</button></div>
+    <div style="flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:14px">
+
+      <sc-if value="{{ dr.isStaff }}" hint-placeholder-val="{{ true }}">
+        <sc-if value="{{ F.showNotice }}" hint-placeholder-val="{{ false }}"><div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:10px;padding:10px 12px;font-size:13px">A login account will be created. The phone number becomes the login mobile number.</div></sc-if>
+        <div><label class="lbl" for="f-name">Full name *</label><input id="f-name" class="field {{ ER.nameCls }}" placeholder="e.g. Jane Perera" value="{{ F.name }}" onChange="{{ CH.name }}"><sc-if value="{{ ER.name }}" hint-placeholder-val="{{ false }}"><div class="errt">Enter the staff member's name.</div></sc-if></div>
+        <div><span class="lbl">Roles *</span><div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ F.roleOpts }}" as="r" hint-placeholder-count="6"><button type="button" class="chip {{ r.cls }}" onClick="{{ r.go }}">{{ r.label }}</button></sc-for></div>
+          <div class="sub" style="margin:8px 0 4px;font-size:12px">Custom roles</div><div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ F.customOpts }}" as="r" hint-placeholder-count="2"><button type="button" class="chip {{ r.cls }}" onClick="{{ r.go }}">{{ r.label }}</button></sc-for></div>
+          <sc-if value="{{ ER.roles }}" hint-placeholder-val="{{ false }}"><div class="errt">Pick at least one role.</div></sc-if></div>
+        <div><span class="lbl">Status</span><div class="seg"><sc-for list="{{ F.statusOpts }}" as="r" hint-placeholder-count="3"><button type="button" class="{{ r.cls }}" onClick="{{ r.go }}">{{ r.label }}</button></sc-for></div></div>
+        <div><label class="lbl" for="f-email">Email *</label><input id="f-email" class="field {{ ER.emailCls }}" placeholder="name@vcare.lk" value="{{ F.email }}" onChange="{{ CH.email }}"><sc-if value="{{ ER.email }}" hint-placeholder-val="{{ false }}"><div class="errt">Enter a valid email address.</div></sc-if></div>
+        <div><label class="lbl" for="f-phone">Phone {{ F.phoneStar }}</label><input id="f-phone" class="field {{ ER.phoneCls }}" placeholder="07X XXX XXXX" value="{{ F.phone }}" onChange="{{ CH.phone }}"><sc-if value="{{ ER.phone }}" hint-placeholder-val="{{ false }}"><div class="errt">A valid phone number is required for login roles.</div></sc-if></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><div><label class="lbl" for="f-join">Joined date</label><input id="f-join" class="field" type="date" value="{{ F.joined }}" onChange="{{ CH.joined }}"></div><div><label class="lbl" for="f-base">Base salary (LKR)</label><input id="f-base" class="field" type="number" min="0" placeholder="0" value="{{ F.base }}" onChange="{{ CH.base }}"></div></div>
+        <sc-if value="{{ F.canCreateLogin }}" hint-placeholder-val="{{ false }}"><div class="card" style="padding:12px 14px"><b>Login access</b><div class="sub" style="margin:2px 0 8px">This person has a login role but no account yet.</div><button type="button" class="chip {{ F.loginNewCls }}" onClick="{{ F.toggleLoginNew }}">{{ F.loginNewLabel }}</button></div></sc-if>
+        <sc-if value="{{ F.canReset }}" hint-placeholder-val="{{ false }}"><div class="card" style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>Login access</b><div class="sub">Has a login account</div></div><button type="button" class="btn sm" onClick="{{ F.reset }}">Reset password</button></div></sc-if>
+        <sc-if value="{{ F.showPwd }}" hint-placeholder-val="{{ false }}"><div><label class="lbl" for="f-pw">Login password *</label><div style="display:flex;gap:6px"><input id="f-pw" class="field {{ ER.pwCls }}" style="font-family:ui-monospace,Menlo,monospace" value="{{ F.password }}" onChange="{{ CH.password }}"><button type="button" class="btn" onClick="{{ F.regen }}">New</button><button type="button" class="btn" onClick="{{ F.copy }}">Copy</button></div><div class="sub" style="margin-top:4px;font-size:12px">Auto-generated. You'll see it once more after saving, so you can share it.</div></div></sc-if>
+      </sc-if>
+
+      <sc-if value="{{ dr.isDev }}" hint-placeholder-val="{{ false }}">
+        <div><label class="lbl" for="d-lbl">Assign new device</label><div style="display:flex;gap:6px"><input id="d-lbl" class="field" placeholder="e.g. Dell Laptop #14" value="{{ DV.label }}" onChange="{{ DV.onLabel }}"><button type="button" class="btn pri" onClick="{{ DV.assign }}">Assign</button></div></div>
+        <div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DV.rows }}" as="d" hint-placeholder-count="2"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><div><b>{{ d.label }}</b> <span class="pill sm {{ d.cls }}">{{ d.status }}</span><sc-if value="{{ d.hasCode }}" hint-placeholder-val="{{ false }}"><div style="margin-top:4px"><button type="button" class="btn ghost sm" style="font-family:ui-monospace,Menlo,monospace;padding:0 6px" onClick="{{ d.copy }}">Activation code: {{ d.code }} ⧉</button></div></sc-if></div><sc-if value="{{ d.canRevoke }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn sm {{ d.revCls }}" onClick="{{ d.revoke }}">{{ d.revLabel }}</button></sc-if></div></sc-for></div>
+        <sc-if value="{{ DV.empty }}" hint-placeholder-val="{{ false }}"><div class="sub" style="text-align:center;padding:20px">No devices assigned yet.</div></sc-if>
+      </sc-if>
+
+      <sc-if value="{{ dr.isGoal }}" hint-placeholder-val="{{ false }}">
+        <div><label class="lbl" for="g-t">Target registrations *</label><input id="g-t" class="field {{ GE.tCls }}" type="number" min="1" value="{{ GF.target }}" onChange="{{ GF.onTarget }}"><sc-if value="{{ GE.t }}" hint-placeholder-val="{{ false }}"><div class="errt">Enter a target of 1 or more.</div></sc-if></div>
+        <div><label class="lbl" for="g-r">Reward amount (LKR) *</label><input id="g-r" class="field {{ GE.rCls }}" type="number" min="0" value="{{ GF.reward }}" onChange="{{ GF.onReward }}"><sc-if value="{{ GE.r }}" hint-placeholder-val="{{ false }}"><div class="errt">Enter the reward amount.</div></sc-if></div>
+        <div><span class="lbl">Applies to</span><div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ GF.months }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div>
+      </sc-if>
+
+      <sc-if value="{{ dr.isAdv }}" hint-placeholder-val="{{ false }}">
+        <div><label class="lbl" for="a-a">Amount (LKR) *</label><input id="a-a" class="field {{ AE.aCls }}" type="number" min="1" value="{{ AF.amt }}" onChange="{{ AF.onAmt }}"><sc-if value="{{ AE.a }}" hint-placeholder-val="{{ false }}"><div class="errt">Enter an amount above 0.</div></sc-if></div>
+        <div><span class="lbl">Deduct from salary of</span><div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ AF.months }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div>
+        <div><label class="lbl" for="a-r">Reason (optional)</label><input id="a-r" class="field" value="{{ AF.reason }}" onChange="{{ AF.onReason }}"></div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:13px;color:#475569">{{ AF.impact }}</div>
+      </sc-if>
+    </div>
+    <div style="display:flex;gap:10px;padding:14px 22px;border-top:1px solid #e2e8f0"><button type="button" class="btn" style="flex:1" onClick="{{ dr.close }}">Cancel</button><button type="button" class="btn pri" style="flex:1" onClick="{{ dr.primary }}">{{ dr.primaryLabel }}</button></div>
+  </div>
+</div>
+</sc-if>
+
+<!-- ================= DRAWERS ================= -->
+<sc-if value="{{ hasPD }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end">
+  <button type="button" aria-label="Close panel" onClick="{{ closePD }}" style="position:absolute;inset:0;border:0;background:rgba(15,23,42,.4)"></button>
+  <div class="si" style="position:relative;width:100%;max-width:440px;height:100%;background:#fff;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(15,23,42,.2)">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 22px;border-bottom:1px solid #e2e8f0"><div><h2 style="margin:0;font-size:16px;font-weight:600">{{ PD.title }}</h2><div class="sub">{{ PD.sub }}</div></div><button type="button" class="btn ghost sm" style="padding:0;width:32px;font-size:18px" aria-label="Close" onClick="{{ closePD }}">✕</button></div>
+    <div style="flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:12px">
+      <sc-if value="{{ PD.isBank }}" hint-placeholder-val="{{ false }}">
+        <div class="card" style="padding:12px 16px;background:#f8fafc"><div class="cap">Awaiting payment</div><div class="num" style="font-size:22px;font-weight:700;margin-top:2px">{{ BK.total }}</div><div class="sub">{{ BK.count }} finalized sheets · {{ PL.label }}</div></div>
+        <sc-for list="{{ BK.rows }}" as="r" hint-placeholder-count="4"><div class="ln" style="border-bottom:1px solid #f1f5f9"><span>{{ r.name }} <span class="sub">· {{ r.month }}</span></span><b class="num" style="color:#0f172a">{{ r.net }}</b></div></sc-for>
+        <sc-if value="{{ BK.empty }}" hint-placeholder-val="{{ false }}"><div class="sub" style="text-align:center;padding:24px">No finalized sheets awaiting payment in this period.</div></sc-if>
+      </sc-if>
+      <sc-if value="{{ PD.isPre }}" hint-placeholder-val="{{ false }}">
+        <div class="seg" style="width:fit-content"><sc-for list="{{ PR.tabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for></div>
+        <sc-for list="{{ PR.rows }}" as="p" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px"><span style="color:{{ p.color }}">{{ p.name }}</span><span style="display:flex;gap:8px;align-items:center"><span class="pill {{ p.cls }}">{{ p.state }}</span><button type="button" class="btn ghost sm" onClick="{{ p.toggle }}">{{ p.action }}</button></span></div></sc-for>
+        <div style="display:flex;gap:8px"><input class="field" placeholder="{{ PR.placeholder }}" aria-label="New preset name" value="{{ PR.name }}" onChange="{{ PR.onName }}"><button type="button" class="btn pri" onClick="{{ PR.add }}">Add</button></div>
+      </sc-if>
+    </div>
+    <sc-if value="{{ PD.isBank }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:10px;padding:14px 22px;border-top:1px solid #e2e8f0"><button type="button" class="btn" style="flex:1" onClick="{{ BK.download }}">Download bank file (CEFT)</button><button type="button" class="btn grn" style="flex:1" onClick="{{ BK.pay }}">Mark {{ BK.count }} as paid…</button></div></sc-if>
+  </div>
+</div>
+</sc-if>
+
+
+<!-- ================= DIALOGS ================= -->
+<sc-if value="{{ hasDlg }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto">
+  <sc-if value="{{ dc.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:420px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 8px;font-size:16px">{{ dc.title }}</h3><div class="sub" style="line-height:1.5;color:#475569">{{ dc.body }}</div><div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ dc.cancel }}">{{ dc.cancelLabel }}</button><button type="button" class="btn {{ dc.cls }}" onClick="{{ dc.ok }}">{{ dc.okLabel }}</button></div></div></sc-if>
+  <sc-if value="{{ dcr.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:420px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 4px;font-size:16px">{{ dcr.title }}</h3><div class="sub">Share these login details with them. The password is only shown here.</div>
+    <div style="margin-top:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;font-size:13px"><div class="sub">Login mobile</div><div class="num" style="font-weight:600;color:#0f172a">{{ dcr.phone }}</div><div class="sub" style="margin-top:8px">Password</div><div style="font-family:ui-monospace,Menlo,monospace;font-size:16px;font-weight:700;color:#0f172a">{{ dcr.pw }}</div></div>
+    <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ dcr.copy }}">Copy password</button><button type="button" class="btn pri" onClick="{{ dcr.done }}">Done</button></div></div></sc-if>
+  <sc-if value="{{ dsh.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:420px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 4px;font-size:16px">Generate salary sheet</h3><div class="sub">Choose the month. Months that already have a sheet are disabled.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><sc-for list="{{ dsh.months }}" as="m" hint-placeholder-count="4"><button type="button" class="chip {{ m.cls }}" disabled="{{ m.disabled }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div>
+    <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ dsh.cancel }}">Cancel</button><button type="button" class="btn pri" onClick="{{ dsh.ok }}">Create draft</button></div></div></sc-if>
+  <sc-if value="{{ pdc.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:440px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 8px;font-size:16px">{{ pdc.title }}</h3><div class="sub" style="line-height:1.55;color:#475569">{{ pdc.body }}</div><div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ pdc.cancel }}">{{ pdc.cancelLabel }}</button><button type="button" class="btn {{ pdc.cls }}" onClick="{{ pdc.ok }}">{{ pdc.okLabel }}</button></div></div></sc-if>
+  <sc-if value="{{ ppv.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:640px;box-shadow:0 20px 50px rgba(15,23,42,.3);overflow:hidden">
+    <div style="padding:18px 24px;background:#0f172a;color:#fff;display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:16px;font-weight:700">VCare Nursing</div><div style="font-size:12px;color:#94a3b8">Payslip · {{ ppv.month }}</div></div><span class="pill {{ ppv.cls }}">{{ ppv.status }}</span></div>
+    <div style="padding:20px 24px">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><div class="cap">Employee</div><div style="font-weight:600">{{ ppv.name }}</div><div class="sub">{{ ppv.role }}</div></div><div style="text-align:right"><div class="cap">Pay period</div><div style="font-weight:600">{{ ppv.month }}</div><div class="sub">{{ ppv.note }}</div></div></div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:18px">
+        <div><div class="cap" style="margin-bottom:4px">Earnings</div><sc-for list="{{ ppv.earn }}" as="l" hint-placeholder-count="4"><div class="ln"><span style="color:#475569">{{ l.label }}</span><span class="num">{{ l.amt }}</span></div></sc-for><div class="ln" style="border-top:1px solid #e2e8f0;font-weight:700;margin-top:4px"><span>Total earnings</span><span class="num">{{ ppv.gross }}</span></div></div>
+        <div><div class="cap" style="margin-bottom:4px">Deductions</div><sc-for list="{{ ppv.ded }}" as="l" hint-placeholder-count="2"><div class="ln"><span style="color:#475569">{{ l.label }}</span><span class="num">{{ l.amt }}</span></div></sc-for><div class="ln" style="border-top:1px solid #e2e8f0;font-weight:700;margin-top:4px"><span>Total deductions</span><span class="num">{{ ppv.totalDed }}</span></div></div>
+      </div>
+      <div style="margin-top:18px;background:#2563eb;color:#fff;border-radius:10px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center"><span class="cap" style="color:#dbeafe">Net payable salary</span><b class="num" style="font-size:20px">{{ ppv.net }}</b></div>
+      <div class="sub" style="margin-top:14px;font-size:12px">Employer contributions (not deducted from the employee): EPF {{ ppv.epfEr }} · ETF {{ ppv.etfEr }}</div>
+    </div>
+    <div style="display:flex;gap:10px;padding:14px 24px;border-top:1px solid #e2e8f0;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn" onClick="{{ ppv.close }}">{{ ppv.closeLabel }}</button><sc-if value="{{ ppv.sent }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ ppv.pdf }}">Download PDF</button><button type="button" class="btn" onClick="{{ ppv.resend }}">Resend on WhatsApp</button></sc-if><sc-if value="{{ ppv.canFinalize }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn pri" onClick="{{ ppv.finalize }}">Finalize &amp; send payslip…</button></sc-if></div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div role="status" class="ti" style="position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:90;background:#0f172a;color:#f8fafc;border-radius:10px;padding:10px 16px">{{ toastMsg }}</div></sc-if>
+</script>
+<script>
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    const staff = this.seed();
+    this.state = { staff, sheets: this.seedSheets(staff), top: 'staff', pp: 'this', pcf: '2026-11-01', pct: '2026-11-30', pq: '', sf: 'All', po: {}, pd: null, pTab: 'A', pName: '', pdl: null, pv: null, bid: null, bs: null, bdirty: false, bt: 'earn', bfrom: 'pay', ad: { A: { label: '', amt: '' }, D: { label: '', amt: '' } }, adErr: { A: false, D: false }, presets: [['p1', 'A', 'Transport allowance'], ['p2', 'A', 'Meal allowance'], ['p3', 'A', 'Attendance bonus'], ['p4', 'D', 'Salary advance'], ['p5', 'D', 'Loan repayment'], ['p6', 'D', 'Uniform deduction']].map((p) => ({ id: p[0], t: p[1], name: p[2], on: true })), view: 'list', id: null, q: '', st: 'All', rf: 'All', sk: 'name', sd: 1, lim: 7, per: 'this', cf: '2026-11-01', ct: '2026-11-30', menu: null, drawer: null, F: null, tried: false, dirty: false, dlg: null, created: null, tab: 'ov', wk: 'regs', wl: 6, act: false, calc: null, GF: { target: '', reward: '', month: '2026-12', edit: null }, AF: { amt: '', month: '2026-12', reason: '' }, dev: '', revoke: null, shMonth: '2026-12', toast: '' };
+  }
+  seed() {
+    const T = '2026-12-05', ad = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const CL = ['Nimali Perera', 'Ashan Silva', 'Dilini Fernando', 'Ruwan Jayasinghe', 'Sachini Wickramasinghe', 'Kasun Rathnayake', 'Tharindu Bandara', 'Madhavi Gunasekara'];
+    const R = [
+      ['Nadeesha Fernando', 'nadeesha@vcare.lk', '077 301 1100', 'Active', '2023-01-09', 185000, ['SUPER_ADMIN'], true, 0, 0],
+      ['Chamara Wijesinghe', 'chamara@vcare.lk', '071 455 8821', 'Active', '2023-06-14', 120000, ['COORDINATOR'], true, 0, 0],
+      ['Ishara Gunawardena', 'ishara@vcare.lk', '076 912 3340', 'Active', '2024-02-01', 135000, ['ACCOUNTS'], true, 0, 0],
+      ['Heshani Rajapaksa', 'heshani@vcare.lk', '077 410 2201', 'Active', '2024-03-11', 95000, ['SALES'], true, 9, 12],
+      ['Dinesh Karunaratne', 'dinesh@vcare.lk', '071 220 4417', 'Active', '2024-08-19', 98000, ['SALES', 'COORDINATOR'], true, 6, 8],
+      ['Amaya De Silva', 'amaya@vcare.lk', '076 330 9120', 'Active', '2025-01-06', 90000, ['SALES'], true, 4, 5],
+      ['Roshan Perera', 'roshan@vcare.lk', '070 622 4015', 'Active', '2024-05-20', 88000, ['STORE_MANAGER'], false, 0, 0],
+      ['Kavindi Jayawardena', 'kavindi@vcare.lk', '075 118 7762', 'On Leave', '2025-04-22', 92000, ['RECRUITER', 'C:reports'], true, 0, 0],
+      ['Gayan Liyanage', 'gayan@vcare.lk', '071 553 6609', 'Inactive', '2024-05-27', 90000, ['SALES'], true, 2, 2]];
+    const devs = { 0: [['Dell Laptop #14', 'ACTIVE', '']], 1: [['HP Laptop #07', 'ACTIVE', ''], ['Samsung Tablet #3', 'PENDING', 'K7M-42Q']], 3: [['Dell Laptop #09', 'ACTIVE', '']], 4: [['Lenovo Laptop #21', 'ACTIVE', '']] };
+    const adv = { 3: [{ id: 'a31', amt: 25000, month: '2026-12', reason: 'Medical expenses', status: 'PENDING' }, { id: 'a32', amt: 15000, month: '2026-09', reason: 'School fees', status: 'SETTLED' }], 1: [{ id: 'a11', amt: 10000, month: '2027-01', reason: 'Family event', status: 'PENDING' }] };
+    const gl = { 3: [{ id: 'g31', target: 8, reward: 15000, month: '2026-12', status: 'ACTIVE' }], 4: [{ id: 'g41', target: 5, reward: 8000, month: '2026-12', status: 'ACTIVE' }], 5: [{ id: 'g51', target: 4, reward: 6000, month: '', status: 'ACTIVE' }] };
+    return R.map((r, i) => {
+      const regs = [], books = [];
+      for (let k = 0; k < r[8]; k++) regs.push({ iso: k < 3 ? ad(T, -(k * 2 + 1)) : ad(T, -(k * 9)), amt: [5000, 7500, 10000][k % 3], client: CL[(i + k) % 8] });
+      for (let k = 0; k < r[9]; k++) books.push({ iso: k < 3 ? ad(T, -(k * 2 + 2)) : ad(T, -(k * 10)), amt: 60000 + (k % 5) * 15000, code: 'BK-' + (1100 + i * 20 + k), client: CL[(i + k + 3) % 8], status: ['ACTIVE', 'COMPLETED', 'SCHEDULED'][k % 3] });
+      const sheets = ['2026-11', '2026-10', '2026-09'].map((m, j) => ({ id: 'sh' + i + j, month: m, status: 'FINALIZED', net: Math.round((r[5] * 0.92 + (r[8] ? [14000, 9500, 12000][j] : 0)) / 100) * 100, fin: m + '-28' }));
+      if (i === 3) sheets.unshift({ id: 'sh' + i + 'd', month: '2026-12', status: 'DRAFT', net: 108500, fin: '' });
+      const coord = r[6].includes('COORDINATOR');
+      return { id: 'u' + i, name: r[0], email: r[1], phone: r[2], status: r[3], joined: r[4], base: r[5], roles: r[6], login: r[7], devices: (devs[i] || []).map((d, j) => ({ id: 'd' + i + j, label: d[0], status: d[1], code: d[2] })), regs, books, sheets, advances: adv[i] || [], goals: gl[i] || [], epf: true, etf: true,
+        sr: coord ? [['Perera Family', 'Kamala Perera · Elder care', 'Pending approval'], ['Silva Family', 'Sunil Silva · Post-surgery', 'Assigned'], ['Fernando Family', 'Malini Fernando · Nanny', 'Assigned'], ['Jayasinghe Family', 'Gamini Jayasinghe · Nursing', 'Completed']] : [],
+        cl: coord ? CL.slice(0, 5) : [], cp: coord ? ['Kamala Perera', 'Sunil Silva', 'Malini Fernando', 'Gamini Jayasinghe'] : [] };
+    });
+  }
+  gl(m) { const g = m.goals.find((x) => x.status === 'ACTIVE'); return g ? { target: g.target, reward: g.reward } : null; }
+  rn(x) { return { SUPER_ADMIN: 'Super Admin', COORDINATOR: 'Coordinator', ACCOUNTS: 'Accounts', SALES: 'Sales', STORE_MANAGER: 'Store Manager', RECRUITER: 'Recruiter', 'C:reports': 'Reports Viewer', 'C:audit': 'Branch Auditor' }[x] || x; }
+  gen(st, month, status) {
+    const CL = ['Nimali Perera', 'Ashan Silva', 'Dilini Fernando', 'Ruwan Jayasinghe', 'Sachini Wickramasinghe', 'Kasun Rathnayake', 'Tharindu Bandara', 'Madhavi Gunasekara'];
+    const cnt = { u3: { '2026-09': 2, '2026-10': 3, '2026-11': 3, '2026-12': 4 }, u4: { '2026-09': 2, '2026-10': 2, '2026-11': 2, '2026-12': 3 }, u5: { '2026-09': 1, '2026-10': 1, '2026-11': 2, '2026-12': 2 } }[st.id];
+    const G = this.gl(st), mi = +month.slice(5), n = cnt ? cnt[month] : 0;
+    const regs = []; for (let k = 0; k < n; k++) regs.push({ id: st.id + month + k, client: CL[(k + mi) % 8], fee: 7500, comm: st.id === 'u3' ? 1500 : 1000 });
+    return { id: 'sh-' + st.id + '-' + month, sid: st.id, month, status, items: [{ t: 'A', label: 'Transport allowance', amt: G ? 8000 : 5000 }], comm: G ? (st.id === 'u3' && month === '2026-12' ? 12000 : 9000) : 0, regs, goalOn: !!G, perOn: !!G, epf: true, etf: true, adv: st.id === 'u3' && month === '2026-12' ? 25000 : 0, fin: status === 'DRAFT' ? '' : month + '-28' };
+  }
+  seedSheets(staff) {
+    const out = [];
+    staff.filter((m) => m.status !== 'Inactive').forEach((st) => { ['2026-09', '2026-10'].forEach((m) => out.push(this.gen(st, m, 'PAID'))); out.push(this.gen(st, '2026-11', st.id === 'u0' ? 'PAID' : 'FINAL')); });
+    out.push(this.gen(staff[3], '2026-12', 'DRAFT')); out.push(this.gen(staff[4], '2026-12', 'DRAFT'));
+    return out;
+  }
+  calc(sh, st) {
+    const sum = (t) => sh.items.filter((i) => i.t === t).reduce((n, i) => n + i.amt, 0), basic = st.base, allow = sum('A'), ded = sum('D');
+    const perReg = sh.perOn ? sh.regs.reduce((n, r) => n + r.comm, 0) : 0, goalAmt = sh.goalOn && st.goal && sh.regs.length >= st.goal.target ? st.goal.reward : 0, perf = perReg + goalAmt;
+    const epfEmp = sh.epf ? basic * 0.08 : 0, epfEr = sh.epf ? basic * 0.12 : 0, etfEr = sh.etf ? basic * 0.03 : 0;
+    const gross = basic + allow + sh.comm + perf, totalDed = ded + epfEmp + sh.adv;
+    return { basic, allow, ded, perReg, goalAmt, perf, epfEmp, epfEr, etfEr, gross, totalDed, net: gross - totalDed };
+  }
+  add(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  rs(n) { return 'LKR ' + Math.round(n).toLocaleString('en-US'); }
+  dd(iso) { return iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
+  ml(m) { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5) - 1] + ' ' + m.slice(0, 4); }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2800); }
+  pw() { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let o = ''; for (let i = 0; i < 8; i++) o += c[Math.floor(Math.random() * c.length)]; return o; }
+  range(s) { const m = { this: ['2026-12-01', '2026-12-05'], prev: ['2026-11-01', '2026-11-30'], year: ['2026-01-01', '2026-12-31'], all: ['', ''] }; return s.per === 'custom' ? [s.cf, s.ct] : m[s.per]; }
+  inR(iso, r) { return (!r[0] || iso >= r[0]) && (!r[1] || iso <= r[1]); }
+  payVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), TODAY = '2026-12-05';
+    const stOf = (id) => { const m = s.staff.find((x) => x.id === id); return { ...m, role: m.roles.map((x) => this.rn(x)).join(', '), goal: this.gl(m) }; }, init = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('');
+    const SL = { NONE: 'Not started', DRAFT: 'Draft', FINAL: 'Finalized', PAID: 'Paid' }, SC = { NONE: 'mute', DRAFT: 'warn', FINAL: 'info', PAID: 'ok' };
+    const rg = { this: ['2026-12-01', '2026-12-05'], prev: ['2026-11-01', '2026-11-30'], year: ['2026-01-01', '2026-12-31'], all: ['', ''], custom: [s.pcf, s.pct] }[s.pp];
+    const MON = ['2026-09', '2026-10', '2026-11', '2026-12'].filter((m) => (!rg[0] || m + '-31' >= rg[0]) && (!rg[1] || m + '-01' <= rg[1]));
+    const single = MON.length === 1, periodLabel = s.pp === 'all' ? 'All time' : this.dd(rg[0]) + ' – ' + this.dd(rg[1]);
+    const periods = [['this', 'This month'], ['prev', 'Previous month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom']].map((p) => ({ label: p[1], cls: s.pp === p[0] ? 'on' : '', go: () => set({ pp: p[0], po: {} }) }));
+    const upSheets = (fn) => s.sheets.map(fn);
+    const goBack = () => (s.bfrom === 'profile' ? set({ view: 'profile', id: s.bs.sid, tab: 'sh', bs: null, bdirty: false }) : set({ view: 'pay', bs: null, bdirty: false }));
+    const guard = (fn) => { if (s.view === 'builder' && s.bdirty) { this._p = fn; set({ pdl: { kind: 'leave' } }); } else fn(); };
+    const openB = (id, from, sh0, extra) => { const sh = sh0 || s.sheets.find((x) => x.id === id); set({ ...(extra || {}), view: 'builder', bfrom: from, id: sh.sid, bid: id, bs: JSON.parse(JSON.stringify(sh)), bdirty: false, bt: 'earn', ad: { A: { label: '', amt: '' }, D: { label: '', amt: '' } }, adErr: { A: false, D: false }, pdl: null, pv: null, pd: null }); };
+    const mkSheet = (st, m) => this.gen(st, m, 'DRAFT');
+    const finalize = (ids) => { const live = s.bs && ids.includes(s.bid); const sheets = upSheets((x) => (ids.includes(x.id) ? { ...(live && x.id === s.bid ? s.bs : x), status: 'FINAL', fin: TODAY } : x)); set({ sheets, pdl: null, pv: null, bs: live ? { ...s.bs, status: 'FINAL', fin: TODAY } : s.bs, bdirty: live ? false : s.bdirty }); this.tst(ids.length + (ids.length > 1 ? ' payslips' : ' payslip') + ' finalized and sent on WhatsApp'); };
+    const pay = (ids) => { set({ sheets: upSheets((x) => (ids.includes(x.id) ? { ...x, status: 'PAID' } : x)), bs: s.bs && ids.includes(s.bid) ? { ...s.bs, status: 'PAID' } : s.bs, pdl: null, pd: null }); this.tst(ids.length + ' marked as paid'); };
+
+    // ---------- list ----------
+    const q = s.pq.trim().toLowerCase();
+    const act = s.staff.filter((m) => m.status !== 'Inactive'), roleOf = (m) => m.roles.map((x) => this.rn(x)).join(', ');
+    const model = act.map((st) => { const shs = s.sheets.filter((x) => x.sid === st.id && MON.includes(x.month)).sort((a, b) => b.month.localeCompare(a.month)); const one = single ? shs[0] : null; const status = single ? (one ? one.status : 'NONE') : null; return { st, shs, status, one }; });
+    const has = (m, k) => (single ? m.status === k : k === 'NONE' ? m.shs.length === 0 : m.shs.some((x) => x.status === k));
+    const cnt = (k) => model.filter((m) => k === 'All' || has(m, k)).length;
+    const shown = model.filter((m) => (s.sf === 'All' || has(m, s.sf)) && (!q || (m.st.name + ' ' + roleOf(m.st)).toLowerCase().includes(q)));
+    const all = s.sheets.filter((x) => MON.includes(x.month)), netOf = (x) => this.calc(x, stOf(x.sid)).net, sumN = (arr) => arr.reduce((n, x) => n + netOf(x), 0);
+    const nNone = single ? model.filter((m) => m.status === 'NONE').length : 0, drafts = all.filter((x) => x.status === 'DRAFT'), fins = all.filter((x) => x.status === 'FINAL');
+    const items = [{ label: 'Total net payable', value: rs(sumN(all)), note: all.length + ' salary sheets', size: 26 }, { label: 'Paid', value: String(all.filter((x) => x.status === 'PAID').length), note: rs(sumN(all.filter((x) => x.status === 'PAID'))), size: 20 }, { label: 'Awaiting payment', value: String(fins.length), note: rs(sumN(fins)), size: 20 }, { label: 'Drafts', value: String(drafts.length), note: rs(sumN(drafts)), size: 20 }].concat(single ? [{ label: 'Not started', value: String(nNone), note: 'of ' + act.length + ' staff', size: 20 }] : []);
+    const L = { items, nNone, nDraft: drafts.length, canGen: single && nNone > 0, canFin: drafts.length > 0,
+      openPresets: () => set({ pd: 'pre' }), openBank: () => set({ pd: 'bank' }),
+      genAll: () => { const add = model.filter((m) => m.status === 'NONE').map((m) => mkSheet(m.st, MON[0])); set({ sheets: s.sheets.concat(add) }); this.tst(add.length + ' draft sheets generated for ' + this.ml(MON[0])); },
+      finAll: () => set({ pdl: { kind: 'finalize', ids: drafts.map((x) => x.id) } }),
+      chips: ['All', 'NONE', 'DRAFT', 'FINAL', 'PAID'].filter((k) => k !== 'NONE' || true).map((k) => ({ label: (k === 'All' ? 'All' : SL[k]) + ' · ' + cnt(k), cls: s.sf === k ? 'on' : '', go: () => set({ sf: k }) })),
+      rows: shown.map((m) => { const st = m.st, isOpen = !!s.po[st.id], tg = () => set({ po: { ...s.po, [st.id]: !isOpen } });
+        const act = single ? (m.status === 'NONE' ? { l: 'Generate draft', c: 'pri', f: () => { const sh = mkSheet(st, MON[0]); openB(sh.id, 'pay', sh, { sheets: s.sheets.concat([sh]) }); this.tst('Draft created for ' + this.ml(MON[0])); } } : { l: m.status === 'DRAFT' ? 'Resume' : 'View', c: m.status === 'DRAFT' ? 'pri' : '', f: () => openB(m.one.id, 'pay') }) : { l: isOpen ? 'Hide sheets' : 'Show ' + m.shs.length + ' sheets', c: '', f: tg };
+        const tot = m.shs.reduce((n, x) => n + netOf(x), 0), pc = (k) => m.shs.filter((x) => x.status === k).length;
+        return { name: st.name, role: roleOf(st), initials: init(st.name), chev: isOpen ? '▾' : '▸', toggle: tg, cls: single ? SC[m.status] : (m.shs.length ? 'info' : 'mute'), status: single ? SL[m.status] : (m.shs.length ? m.shs.length + ' sheets' : 'Not started'), note: single ? '' : [pc('PAID') ? pc('PAID') + ' paid' : '', pc('FINAL') ? pc('FINAL') + ' finalized' : '', pc('DRAFT') ? pc('DRAFT') + ' draft' : ''].filter(Boolean).join(' · '),
+          net: single ? (m.one ? rs(netOf(m.one)) : '—') : (m.shs.length ? rs(tot) : '—'), fin: single ? (m.one && m.one.fin ? this.dd(m.one.fin) : '—') : '', actLabel: act.l, actCls: act.c, act: act.f, profile: () => set({ view: 'profile', id: st.id, tab: 'sh', menu: null, wk: 'regs', wl: 6, calc: null }),
+          sheets: isOpen ? m.shs.map((x) => ({ month: this.ml(x.month), status: SL[x.status], cls: SC[x.status], net: rs(netOf(x)), fin: x.fin ? this.dd(x.fin) : '—', preview: () => set({ pv: { id: x.id } }), openLabel: x.status === 'DRAFT' ? 'Resume' : 'View', open: () => openB(x.id, 'pay') })) : [], noSheetOpen: isOpen && m.shs.length === 0 }; }),
+      empty: shown.length === 0, clear: () => set({ q: '', sf: 'All' }), footer: 'Showing ' + shown.length + ' of ' + act.length + ' staff · ' + (single ? this.ml(MON[0]) : MON.length + ' months') };
+
+    // ---------- builder ----------
+    const bs = s.bs, bst = bs ? stOf(bs.sid) : null;
+    let B = { strip: [], tabs: [], allow: [], deds: [], regs: [], books: [], methods: [], addA: { presets: [] }, addD: { presets: [] }, goal: {} };
+    if (bs) {
+      const c = this.calc(bs, bst), ro = bs.status !== 'DRAFT', ed = (p) => set({ bs: { ...bs, ...p }, bdirty: true });
+      const mine = s.sheets.filter((x) => x.sid === bs.sid).sort((a, b) => a.month.localeCompare(b.month)), ix = mine.findIndex((x) => x.id === bs.id);
+      const items2 = (t) => bs.items.map((it, i) => ({ it, i })).filter((o) => o.it.t === t).map((o) => ({ label: o.it.label, amt: rs(o.it.amt), canRemove: !ro, remove: () => ed({ items: bs.items.filter((_, j) => j !== o.i) }) }));
+      const adder = (t) => { const a = s.ad[t], pr = s.presets.filter((p) => p.t === t && p.on);
+        return { label: a.label, amt: a.amt, err: s.adErr[t], presets: pr.map((p) => ({ label: p.name, cls: a.label === p.name ? 'on' : '', go: () => set({ ad: { ...s.ad, [t]: { ...a, label: p.name } } }) })), onLabel: (e) => set({ ad: { ...s.ad, [t]: { ...a, label: e.target.value } } }), onAmt: (e) => set({ ad: { ...s.ad, [t]: { ...a, amt: e.target.value } } }),
+          add: () => { const amt = parseFloat(a.amt); if (!a.label.trim() || !(amt > 0)) { set({ adErr: { ...s.adErr, [t]: true } }); return; } set({ bs: { ...bs, items: bs.items.concat([{ t, label: a.label.trim(), amt }]) }, bdirty: true, ad: { ...s.ad, [t]: { label: '', amt: '' } }, adErr: { ...s.adErr, [t]: false } }); } }; };
+      const g = bst.goal, rc = bs.regs.length, ach = bs.goalOn && g && rc >= g.target;
+      const stat = bs.status;
+      B = { initials: init(bst.name), name: bst.name, role: bst.role, status: SL[stat], cls: SC[stat], month: this.ml(bs.month),
+        back: () => guard(goBack), profile: () => guard(() => set({ view: 'profile', id: bs.sid, tab: 'sh', bs: null, bdirty: false })), backLabel: s.bfrom === 'profile' ? '← ' + bst.name : '← Payroll', noPrev: ix <= 0, noNext: ix >= mine.length - 1, prev: () => guard(() => openB(mine[ix - 1].id, s.bfrom)), next: () => guard(() => openB(mine[ix + 1].id, s.bfrom)),
+        canReopen: stat === 'FINAL', reopen: () => set({ pdl: { kind: 'reopen' } }), canPay: stat === 'FINAL', markPaid: () => set({ pdl: { kind: 'pay', ids: [bs.id] } }),
+        strip: [{ label: 'Basic', value: rs(c.basic), color: '#0f172a' }, { label: 'Allowances', value: rs(c.allow), color: '#0f172a' }, { label: 'Gross earnings', value: rs(c.gross), color: '#1d4ed8' }, { label: 'Total deductions', value: rs(c.totalDed), color: '#b91c1c' }, { label: 'Net payable', value: rs(c.net), color: '#047857' }],
+        tabs: [['earn', 'Earnings'], ['ded', 'Deductions & statutory']].map((t) => ({ label: t[1], cls: s.bt === t[0] ? 'on' : '', go: () => set({ bt: t[0] }) })), isEarn: s.bt === 'earn', isDed: s.bt === 'ded', ro, canEdit: !ro, basic: rs(c.basic),
+        allow: items2('A'), noAllow: items2('A').length === 0, addA: adder('A'), deds: items2('D'), noDed: items2('D').length === 0 && bs.adv === 0, addD: adder('D'), hasAdv: bs.adv > 0, advAmt: rs(bs.adv),
+        methods: [['goalOn', 'Pay per goal', 'Fixed reward when the monthly goal is met', !g], ['perOn', 'Pay per registration', 'A commission for each registration', false]].map((m) => ({ label: m[1], desc: m[3] ? 'No goal is set on this staff profile' : m[2], mark: bs[m[0]] ? '✓' : '○', border: bs[m[0]] ? '#3b82f6' : '#e2e8f0', bg: bs[m[0]] ? '#eff6ff' : '#fff', disabled: ro || m[3], go: () => ed({ [m[0]]: !bs[m[0]] }) })),
+        showGoal: bs.goalOn && !!g, goal: g ? { target: g.target, reward: rs(g.reward), count: rc, pct: Math.min(100, Math.round(rc / g.target * 100)), bar: ach ? '#059669' : '#2563eb', border: ach ? '#a7f3d0' : '#e2e8f0', bg: ach ? '#ecfdf5' : '#f8fafc', badge: ach ? 'Goal achieved' : (g.target - rc) + ' to go', cls: ach ? 'ok' : 'mute' } : {},
+        showPer: bs.ppOn, regs: bs.regs.map((r, i) => ({ client: r.client, fee: rs(r.fee), comm: r.comm, onComm: (e) => ed({ regs: bs.regs.map((x, j) => (j === i ? { ...x, comm: Math.max(0, parseFloat(e.target.value) || 0) } : x)) }) })), noRegs: bs.regs.length === 0, perTotal: rs(bs.regs.reduce((n, r) => n + r.comm, 0)), perfTotal: rs(c.perf),
+        comm: bs.comm, onComm: (e) => ed({ comm: Math.max(0, parseFloat(e.target.value) || 0) }), books: bst.goal ? [{ code: 'BK-11' + bs.month.slice(5) + '1', client: 'Ashan Silva', amt: rs(75000) }, { code: 'BK-11' + bs.month.slice(5) + '2', client: 'Dilini Fernando', amt: rs(90000) }] : [], noBooks: !bst.goal,
+        epfCls: bs.epf ? 'on' : '', etfCls: bs.etf ? 'on' : '', epfLabel: bs.epf ? 'Applied' : 'Not applied', etfLabel: bs.etf ? 'Applied' : 'Not applied', toggleEpf: () => ed({ epf: !bs.epf }), toggleEtf: () => ed({ etf: !bs.etf }), epfEmp: rs(c.epfEmp), epfEr: rs(c.epfEr), etfEr: rs(c.etfEr),
+        dotColor: ro ? '#059669' : s.bdirty ? '#f59e0b' : '#94a3b8', saveState: ro ? 'Sheet is locked' : s.bdirty ? 'Unsaved changes' : 'All changes saved', net: rs(c.net), previewLabel: ro ? 'View payslip' : 'Preview payslip',
+        save: () => { set({ sheets: upSheets((x) => (x.id === bs.id ? bs : x)), bdirty: false }); this.tst('Draft saved'); }, preview: () => set({ pv: { live: true } }) };
+    }
+
+    // ---------- payslip preview ----------
+    let pv = { on: false };
+    if (s.pv) { const sh = s.pv.live ? bs : s.sheets.find((x) => x.id === s.pv.id), st = sh ? stOf(sh.sid) : null;
+      if (sh) { const c = this.calc(sh, st), earn = [{ label: 'Basic salary', amt: rs(c.basic) }].concat(sh.items.filter((i) => i.t === 'A').map((i) => ({ label: i.label, amt: rs(i.amt) })));
+        if (sh.comm > 0) earn.push({ label: 'Booking commission', amt: rs(sh.comm) }); if (c.perReg > 0) earn.push({ label: 'Registration commissions', amt: rs(c.perReg) }); if (c.goalAmt > 0) earn.push({ label: 'Goal reward', amt: rs(c.goalAmt) });
+        const ded = (sh.epf ? [{ label: 'EPF employee (8%)', amt: rs(c.epfEmp) }] : []).concat(sh.items.filter((i) => i.t === 'D').map((i) => ({ label: i.label, amt: rs(i.amt) }))); if (sh.adv > 0) ded.push({ label: 'Advance repayment', amt: rs(sh.adv) }); if (!ded.length) ded.push({ label: 'None', amt: rs(0) });
+        const sent = sh.status !== 'DRAFT';
+        pv = { on: true, month: this.ml(sh.month), name: st.name, role: roleOf(st), status: SL[sh.status], cls: SC[sh.status], note: sent ? 'Finalized ' + this.dd(sh.fin) : 'Draft · not sent yet', earn, ded, gross: rs(c.gross), totalDed: rs(c.totalDed), net: rs(c.net), epfEr: rs(c.epfEr), etfEr: rs(c.etfEr), sent, canFinalize: !sent,
+          close: () => set({ pv: null }), closeLabel: s.pv.live && !sent ? 'Back to edit' : 'Close', pdf: () => this.tst('Downloading payslip PDF'), resend: () => this.tst('Payslip resent on WhatsApp'),
+          finalize: () => { if (s.pv.live) set({ sheets: upSheets((x) => (x.id === bs.id ? bs : x)), bdirty: false, pv: null, pdl: { kind: 'finalize', ids: [bs.id] } }); else set({ pv: null, pdl: { kind: 'finalize', ids: [sh.id] } }); } }; } }
+
+    // ---------- drawers ----------
+    const bankRows = fins.map((x) => ({ name: stOf(x.sid).name, month: this.ml(x.month), net: rs(netOf(x)) }));
+    const BK = { total: rs(sumN(fins)), count: fins.length, rows: bankRows, empty: fins.length === 0, download: () => this.tst('Downloading CEFT bank file for ' + fins.length + ' sheets'), pay: () => { if (fins.length) set({ pdl: { kind: 'pay', ids: fins.map((x) => x.id) } }); } };
+    const PR = { tabs: [['A', 'Allowances'], ['D', 'Deductions']].map((t) => ({ label: t[1], cls: s.pTab === t[0] ? 'on' : '', go: () => set({ pTab: t[0], pName: '' }) })),
+      rows: s.presets.filter((p) => p.t === s.pTab).map((p) => ({ name: p.name, color: p.on ? '#0f172a' : '#94a3b8', state: p.on ? 'Active' : 'Inactive', cls: p.on ? 'ok' : 'mute', action: p.on ? 'Deactivate' : 'Activate', toggle: () => set({ presets: s.presets.map((x) => (x.id === p.id ? { ...x, on: !x.on } : x)) }) })),
+      name: s.pName, onName: (e) => set({ pName: e.target.value }), placeholder: s.pTab === 'A' ? 'e.g. Transport allowance' : 'e.g. Salary advance', add: () => { if (!s.pName.trim()) return; set({ presets: s.presets.concat([{ id: 'p' + Date.now(), t: s.pTab, name: s.pName.trim(), on: true }]), pName: '' }); this.tst('Preset added'); } };
+    const DR = { isBank: s.pd === 'bank', isPre: s.pd === 'pre', title: s.pd === 'bank' ? 'Bank file' : 'Salary presets', sub: s.pd === 'bank' ? 'Finalized sheets in the selected period' : 'Quick labels for allowances and deductions' };
+
+    // ---------- dialogs ----------
+    const dl = s.pdl, ids = dl && dl.ids ? dl.ids : [], tot = rs(sumN(s.sheets.filter((x) => ids.includes(x.id))));
+    const DC = { leave: { title: 'Leave without saving?', body: 'You have unsaved changes on this sheet. If you leave now they will be lost.', okLabel: 'Discard changes', cancelLabel: 'Keep editing', cls: 'dng', ok: () => { const f = this._p; set({ pdl: null, bdirty: false }); if (f) f(); } },
+      finalize: { title: ids.length > 1 ? 'Finalize ' + ids.length + ' salary sheets?' : 'Finalize this salary sheet?', body: 'Total net payable ' + tot + '. Each sheet will lock and the payslip is sent to the employee on WhatsApp. Pending advances are marked as settled. You can reopen a finalized sheet until it is paid.', okLabel: 'Finalize & send', cancelLabel: 'Cancel', cls: 'pri', ok: () => finalize(ids) },
+      pay: { title: 'Mark ' + ids.length + (ids.length > 1 ? ' sheets' : ' sheet') + ' as paid?', body: 'Use this once the money has left the bank. Paid sheets are fully locked and cannot be reopened.', okLabel: 'Mark as paid', cancelLabel: 'Cancel', cls: 'grn', ok: () => pay(ids) },
+      reopen: { title: 'Reopen this sheet?', body: 'It goes back to Draft so you can correct it. The employee is not notified until you finalize it again.', okLabel: 'Reopen sheet', cancelLabel: 'Cancel', cls: 'dng', ok: () => { set({ sheets: upSheets((x) => (x.id === s.bid ? { ...x, status: 'DRAFT', fin: '' } : x)), bs: { ...s.bs, status: 'DRAFT', fin: '' }, pdl: null }); this.tst('Sheet reopened as a draft'); } } };
+    const cd = dl && DC[dl.kind], dc = cd ? { on: true, ...cd, cancel: () => set({ pdl: null }) } : { on: false };
+
+    return { PL: { ...L, periods, isCustom: s.pp === 'custom', cf: s.pcf, ct: s.pct, onCf: (e) => set({ pcf: e.target.value }), onCt: (e) => set({ pct: e.target.value }), label: periodLabel, q: s.pq, onQ: (e) => set({ pq: e.target.value }) }, B, BK, PR, PD: DR, ppv: pv, pdc: dc, hasPD: !!s.pd, closePD: () => set({ pd: null }), hasPDlg: !!(cd || pv.on), nDrafts: drafts.length, openB, mk: (m, mo) => this.gen(m, mo, 'DRAFT'), SL, SC, mine: (sid) => s.sheets.filter((x) => x.sid === sid).map((x) => ({ ...x, net: netOf(x) })).sort((a, b) => b.month.localeCompare(a.month)) };
+  }
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), r = this.range(s);
+    const ROLE = { SUPER_ADMIN: 'Super Admin', COORDINATOR: 'Coordinator', ACCOUNTS: 'Accounts', SALES: 'Sales', STORE_MANAGER: 'Store Manager', RECRUITER: 'Recruiter', 'C:reports': 'Reports Viewer', 'C:audit': 'Branch Auditor' };
+    const FIXED = ['SUPER_ADMIN', 'COORDINATOR', 'ACCOUNTS', 'SALES', 'STORE_MANAGER', 'RECRUITER'], CUSTOM = ['C:reports', 'C:audit'];
+    const LOGIN = (roles) => roles.some((x) => x !== 'STORE_MANAGER');
+    const rolePills = (roles) => roles.map((x) => ({ label: ROLE[x], cls: x.startsWith('C:') ? 'info' : 'mute' }));
+    const stCls = { Active: 'ok', Inactive: 'bad', 'On Leave': 'warn' };
+    const periodLabel = s.per === 'all' ? 'All time' : this.dd(r[0]) + ' – ' + this.dd(r[1]);
+    const periods = [['this', 'This month'], ['prev', 'Previous month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom']].map((p) => ({ label: p[1], cls: s.per === p[0] ? 'on' : '', go: () => set({ per: p[0], wl: 6 }) }));
+    const sales = (m) => { const rg = m.regs.filter((x) => this.inR(x.iso, r)), bk = m.books.filter((x) => this.inR(x.iso, r)); return { rg, bk, nR: rg.length, nB: bk.length, amt: rg.reduce((n, x) => n + x.amt, 0) + bk.reduce((n, x) => n + x.amt, 0) }; };
+    const upd = (id, fn) => set({ staff: s.staff.map((m) => (m.id === id ? fn(m) : m)) });
+    const init = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('');
+    const isSalesM = (m) => m.roles.includes('SALES');
+    const M = s.id ? s.staff.find((x) => x.id === s.id) : null;
+    const PY = this.payVals();
+
+    // ---------- forms ----------
+    const blank = { name: '', email: '', phone: '', joined: '', base: '', status: 'Active', roles: [], password: '', loginNew: false };
+    const openStaff = (m) => set({ drawer: 'staff', tried: false, dirty: false, menu: null, act: false, F: m ? { name: m.name, email: m.email, phone: m.phone, joined: m.joined, base: String(m.base), status: m.status, roles: m.roles.slice(), password: '', loginNew: false, editId: m.id } : { ...blank, roles: [] } });
+    const F0 = s.F || blank, isEdit = !!F0.editId, editM = isEdit ? s.staff.find((x) => x.id === F0.editId) : null;
+    const needs = LOGIN(F0.roles), hasLogin = !!(editM && editM.login);
+    const showPwd = needs && (!isEdit || (!hasLogin && F0.loginNew));
+    const setF = (k, v) => set({ F: { ...F0, [k]: v }, dirty: true });
+    const toggleRole = (x) => { const roles = F0.roles.includes(x) ? F0.roles.filter((y) => y !== x) : F0.roles.concat([x]); const next = { ...F0, roles }; if (!isEdit && LOGIN(roles) && !F0.password) next.password = this.pw(); set({ F: next, dirty: true }); };
+    const er = { name: s.tried && !F0.name.trim(), roles: s.tried && F0.roles.length === 0, email: s.tried && !/^\S+@\S+\.\S+$/.test(F0.email.trim()), phone: s.tried && needs && (!isEdit || F0.loginNew) && F0.phone.replace(/\D/g, '').length < 9, pw: s.tried && showPwd && !F0.password.trim() };
+    const ER = { ...er, nameCls: er.name ? 'err' : '', emailCls: er.email ? 'err' : '', phoneCls: er.phone ? 'err' : '', pwCls: er.pw ? 'err' : '' };
+    const F = { ...F0, showNotice: !isEdit && needs, phoneStar: needs && (!isEdit || F0.loginNew) ? '*' : '', showPwd, canCreateLogin: isEdit && needs && !hasLogin, canReset: isEdit && hasLogin,
+      loginNewCls: F0.loginNew ? 'on' : '', loginNewLabel: F0.loginNew ? '✓ Create a login account on save' : 'Create a login account', toggleLoginNew: () => { const next = { ...F0, loginNew: !F0.loginNew }; if (next.loginNew && !next.password) next.password = this.pw(); set({ F: next, dirty: true }); },
+      reset: () => this.tst('Password reset link sent to ' + F0.phone), regen: () => setF('password', this.pw()), copy: () => this.tst('Password copied'),
+      roleOpts: FIXED.map((x) => ({ label: (F0.roles.includes(x) ? '✓ ' : '') + ROLE[x], cls: F0.roles.includes(x) ? 'on' : '', go: () => toggleRole(x) })),
+      customOpts: CUSTOM.map((x) => ({ label: (F0.roles.includes(x) ? '✓ ' : '') + ROLE[x], cls: F0.roles.includes(x) ? 'on' : '', go: () => toggleRole(x) })),
+      statusOpts: ['Active', 'Inactive', 'On Leave'].map((x) => ({ label: x, cls: F0.status === x ? 'on' : '', go: () => setF('status', x) })) };
+    const CH = { name: (e) => setF('name', e.target.value), email: (e) => setF('email', e.target.value), phone: (e) => setF('phone', e.target.value), joined: (e) => setF('joined', e.target.value), base: (e) => setF('base', e.target.value), password: (e) => setF('password', e.target.value) };
+    const saveStaff = () => {
+      if (er.name || er.roles || er.email || er.phone || er.pw || !F0.name.trim() || F0.roles.length === 0 || !/^\S+@\S+\.\S+$/.test(F0.email.trim()) || (needs && (!isEdit || F0.loginNew) && F0.phone.replace(/\D/g, '').length < 9) || (showPwd && !F0.password.trim())) { set({ tried: true }); return; }
+      if (isEdit) {
+        const created = showPwd && F0.loginNew;
+        set({ staff: s.staff.map((m) => (m.id === F0.editId ? { ...m, name: F0.name.trim(), email: F0.email.trim(), phone: F0.phone, joined: F0.joined || m.joined, base: parseFloat(F0.base || 0), status: F0.status, roles: F0.roles, login: m.login || created } : m)), drawer: null, dirty: false, created: created ? { name: F0.name.trim(), phone: F0.phone, pw: F0.password } : null });
+        this.tst(F0.name.trim() + ' updated');
+      } else {
+        const m = { id: 'u' + (s.staff.length + 1) + Date.now() % 1000, name: F0.name.trim(), email: F0.email.trim(), phone: F0.phone, status: F0.status, joined: F0.joined || '2026-12-05', base: parseFloat(F0.base || 0), roles: F0.roles, login: needs, devices: [], regs: [], books: [], sheets: [], advances: [], goals: [], epf: true, etf: true, sr: [], cl: [], cp: [] };
+        set({ staff: s.staff.concat([m]), drawer: null, dirty: false, created: needs ? { name: m.name, phone: m.phone, pw: F0.password } : null });
+        this.tst(m.name + ' added');
+      }
+    };
+    const closeDrawer = () => { if (s.dirty) set({ dlg: { kind: 'discard' } }); else set({ drawer: null, revoke: null }); };
+
+    // ---------- list ----------
+    const q = s.q.trim().toLowerCase();
+    const counts = { All: s.staff.length, Active: s.staff.filter((m) => m.status === 'Active').length, Inactive: s.staff.filter((m) => m.status === 'Inactive').length, 'On Leave': s.staff.filter((m) => m.status === 'On Leave').length };
+    const roleFilters = [['All', 'All roles'], ['SUPER_ADMIN', 'Super Admin'], ['COORDINATOR', 'Coordinator'], ['ACCOUNTS', 'Accounts'], ['SALES', 'Sales'], ['STORE_MANAGER', 'Store Manager'], ['RECRUITER', 'Recruiter'], ['CUSTOM', 'Custom roles']];
+    let rows = s.staff.filter((m) => (s.st === 'All' || m.status === s.st) && (s.rf === 'All' || (s.rf === 'CUSTOM' ? m.roles.some((x) => x.startsWith('C:')) : m.roles.includes(s.rf))) && (!q || (m.name + ' ' + m.email + ' ' + m.phone + ' ' + m.roles.map((x) => ROLE[x]).join(' ')).toLowerCase().includes(q)));
+    const key = { name: (m) => m.name.toLowerCase(), joined: (m) => m.joined, sales: (m) => (isSalesM(m) ? sales(m).amt : -1) };
+    rows = rows.slice().sort((a, b) => { const x = key[s.sk](a), y = key[s.sk](b); return (x < y ? -1 : x > y ? 1 : 0) * s.sd; });
+    const sortBy = (k, d) => () => set({ sk: k, sd: s.sk === k ? -s.sd : d }), ar = (k) => (s.sk === k ? (s.sd === 1 ? ' ↑' : ' ↓') : '');
+    const askToggle = (m) => set({ dlg: { kind: m.status === 'Inactive' ? 'activate' : 'deactivate', id: m.id }, menu: null, act: false });
+    const L = { add: () => openStaff(null), exportCsv: () => this.tst('Exporting staff list as CSV'),
+      sts: ['All', 'Active', 'On Leave', 'Inactive'].map((k) => ({ label: k + ' · ' + counts[k], cls: s.st === k ? 'on' : '', go: () => set({ st: k, lim: 7 }) })),
+      roles: roleFilters.map((x) => ({ label: x[1], cls: s.rf === x[0] ? 'on' : '', go: () => set({ rf: x[0], lim: 7 }) })),
+      sName: sortBy('name', 1), sJoined: sortBy('joined', -1), sSales: sortBy('sales', -1), aName: ar('name'), aJoined: ar('joined'), aSales: ar('sales'),
+      rows: rows.slice(0, s.lim).map((m) => { const sl = sales(m), open = () => set({ view: 'profile', id: m.id, tab: 'ov', menu: null, wk: 'regs', wl: 6, calc: null });
+        return { name: m.name, email: m.email, initials: init(m.name), roles: rolePills(m.roles), phone: m.phone, status: m.status, stCls: stCls[m.status], login: m.login ? 'Login' : 'No login', loginCls: m.login ? 'info' : 'mute', devices: m.login ? m.devices.filter((d) => d.status !== 'REVOKED').length + ' devices' : '',
+          isSales: isSalesM(m), notSales: !isSalesM(m), nR: sl.nR, nB: sl.nB, amt: rs(sl.amt), joined: this.dd(m.joined), open, menuOpen: s.menu === m.id, toggleMenu: () => set({ menu: s.menu === m.id ? null : m.id }), closeMenu: () => set({ menu: null }),
+          menu: [{ label: 'Open profile', cls: '', go: open }, { label: 'Edit details', cls: '', go: () => openStaff(m) }].concat(m.login ? [{ label: 'Manage devices', cls: '', go: () => set({ drawer: 'dev', id: m.id, menu: null, revoke: null, dev: '' }) }] : []).concat([{ label: m.status === 'Inactive' ? 'Reactivate' : 'Deactivate', cls: '', go: () => askToggle(m) }, { label: 'Delete…', cls: 'red', go: () => set({ dlg: { kind: 'delete', id: m.id }, menu: null }) }]) }; }),
+      empty: rows.length === 0, clear: () => set({ q: '', st: 'All', rf: 'All' }), hasMore: rows.length > s.lim, moreN: Math.min(7, rows.length - s.lim), more: () => set({ lim: s.lim + 7 }), shown: Math.min(rows.length, s.lim), count: s.staff.length };
+
+    // ---------- profile ----------
+    let P = { stats: [], tabs: [], actions: [], roles: [], goals: [], chart1: [], chart2: [], calc: { on: false }, wkChips: [], wk: { rows: [] }, sheets: [], advances: [] };
+    const D = M ? M : null;
+    const thisMonthRegs = D ? D.regs.filter((x) => x.iso >= '2026-12-01').length : 0;
+    if (D) {
+      const sl = sales(D), pend = D.advances.filter((a) => a.status === 'PENDING').reduce((n, a) => n + a.amt, 0), sheets = PY.mine(D.id), latest = sheets.find((x) => x.status !== 'DRAFT');
+      const isS = isSalesM(D);
+      const stats = [{ label: 'Base salary', value: rs(D.base), color: '#0f172a' }, { label: 'Latest net payable', value: latest ? rs(latest.net) : '—', color: '#0f172a', hasNote: !!latest, note: latest ? this.ml(latest.month) : '' }, { label: 'Pending advances', value: rs(pend), color: pend ? '#b45309' : '#0f172a' }];
+      if (isS) stats.push({ label: 'Registrations', value: String(sl.nR), color: '#1d4ed8', hasNote: true, note: periodLabel }, { label: 'Bookings', value: String(sl.nB), color: '#1d4ed8', hasNote: true, note: periodLabel });
+      const MO = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+      const c1 = MO.map((m) => ({ label: this.ml(m).slice(0, 3), r: D.regs.filter((x) => x.iso.startsWith(m)).length, b: D.books.filter((x) => x.iso.startsWith(m)).length }));
+      const mx = Math.max(1, ...c1.map((x) => Math.max(x.r, x.b))), net6 = sheets.slice(0, 6).reverse(), mxn = Math.max(1, ...net6.map((x) => x.net));
+      const goals = D.goals.filter((g) => g.status === 'ACTIVE').map((g) => { const trackable = !g.month || g.month === '2026-12', ach = trackable && thisMonthRegs >= g.target; return { title: g.target + ' registrations · ' + (g.month ? this.ml(g.month) : 'Recurring'), reward: rs(g.reward), count: trackable ? thisMonthRegs : 0, target: g.target, pct: trackable ? Math.min(100, Math.round(thisMonthRegs / g.target * 100)) : 0, bar: ach ? '#059669' : '#2563eb', border: ach ? '#a7f3d0' : '#e2e8f0', bg: ach ? '#ecfdf5' : '#f8fafc', badge: ach ? 'Achieved' : trackable ? (g.target - thisMonthRegs) + ' to go' : 'Not this month', cls: ach ? 'ok' : 'mute',
+        edit: () => set({ drawer: 'goal', GF: { target: String(g.target), reward: String(g.reward), month: g.month, edit: g.id }, tried: false, dirty: false }), close: () => { upd(D.id, (m) => ({ ...m, goals: m.goals.map((x) => (x.id === g.id ? { ...x, status: 'CLOSED' } : x)) })); this.tst('Goal closed'); } }; });
+      const wkKinds = [['regs', 'Registrations', sl.rg.length], ['books', 'Bookings', sl.bk.length], ['sr', 'Service requests', D.sr.length], ['cl', 'Clients', D.cl.length], ['cp', 'Care profiles', D.cp.length]];
+      let wr = [];
+      if (s.wk === 'regs') wr = sl.rg.slice().sort((a, b) => b.iso.localeCompare(a.iso)).map((x) => ({ a: x.client, b: 'Registration fee paid', c: rs(x.amt), d: this.dd(x.iso), open: () => this.tst('Opens client ' + x.client) }));
+      if (s.wk === 'books') wr = sl.bk.slice().sort((a, b) => b.iso.localeCompare(a.iso)).map((x) => ({ a: x.code, b: x.client, c: rs(x.amt), d: this.dd(x.iso) + ' · ' + x.status.charAt(0) + x.status.slice(1).toLowerCase(), open: () => this.tst('Opens booking ' + x.code) }));
+      if (s.wk === 'sr') wr = D.sr.map((x) => ({ a: x[0], b: x[1], c: x[2], d: '', open: () => this.tst('Opens request') }));
+      if (s.wk === 'cl') wr = D.cl.map((x) => ({ a: x, b: 'Client', c: '', d: '', open: () => this.tst('Opens client ' + x) }));
+      if (s.wk === 'cp') wr = D.cp.map((x) => ({ a: x, b: 'Care profile', c: '', d: '', open: () => this.tst('Opens care profile ' + x) }));
+      const actions = [{ label: 'Generate salary sheet…', cls: '', go: () => set({ dlg: { kind: 'sheet' }, shMonth: ['2026-12', '2026-11', '2026-10', '2026-09'].find((m) => !sheets.some((x) => x.month === m)) || '', act: false }) },
+        { label: 'Give advance', cls: '', go: () => set({ drawer: 'adv', AF: { amt: '', month: '2026-12', reason: '' }, tried: false, dirty: false, act: false }) },
+        { label: 'Add goal', cls: '', go: () => set({ drawer: 'goal', GF: { target: '', reward: '', month: '2026-12', edit: null }, tried: false, dirty: false, act: false }) },
+        { label: 'Calculate performance allowance', cls: '', go: () => set({ tab: 'ov', act: false, calc: { text: thisMonthRegs + ' registrations this month · Goal reward ' + rs(D.goals.filter((g) => g.status === 'ACTIVE' && thisMonthRegs >= g.target).reduce((n, g) => n + g.reward, 0)) + ' · Per-registration commissions ' + rs(thisMonthRegs * 1000) } }) }]
+        .concat(D.login ? [{ label: 'Manage devices', cls: '', go: () => set({ drawer: 'dev', revoke: null, dev: '', act: false }) }] : []).concat([{ label: D.status === 'Inactive' ? 'Reactivate' : 'Deactivate', cls: '', go: () => askToggle(D) }]);
+      const pe = (k) => (D[k] ? 'On' : 'Off');
+      P = { back: () => set({ view: 'list' }), edit: () => openStaff(D), toggleAct: () => set({ act: !s.act }), actOpen: s.act, actions, initials: init(D.name), name: D.name, status: D.status, stCls: stCls[D.status], login: D.login ? 'Login account' : 'No login', loginCls: D.login ? 'info' : 'mute', roles: rolePills(D.roles), email: D.email, phone: D.phone, joined: this.dd(D.joined),
+        epf: pe('epf'), etf: pe('etf'), epfCls: D.epf ? 'on' : '', etfCls: D.etf ? 'on' : '',
+        toggleEpf: () => { upd(D.id, (m) => ({ ...m, epf: !m.epf })); this.tst('EPF turned ' + (D.epf ? 'off' : 'on') + ' · applies from the next sheet'); }, toggleEtf: () => { upd(D.id, (m) => ({ ...m, etf: !m.etf })); this.tst('ETF turned ' + (D.etf ? 'off' : 'on') + ' · applies from the next sheet'); },
+        stats, isSales: isS, toSales: () => this.tst('Opens this person on the Salespersons page'),
+        tabs: [['ov', 'Overview'], ['wk', 'Work'], ['sh', 'Salary sheets · ' + sheets.length], ['ad', 'Advances · ' + D.advances.filter((a) => a.status === 'PENDING').length], ['co', 'Complaints & warnings']].map((t) => ({ label: t[1], cls: s.tab === t[0] ? 'on' : '', go: () => set({ tab: t[0] }) })),
+        isOv: s.tab === 'ov', isWk: s.tab === 'wk', isSh: s.tab === 'sh', isAd: s.tab === 'ad', isCo: s.tab === 'co',
+        calc: s.calc ? { on: true, text: s.calc.text, dismiss: () => set({ calc: null }) } : { on: false }, addGoal: () => set({ drawer: 'goal', GF: { target: '', reward: '', month: '2026-12', edit: null }, tried: false, dirty: false }), goals, noGoals: goals.length === 0,
+        chart1: c1.map((x) => ({ label: x.label, r: x.r, b: x.b, rh: Math.max(2, x.r / mx * 80), bh: Math.max(2, x.b / mx * 80) })), chart2: net6.map((x) => ({ label: this.ml(x.month).slice(0, 3), val: Math.round(x.net / 1000) + 'k', h: Math.max(4, x.net / mxn * 72), color: x.status === 'DRAFT' ? '#93c5fd' : '#2563eb' })), noChart2: net6.length === 0,
+        wkChips: wkKinds.map((k) => ({ label: k[1] + ' · ' + k[2], cls: s.wk === k[0] ? 'on' : '', go: () => set({ wk: k[0], wl: 6 }) })),
+        wk: { rows: wr.slice(0, s.wl), empty: wr.length === 0, more: wr.length > s.wl, moreN: Math.min(6, wr.length - s.wl), showMore: () => set({ wl: s.wl + 6 }) },
+        genSheet: () => set({ dlg: { kind: 'sheet' }, shMonth: ['2026-12', '2026-11', '2026-10', '2026-09'].find((m) => !sheets.some((x) => x.month === m)) || '' }), noSheets: sheets.length === 0,
+        sheets: sheets.map((x) => ({ month: this.ml(x.month), status: PY.SL[x.status], cls: PY.SC[x.status], net: rs(x.net), fin: this.dd(x.fin), openLabel: x.status === 'DRAFT' ? 'Resume' : 'View', preview: () => set({ pv: { id: x.id } }), pdf: () => this.tst('Downloading payslip PDF'), open: () => PY.openB(x.id, 'profile') })),
+        adOut: rs(pend), adColor: pend ? '#b45309' : '#0f172a', adAll: rs(D.advances.reduce((n, a) => n + a.amt, 0)), giveAdv: () => set({ drawer: 'adv', AF: { amt: '', month: '2026-12', reason: '' }, tried: false, dirty: false }), noAdv: D.advances.length === 0,
+        advances: D.advances.map((a) => ({ amt: rs(a.amt), month: this.ml(a.month), reason: a.reason || 'No reason given', status: a.status === 'PENDING' ? 'Pending deduction' : 'Settled', cls: a.status === 'PENDING' ? 'warn' : 'mute', pending: a.status === 'PENDING', cancel: () => set({ dlg: { kind: 'cancelAdv', id: a.id } }) })) };
+    }
+
+    // ---------- goal + advance drawers ----------
+    const GF0 = s.GF, AF0 = s.AF;
+    const GE = { t: s.tried && !(parseInt(GF0.target, 10) > 0), r: s.tried && GF0.reward === '' }; GE.tCls = GE.t ? 'err' : ''; GE.rCls = GE.r ? 'err' : '';
+    const AE = { a: s.tried && !(parseFloat(AF0.amt) > 0) }; AE.aCls = AE.a ? 'err' : '';
+    const GF = { ...GF0, onTarget: (e) => set({ GF: { ...GF0, target: e.target.value }, dirty: true }), onReward: (e) => set({ GF: { ...GF0, reward: e.target.value }, dirty: true }), months: [['2026-12', 'This month · Dec 2026'], ['2027-01', 'Next month · Jan 2027'], ['', 'Recurring']].map((x) => ({ label: x[1], cls: GF0.month === x[0] ? 'on' : '', go: () => set({ GF: { ...GF0, month: x[0] }, dirty: true }) })) };
+    const AF = { ...AF0, onAmt: (e) => set({ AF: { ...AF0, amt: e.target.value }, dirty: true }), onReason: (e) => set({ AF: { ...AF0, reason: e.target.value }, dirty: true }), months: ['2026-12', '2027-01', '2027-02'].map((m) => ({ label: this.ml(m), cls: AF0.month === m ? 'on' : '', go: () => set({ AF: { ...AF0, month: m }, dirty: true }) })), impact: (parseFloat(AF0.amt) > 0 ? rs(parseFloat(AF0.amt)) : 'The advance') + ' will be deducted from the ' + this.ml(AF0.month) + ' salary sheet' + (D ? ' of ' + D.name : '') + '.' };
+    const saveGoal = () => { if (GE.t || GE.r || !(parseInt(GF0.target, 10) > 0) || GF0.reward === '') { set({ tried: true }); return; }
+      const g = { id: GF0.edit || 'g' + Date.now(), target: parseInt(GF0.target, 10), reward: parseFloat(GF0.reward), month: GF0.month, status: 'ACTIVE' };
+      upd(D.id, (m) => ({ ...m, goals: GF0.edit ? m.goals.map((x) => (x.id === GF0.edit ? g : x)) : [g].concat(m.goals) })); set({ drawer: null, dirty: false }); this.tst(GF0.edit ? 'Goal updated' : 'Goal added'); };
+    const saveAdv = () => { if (AE.a || !(parseFloat(AF0.amt) > 0)) { set({ tried: true }); return; }
+      upd(D.id, (m) => ({ ...m, advances: [{ id: 'a' + Date.now(), amt: parseFloat(AF0.amt), month: AF0.month, reason: AF0.reason, status: 'PENDING' }].concat(m.advances) })); set({ drawer: null, dirty: false }); this.tst('Advance of ' + rs(parseFloat(AF0.amt)) + ' given'); };
+
+    // ---------- devices ----------
+    const devM = s.drawer === 'dev' ? (s.id ? s.staff.find((x) => x.id === s.id) : null) : null;
+    const dsel = (m) => ({ ACTIVE: 'ok', PENDING: 'warn', REVOKED: 'bad' }[m]);
+    const DV = { label: s.dev, onLabel: (e) => set({ dev: e.target.value }), empty: !!devM && devM.devices.length === 0,
+      assign: () => { if (!s.dev.trim() || !devM) return; const code = Math.random().toString(36).slice(2, 5).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(); upd(devM.id, (m) => ({ ...m, devices: [{ id: 'd' + Date.now(), label: s.dev.trim(), status: 'PENDING', code }].concat(m.devices) })); set({ dev: '' }); this.tst('Device assigned · activation code ' + code); },
+      rows: devM ? devM.devices.map((d) => ({ label: d.label, status: d.status, cls: dsel(d.status), hasCode: d.status === 'PENDING' && !!d.code, code: d.code, copy: () => this.tst('Activation code copied'), canRevoke: d.status !== 'REVOKED', revCls: s.revoke === d.id ? 'dng' : '', revLabel: s.revoke === d.id ? 'Confirm revoke' : 'Revoke',
+        revoke: () => { if (s.revoke === d.id) { upd(devM.id, (m) => ({ ...m, devices: m.devices.map((x) => (x.id === d.id ? { ...x, status: 'REVOKED', code: '' } : x)) })); set({ revoke: null }); this.tst('Device revoked'); } else set({ revoke: d.id }); } })) : [] };
+
+    // ---------- drawer meta ----------
+    const dm = { staff: { title: isEdit ? 'Edit staff member' : 'Add internal staff', sub: isEdit ? F0.name : 'Create a team member and optional login', primary: saveStaff, label: isEdit ? 'Save changes' : 'Add staff' },
+      dev: { title: 'Devices', sub: devM ? devM.name : '', primary: () => set({ drawer: null }), label: 'Done' },
+      goal: { title: GF0.edit ? 'Edit goal' : 'Add goal', sub: D ? D.name : '', primary: saveGoal, label: 'Save goal' },
+      adv: { title: 'Give advance', sub: D ? D.name : '', primary: saveAdv, label: 'Give advance' } }[s.drawer || 'staff'];
+    const dr = { close: closeDrawer, title: dm.title, sub: dm.sub, primary: dm.primary, primaryLabel: dm.label, isStaff: s.drawer === 'staff', isDev: s.drawer === 'dev', isGoal: s.drawer === 'goal', isAdv: s.drawer === 'adv' };
+
+    // ---------- dialogs ----------
+    const dl = s.dlg, tgt = dl && dl.id ? s.staff.find((x) => x.id === dl.id) : null;
+    const C = { discard: { title: 'Discard changes?', body: 'You have unsaved changes. If you close now they will be lost.', okLabel: 'Discard', cancelLabel: 'Keep editing', cls: 'dng', ok: () => set({ dlg: null, drawer: null, dirty: false }) },
+      deactivate: { title: 'Deactivate ' + (tgt ? tgt.name : '') + '?', body: 'They will lose access and stop appearing in active lists. Salary history, sales credits and advances are kept, and you can reactivate them any time.', okLabel: 'Deactivate', cancelLabel: 'Cancel', cls: 'dng', ok: () => { upd(dl.id, (m) => ({ ...m, status: 'Inactive' })); set({ dlg: null }); this.tst((tgt ? tgt.name : '') + ' deactivated'); } },
+      activate: { title: 'Reactivate ' + (tgt ? tgt.name : '') + '?', body: 'They will be set to Active and regain access if they have a login.', okLabel: 'Reactivate', cancelLabel: 'Cancel', cls: 'pri', ok: () => { upd(dl.id, (m) => ({ ...m, status: 'Active' })); set({ dlg: null }); this.tst((tgt ? tgt.name : '') + ' reactivated'); } },
+      delete: { title: 'Delete ' + (tgt ? tgt.name : '') + ' permanently?', body: 'This removes the staff member and cannot be undone. ' + (tgt && (s.sheets.some((x) => x.sid === tgt.id) || tgt.advances.length || tgt.regs.length) ? 'Their ' + s.sheets.filter((x) => x.sid === tgt.id).length + ' salary sheets, ' + tgt.advances.length + ' advances and sales credits will no longer be linked to anyone. Deactivating keeps all of it.' : 'They have no salary or sales history.'), okLabel: 'Delete permanently', cancelLabel: 'Cancel', cls: 'dng', ok: () => { set({ staff: s.staff.filter((m) => m.id !== dl.id), dlg: null, view: s.id === dl.id ? 'list' : s.view }); this.tst('Staff member deleted'); } },
+      cancelAdv: { title: 'Cancel this advance?', body: 'It will be removed and nothing will be deducted from their salary.', okLabel: 'Cancel advance', cancelLabel: 'Keep it', cls: 'dng', ok: () => { upd(s.id, (m) => ({ ...m, advances: m.advances.filter((a) => a.id !== dl.id) })); set({ dlg: null }); this.tst('Advance cancelled'); } } };
+    const cd = dl && C[dl.kind];
+    const dc = cd ? { on: true, ...cd, cancel: () => set({ dlg: null }) } : { on: false };
+    const dcr = s.created ? { on: true, title: s.created.name + ' is ready', phone: s.created.phone, pw: s.created.pw, copy: () => this.tst('Password copied'), done: () => set({ created: null }) } : { on: false };
+    const dsh = dl && dl.kind === 'sheet' && D ? { on: true, cancel: () => set({ dlg: null }), ok: () => { if (!s.shMonth) return; const sh = PY.mk(D, s.shMonth); PY.openB(sh.id, 'profile', sh, { sheets: s.sheets.concat([sh]), dlg: null }); this.tst('Draft created for ' + this.ml(s.shMonth) + ' · opens salary builder'); },
+      months: ['2026-12', '2026-11', '2026-10', '2026-09'].map((m) => { const exists = s.sheets.some((x) => x.sid === D.id && x.month === m); return { label: this.ml(m) + (exists ? ' · exists' : ''), cls: s.shMonth === m ? 'on' : '', disabled: exists, go: () => set({ shMonth: m }) }; }) } : { on: false };
+
+    const T = { tabs: [['staff', 'Staff · ' + s.staff.length], ['pay', 'Payroll' + (PY.nDrafts ? ' · ' + PY.nDrafts + ' drafts' : '')]].map((t) => ({ label: t[1], cls: (t[0] === 'pay') === (s.view === 'pay') ? 'on' : '', go: () => set({ view: t[0] === 'pay' ? 'pay' : 'list', menu: null }) })) };
+    return { T, PL: PY.PL, B: PY.B, BK: PY.BK, PR: PY.PR, PD: PY.PD, ppv: PY.ppv, pdc: PY.pdc, hasPD: PY.hasPD, closePD: PY.closePD, isPay: s.view === 'pay', isBuilder: s.view === 'builder', isList: s.view === 'list', isProfile: s.view === 'profile', periods, isCustom: s.per === 'custom', cf: s.cf, ct: s.ct, onCf: (e) => set({ cf: e.target.value }), onCt: (e) => set({ ct: e.target.value }), periodLabel,
+      q: s.q, onQ: (e) => set({ q: e.target.value, lim: 7 }), L, P, F, ER, CH, GF, GE, AF, AE, DV, dr, hasDrawer: !!s.drawer, dc, dcr, dsh, hasDlg: !!(cd || s.created || dsh.on || PY.hasPDlg), hasToast: !!s.toast, toastMsg: s.toast };
+  }
+}
+
+
+const comp=new Component(),app=document.getElementById('app'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+render();
+
+</script></body></html>

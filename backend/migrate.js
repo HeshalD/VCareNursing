@@ -3956,6 +3956,22 @@ async function runMigration() {
     );
   `);
 
+  // PAID status: DRAFT → FINALIZED → PAID.
+  await db.query(`
+    ALTER TABLE internal_staff_salary_sheets
+    DROP CONSTRAINT IF EXISTS internal_staff_salary_sheets_status_check
+  `);
+  await db.query(`
+    ALTER TABLE internal_staff_salary_sheets
+    ADD CONSTRAINT internal_staff_salary_sheets_status_check CHECK (status IN ('DRAFT', 'FINALIZED', 'PAID'))
+  `);
+  await db.query(`
+    ALTER TABLE internal_staff_salary_sheets
+    ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP WITH TIME ZONE,
+    ADD COLUMN IF NOT EXISTS registration_commission_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS goal_reward_amount NUMERIC(12,2) NOT NULL DEFAULT 0
+  `);
+
   await db.query(`
     CREATE TABLE IF NOT EXISTS internal_staff_advances (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

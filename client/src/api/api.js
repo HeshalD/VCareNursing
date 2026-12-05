@@ -3828,8 +3828,9 @@ Add the registration fee to the quotation, or settle it from the client page.`);
   }
 
   // Internal Staff endpoints
-  async listInternalStaff() {
-    return this.request('/internal-staff');
+  async listInternalStaff(params = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return this.request(`/internal-staff${qs ? `?${qs}` : ''}`);
   }
 
   async createInternalStaff(data) {
@@ -3901,6 +3902,11 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  async getSalesAttributionRange(staffId, params = {}) {
+    const qs = new URLSearchParams(params).toString();
+    return this.request(`/internal-staff-salary/staff/${staffId}/sales-attribution?${qs}`);
+  }
+
   async getCoordinatorWork(staffId) {
     return this.request(`/internal-staff-salary/staff/${staffId}/coordinator-work`);
   }
@@ -3929,6 +3935,34 @@ Add the registration fee to the quotation, or settle it from the client page.`);
 
   async previewSalarySheet(sheetId) {
     return this.request(`/internal-staff-salary/sheets/${sheetId}/preview`);
+  }
+
+  async bulkGenerateSalarySheets(month) {
+    return this.request(`/internal-staff-salary/sheets/bulk-generate`, { method: 'POST', body: JSON.stringify({ month }) });
+  }
+
+  async bulkFinalizeSalarySheets(ids) {
+    return this.request(`/internal-staff-salary/sheets/bulk-finalize`, { method: 'POST', body: JSON.stringify({ ids }) });
+  }
+
+  async bulkPaySalarySheets(ids) {
+    return this.request(`/internal-staff-salary/sheets/bulk-paid`, { method: 'POST', body: JSON.stringify({ ids }) });
+  }
+
+  async reopenSalarySheet(sheetId) {
+    return this.request(`/internal-staff-salary/sheets/${sheetId}/reopen`, { method: 'POST' });
+  }
+
+  async resendSalarySheet(sheetId) {
+    return this.request(`/internal-staff-salary/sheets/${sheetId}/resend`, { method: 'POST' });
+  }
+
+  async cancelStaffAdvance(advanceId) {
+    return this.request(`/internal-staff-salary/advances/${advanceId}`, { method: 'DELETE' });
+  }
+
+  async resetInternalStaffPassword(id, password) {
+    return this.request(`/internal-staff/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ password }) });
   }
 
   async finalizeSalarySheet(sheetId) {

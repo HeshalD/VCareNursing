@@ -19,6 +19,13 @@ router.put('/registrations/:assignmentId/commission', requirePermission('INTERNA
 router.get('/staff/:staffId/coordinator-work', requirePermission('VIEW_INTERNAL_STAFF_SALARY'), ctrl.getCoordinatorWork);
 router.post('/staff/:staffId/sheets', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.createDraftSheet);
 
+router.post('/sheets/bulk-generate', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.bulkGenerate);
+router.post('/sheets/bulk-finalize', requirePermission('INTERNAL_STAFF_SALARY_FINALIZE'), ctrl.bulkFinalize);
+router.post('/sheets/bulk-paid', requirePermission('INTERNAL_STAFF_SALARY_FINALIZE'), ctrl.bulkMarkPaid);
+router.post('/sheets/:id/reopen', requirePermission('INTERNAL_STAFF_SALARY_FINALIZE'), ctrl.reopenSheet);
+router.post('/sheets/:id/resend', requirePermission('INTERNAL_STAFF_SALARY_FINALIZE'), ctrl.resendSheet);
+router.delete('/advances/:id', requirePermission('INTERNAL_STAFF_ADVANCE_GIVE'), ctrl.cancelAdvance);
+
 router.get('/sheets/:id', requirePermission('VIEW_INTERNAL_STAFF_SALARY'), ctrl.getSheet);
 router.put('/sheets/:id', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.updateDraftSheet);
 router.get('/sheets/:id/preview', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.previewSheet);

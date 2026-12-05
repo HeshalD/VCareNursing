@@ -133,7 +133,6 @@ import StaffPermissionsPage from './modules/admin/permissions/StaffPermissionsPa
 import CustomRolesPage from './modules/admin/permissions/CustomRolesPage';
 import InternalStaffPage from './modules/admin/internal_staff/InternalStaffPage';
 import InternalStaffProfilePage from './modules/admin/internal_staff/InternalStaffProfilePage';
-import InternalStaffSalaryPage from './modules/admin/internal_staff_salary/InternalStaffSalaryPage';
 import InternalStaffSalaryBuilder from './modules/admin/internal_staff_salary/InternalStaffSalaryBuilder';
 import ActiveSessionsPage from './modules/admin/active_sessions/ActiveSessionsPage';
 import SalespersonsPage from './modules/admin/salespersons/SalespersonsPage';
@@ -547,11 +546,7 @@ function App() {
                 <InternalStaffProfilePage />
               </AdminAuthProvider>
             } />
-            <Route path="/admin/internal-staff-salary" element={
-              <AdminAuthProvider>
-                <InternalStaffSalaryPage />
-              </AdminAuthProvider>
-            } />
+            <Route path="/admin/internal-staff-salary" element={<Navigate to="/admin/internal-staff?view=payroll" replace />} />
             <Route path="/admin/internal-staff-salary/build/:sheetId" element={
               <AdminAuthProvider>
                 <InternalStaffSalaryBuilder />

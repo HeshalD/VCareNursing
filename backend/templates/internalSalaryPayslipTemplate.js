@@ -11,12 +11,17 @@ module.exports = (data) => {
     const earningsRows = [
         { label: 'Basic Salary', amount: data.basic_salary },
         ...allowances.map((a) => ({ label: a.label, amount: a.amount })),
-        ...(data.commission_amount > 0 ? [{ label: 'Sales Commission', amount: data.commission_amount }] : []),
+        ...(data.commission_amount > 0 ? [{ label: 'Booking Commission', amount: data.commission_amount }] : []),
+        ...(data.registration_commission_amount > 0 ? [{ label: 'Registration Commissions', amount: data.registration_commission_amount }] : []),
+        ...(data.goal_reward_amount > 0 ? [{ label: 'Goal Reward', amount: data.goal_reward_amount }] : []),
+        ...(!(data.registration_commission_amount > 0 || data.goal_reward_amount > 0) && data.performance_allowance_amount > 0
+            ? [{ label: 'Performance Pay', amount: data.performance_allowance_amount }] : []),
     ];
 
     const deductionRows = [
         ...(data.epf_employee_applicable ? [{ label: 'EPF Employee Contribution (8%)', amount: data.epf_employee_amount }] : []),
         ...deductions.map((d) => ({ label: d.label, amount: d.amount })),
+        ...(data.advances_deducted > 0 ? [{ label: 'Advance Repayment', amount: data.advances_deducted }] : []),
     ];
 
     const rowCount = Math.max(earningsRows.length, deductionRows.length);
