@@ -1621,9 +1621,18 @@ exports.correctStaffSalaryDays = async (req, res) => {
  */
 exports.revokeStaffSalaryRange = async (req, res) => {
     const { staff_profile_id } = req.params;
-    const { dates, from, to, reason, password } = req.body;
+    const { dates, from, to, reason, password, attendance_ids } = req.body;
 
-    const filter = parseSalaryDayFilter({ dates, from, to });
+    // attendance_ids removes exactly those shifts (one of two on the same date); the
+    // date/range forms remove every paid shift in the selection.
+    let filter;
+    if (Array.isArray(attendance_ids) && attendance_ids.length > 0) {
+        const ids = [...new Set(attendance_ids.map(String))];
+        filter = ids.length > 366 ? null
+            : { clause: 'attendance_id::text = ANY($2::text[])', params: [ids], label: { attendance_ids: ids } };
+    } else {
+        filter = parseSalaryDayFilter({ dates, from, to });
+    }
     if (!filter) {
         return res.status(400).json({ status: 'error', message: 'Valid dates, or from/to (YYYY-MM-DD, from <= to), are required' });
     }

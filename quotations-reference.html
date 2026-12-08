@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Internal Staff — Staff, Payroll & Payslips (reference)</title>
+<style>
+body{margin:0;background:#f8fafc;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}
+.btn.dng{background:#dc2626;border-color:#dc2626;color:#fff}.btn.dng:hover{background:#b91c1c}
+.btn.grn{background:#059669;border-color:#059669;color:#fff}.btn.grn:hover{background:#047857}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:38px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}.field.err{border-color:#dc2626}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.seg{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}.seg button{border:0;background:none;padding:7px 12px;border-radius:8px;font-size:13px;font-weight:600;color:#475569}.seg button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(15,23,42,.12)}
+.gq{display:grid;grid-template-columns:minmax(120px,.9fr) minmax(160px,1.3fr) minmax(160px,1.3fr) 112px 112px 112px 170px 112px;column-gap:12px;align-items:center;padding:0 20px}
+.gl{display:grid;grid-template-columns:minmax(0,1fr) 60px 120px 130px;column-gap:12px;align-items:center;padding:0 20px}
+.hd{min-height:40px;background:#f8fafc;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.hd button{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:inherit}.hd button:hover{color:#0f172a}
+.rw{position:relative;min-height:66px;padding-top:10px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;background:#fff;color:#334155}.rw:hover{background:#f8fafc}.rw.sel{background:#eff6ff}.rw.over{background:#fef2f2}
+.cover{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;z-index:0}
+.up{position:relative;z-index:1}
+.lk{background:none;border:0;padding:0;text-align:left;font-size:14px;font-weight:600;color:#0f172a}.lk:hover{color:#1d4ed8;text-decoration:underline}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}.vio{background:#f5f3ff;color:#6d28d9}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.pill.sm{padding:2px 8px;font-size:11px}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}.num{font-variant-numeric:tabular-nums}
+.ga{display:grid;grid-template-columns:minmax(0,1fr) 110px 190px;column-gap:12px;align-items:center;padding:10px 14px}
+.opt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;border:1px solid #cbd5e1;border-radius:10px;background:#fff;padding:10px 12px}.opt:hover{background:#f8fafc}.opt.on{border-color:#60a5fa;background:#eff6ff}.opt:disabled{opacity:.5;cursor:not-allowed}
+input:disabled{background:#f1f5f9;color:#94a3b8;cursor:not-allowed}
+.track{height:6px;border-radius:3px;background:#e2e8f0;overflow:hidden}
+.ln{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:13px}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}.errt{font-size:12px;color:#b91c1c;margin-top:4px}
+@keyframes ti{from{transform:translate(-50%,-10px);opacity:0}to{opacity:1}}@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}@keyframes si{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}.ti{animation:ti .2s ease-out}.fi{animation:fi .18s ease-out}.si{animation:si .2s ease-out}
+
+*{animation:none!important}</style></head>
+<body>
+<!-- Visual + behaviour reference only. Re-implement in React/Tailwind; do not copy this runtime. All data is sample data. -->
+<div id="app"></div>
+<script type="text/html" id="tpl">
+
+<div style="max-width:1240px;margin:0 auto;padding:20px 28px 56px">
+
+<!-- ================= LIST ================= -->
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ true }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Quotations</h1><div class="sub" style="margin-top:2px">Track quotation payments, record payments and verify them</div></div>
+    <button type="button" class="btn" onClick="{{ LS.refresh }}">Refresh</button>
+  </div>
+  <div class="card" style="padding:16px 24px;display:flex;flex-wrap:wrap;gap:14px 48px;align-items:flex-end">
+    <sc-for list="{{ LS.sum }}" as="s" hint-placeholder-count="4"><div><div class="cap">{{ s.label }}</div><div class="num" style="font-size:{{ s.size }}px;font-weight:700;margin-top:4px;color:{{ s.color }}">{{ s.value }}</div><div class="sub" style="font-size:12px">{{ s.note }}</div></div></sc-for>
+  </div>
+  <div class="card" style="padding:12px 18px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between">
+      <div style="display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center">
+        <div style="display:flex;align-items:center;gap:8px"><span class="cap">Payment</span><div class="seg"><sc-for list="{{ LS.pf }}" as="c" hint-placeholder-count="5"><button type="button" class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div>
+        <div style="display:flex;align-items:center;gap:8px"><span class="cap">Invoice</span><div class="seg"><sc-for list="{{ LS.inf }}" as="c" hint-placeholder-count="3"><button type="button" class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div>
+      </div>
+      <input class="field" style="height:36px;width:300px;max-width:100%" type="text" aria-label="Search quotations" placeholder="Search estimate, client, care profile, then Enter" value="{{ LS.q }}" onChange="{{ LS.onQ }}">
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center">
+      <div style="display:flex;align-items:center;gap:8px"><span class="cap">Quote</span><div class="seg"><sc-for list="{{ LS.qf }}" as="c" hint-placeholder-count="4"><button type="button" class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="cap">Created</span><div class="seg"><sc-for list="{{ LS.per }}" as="c" hint-placeholder-count="3"><button type="button" class="{{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div>
+    </div>
+  </div>
+  <div class="card" style="overflow-x:auto"><div style="min-width:1160px">
+    <div class="gq hd"><div><button type="button" onClick="{{ LS.sDate }}">Estimate{{ LS.aDate }}</button></div><div>Client</div><div>Care profile · Service</div><div style="text-align:right"><button type="button" onClick="{{ LS.sTotal }}">Total{{ LS.aTotal }}</button></div><div style="text-align:right">Paid</div><div style="text-align:right"><button type="button" onClick="{{ LS.sRem }}">Remaining{{ LS.aRem }}</button></div><div>Payment</div><div>Invoice</div></div>
+    <sc-for list="{{ LS.rows }}" as="r" hint-placeholder-count="6">
+      <div class="gq rw {{ r.rcls }}">
+        <button type="button" class="cover" aria-label="Quick view {{ r.est }}" onClick="{{ r.quick }}"></button>
+        <div class="up" style="pointer-events:none"><button type="button" class="lk" style="pointer-events:auto" onClick="{{ r.details }}">{{ r.est }}</button><div class="sub" style="font-size:12px">{{ r.date }} · <span class="pill sm {{ r.qcls }}">{{ r.qlabel }}</span></div></div>
+        <div class="up" style="pointer-events:none"><div style="color:#0f172a;font-weight:600">{{ r.client }}</div><div class="sub" style="font-size:12px">{{ r.mobile }}</div></div>
+        <div class="up" style="pointer-events:none"><div>{{ r.patient }}</div><div class="sub" style="font-size:12px">{{ r.service }}</div></div>
+        <div class="up num" style="pointer-events:none;text-align:right">{{ r.total }}</div>
+        <div class="up num" style="pointer-events:none;text-align:right">{{ r.paid }}</div>
+        <div class="up num" style="pointer-events:none;text-align:right;font-weight:600;color:#0f172a">{{ r.rem }}</div>
+        <div class="up" style="pointer-events:none"><span class="pill {{ r.cls }}">{{ r.label }}</span><div class="track" style="margin-top:6px"><div style="{{ r.bar }}"></div></div></div>
+        <div class="up" style="pointer-events:none"><span class="pill {{ r.icls }}">{{ r.ilabel }}</span></div>
+      </div>
+    </sc-for>
+    <sc-if value="{{ LS.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:44px;text-align:center;color:#64748b">No quotations match. <button type="button" class="btn" style="margin-left:8px" onClick="{{ LS.clear }}">Clear filters</button></div></sc-if>
+    <sc-if value="{{ LS.hasMore }}" hint-placeholder-val="{{ false }}"><div style="padding:12px;text-align:center;border-bottom:1px solid #f1f5f9"><button type="button" class="btn ghost sm" onClick="{{ LS.more }}">Show {{ LS.moreN }} more</button></div></sc-if>
+    <div style="padding:12px 20px;background:#f8fafc;color:#64748b;font-size:13px;border-radius:0 0 12px 12px">{{ LS.footer }}</div>
+  </div></div>
+</div>
+</sc-if>
+
+<!-- ================= DETAILS ================= -->
+<sc-if value="{{ isDetail }}" hint-placeholder-val="{{ false }}">
+<div class="fi" style="display:flex;flex-direction:column;gap:14px">
+  <div><button type="button" class="btn ghost sm" style="padding:0 8px" onClick="{{ D.back }}">← Quotations</button></div>
+  <div class="card" style="padding:18px 22px;display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-start;justify-content:space-between">
+    <div style="min-width:260px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h1 style="margin:0;font-size:20px;font-weight:600">{{ V.est }}</h1><span class="pill {{ V.cls }}">{{ V.label }}</span><span class="pill {{ V.qcls }}">{{ V.qlabel }}</span><span class="pill {{ V.icls }}">{{ V.ilabel }}</span></div>
+      <div style="margin-top:6px"><button type="button" class="lk" onClick="{{ D.openClient }}">{{ V.client }}</button> <span class="sub">· {{ V.patient }} · {{ V.service }}</span></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <sc-if value="{{ D.canMarkRej }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ D.markAcc }}">Mark accepted</button><button type="button" class="btn" onClick="{{ D.markRej }}">Mark rejected</button></sc-if>
+      <sc-if value="{{ D.canReset }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ D.reset }}">Reset to pending</button></sc-if>
+      <sc-if value="{{ D.canProceed }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ D.proceed }}">Proceed to service request →</button></sc-if>
+      <sc-if value="{{ V.canRecord }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn pri" onClick="{{ V.record }}">+ Record payment</button></sc-if>
+    </div>
+  </div>
+  <div class="card" style="padding:14px 24px;display:flex;flex-wrap:wrap;gap:12px 48px;align-items:flex-end">
+    <div><div class="cap">Total</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">{{ V.total }}</div></div>
+    <div><div class="cap">Paid</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px;color:#047857">{{ V.paid }}</div></div>
+    <div><div class="cap">Remaining</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px;color:#b45309">{{ V.rem }}</div></div>
+    <div><div class="cap">Payments</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">{{ V.nPay }}</div></div>
+  </div>
+  <sc-if value="{{ V.over }}" hint-placeholder-val="{{ false }}"><div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:10px 14px;font-size:13px">Overpaid by {{ V.overBy }}. Paid is more than the quotation total, so recording more payments is blocked. Review the payments below.</div></sc-if>
+
+  <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+    <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px">
+      <div class="card" style="padding:18px 22px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>Payment progress</b><span class="sub">{{ V.pct }} paid</span></div>
+        <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;background:#f1f5f9"><sc-for list="{{ V.buckets }}" as="b" hint-placeholder-count="3"><div title="{{ b.tip }}" style="{{ b.wrap }}"><div style="{{ b.fill }}"></div></div></sc-for></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px"><sc-for list="{{ V.buckets }}" as="b" hint-placeholder-count="3"><span class="sub" style="display:inline-flex;align-items:center;gap:6px"><span style="{{ b.dot }}"></span>{{ b.label }} <b class="num" style="color:#0f172a">{{ b.paid }}</b> / <span class="num">{{ b.amount }}</span></span></sc-for></div>
+        <sc-if value="{{ V.hasReg }}" hint-placeholder-val="{{ false }}"><div style="margin-top:12px;border:1px solid {{ V.regBorder }};background:{{ V.regBg }};border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:#475569">Registration fee is filled first: {{ V.regText }}</span><b style="color:{{ V.regColor }}">{{ V.regState }}</b></div></sc-if>
+      </div>
+
+      <div class="card" style="overflow:hidden">
+        <div style="padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #f1f5f9"><b>Line items</b>
+          <sc-if value="{{ D.showEditBtn }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn sm" disabled="{{ D.editLocked }}" title="{{ D.editTitle }}" onClick="{{ D.startEdit }}">Edit</button></sc-if></div>
+        <sc-if value="{{ D.editLocked }}" hint-placeholder-val="{{ false }}"><div style="padding:8px 20px;background:#f8fafc;border-bottom:1px solid #f1f5f9;color:#64748b;font-size:12px">{{ D.editTitle }}</div></sc-if>
+
+        <sc-if value="{{ D.viewing }}" hint-placeholder-val="{{ true }}">
+          <div class="gl hd"><div>Description</div><div style="text-align:right">Qty</div><div style="text-align:right">Unit price</div><div style="text-align:right">Amount</div></div>
+          <div style="padding:8px 20px 4px" class="cap">Service charges</div>
+          <sc-for list="{{ D.svcRows }}" as="r" hint-placeholder-count="3"><div class="gl" style="min-height:42px;border-bottom:1px solid #f1f5f9"><div style="color:#334155">{{ r.desc }} <span class="pill sm {{ r.tcls }}">{{ r.tlabel }}</span></div><div class="num" style="text-align:right;color:#64748b">{{ r.qty }}</div><div class="num" style="text-align:right;color:#64748b">{{ r.price }}</div><div class="num" style="text-align:right;font-weight:600;color:{{ r.color }}">{{ r.amt }}</div></div></sc-for>
+          <div class="gl" style="min-height:38px;background:#f8fafc"><div style="font-weight:600">Service subtotal</div><div></div><div></div><div class="num" style="text-align:right;font-weight:700">{{ V.svcTotal }}</div></div>
+          <sc-if value="{{ V.hasProd }}" hint-placeholder-val="{{ true }}">
+            <div style="padding:10px 20px 4px" class="cap">Products &amp; rentals <span style="text-transform:none;letter-spacing:0;font-weight:500">· edited in the quotation builder</span></div>
+            <sc-for list="{{ D.prodRows }}" as="r" hint-placeholder-count="2"><div class="gl" style="min-height:42px;border-bottom:1px solid #f1f5f9"><div style="color:#6d28d9">{{ r.desc }}</div><div class="num" style="text-align:right;color:#64748b">{{ r.qty }}</div><div class="num" style="text-align:right;color:#64748b">{{ r.price }}</div><div class="num" style="text-align:right;font-weight:600;color:#6d28d9">{{ r.amt }}</div></div></sc-for>
+            <div class="gl" style="min-height:38px;background:#f8fafc"><div style="font-weight:600">Products &amp; rentals subtotal</div><div></div><div></div><div class="num" style="text-align:right;font-weight:700;color:#6d28d9">{{ V.prodTotal }}</div></div>
+          </sc-if>
+          <div style="padding:10px 20px 14px">
+            <div class="ln" style="font-size:15px;font-weight:700"><span>Total</span><span class="num">{{ V.total }}</span></div>
+            <div class="ln"><span style="color:#64748b">Paid</span><span class="num" style="color:#047857">{{ V.paid }}</span></div>
+            <div class="ln"><span style="color:#64748b">Remaining</span><span class="num" style="color:#b45309">{{ V.rem }}</span></div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ D.editing }}" hint-placeholder-val="{{ false }}">
+          <div style="padding:14px 20px;display:flex;flex-direction:column;gap:10px">
+            <sc-for list="{{ D.rows }}" as="r" hint-placeholder-count="3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <input class="field {{ r.dcls }}" style="flex:1 1 200px;width:auto" aria-label="Description" placeholder="Description" value="{{ r.desc }}" onChange="{{ r.onDesc }}">
+              <span class="pill {{ r.tcls }}" style="min-width:84px;justify-content:center">{{ r.tlabel }}</span>
+              <input class="field {{ r.qcls }}" style="width:72px" type="number" min="0" aria-label="Quantity" value="{{ r.qty }}" onChange="{{ r.onQty }}">
+              <input class="field {{ r.pcls }}" style="width:120px" type="number" min="0" aria-label="Unit price" value="{{ r.price }}" onChange="{{ r.onPrice }}">
+              <span class="num" style="width:110px;text-align:right;font-weight:600;color:{{ r.color }}">{{ r.amt }}</span>
+              <button type="button" class="btn ghost sm" style="padding:0;width:32px;color:#b91c1c" aria-label="Remove line" disabled="{{ r.lock }}" title="{{ r.lockTitle }}" onClick="{{ r.remove }}">✕</button>
+              <sc-if value="{{ r.err }}" hint-placeholder-val="{{ false }}"><div class="errt" style="flex-basis:100%;margin:0">{{ r.err }}</div></sc-if>
+            </div></sc-for>
+            <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="chip" onClick="{{ D.addDisc }}">+ Discount</button><button type="button" class="chip" onClick="{{ D.addDaily }}">+ Daily rate</button><button type="button" class="chip" onClick="{{ D.addShift }}">+ Shift rate</button></div>
+            <sc-if value="{{ D.discErr }}" hint-placeholder-val="{{ false }}"><div class="errt">A discount can't be more than the total charges.</div></sc-if>
+            <div><label class="lbl" for="terms">Terms &amp; conditions</label><input id="terms" class="field" value="{{ D.terms }}" onChange="{{ D.onTerms }}"></div>
+            <div class="sub">The registration fee line is managed from the client's registration fee. Products and rentals are edited in the quotation builder.</div>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+
+    <div style="flex:1 1 340px;min-width:300px;display:flex;flex-direction:column;gap:16px">
+      <div class="card" style="padding:16px 20px"><b>Details</b>
+        <div class="ln" style="border-bottom:1px solid #f1f5f9;margin-top:6px"><span style="color:#64748b">Payer</span><button type="button" class="lk" style="font-size:13px;color:#1d4ed8" onClick="{{ D.openClient }}">{{ V.client }}</button></div>
+        <div class="ln" style="border-bottom:1px solid #f1f5f9"><span style="color:#64748b">Mobile</span><b style="color:#0f172a">{{ V.mobile }}</b></div>
+        <div class="ln" style="border-bottom:1px solid #f1f5f9"><span style="color:#64748b">Care profile</span><b style="color:#0f172a">{{ V.patient }}</b></div>
+        <div class="ln" style="border-bottom:1px solid #f1f5f9"><span style="color:#64748b">Service</span><b style="color:#0f172a">{{ V.service }}</b></div>
+        <div class="ln" style="border-bottom:1px solid #f1f5f9"><span style="color:#64748b">Request status</span><b style="color:#0f172a">{{ V.reqStatus }}</b></div>
+        <div class="ln"><span style="color:#64748b">Created</span><b style="color:#0f172a">{{ V.created }}</b></div></div>
+      <div class="card" style="padding:16px 20px"><b>Documents</b>
+        <div class="cap" style="margin:10px 0 6px">Quotation</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" onClick="{{ V.pdf }}">Download PDF</button><button type="button" class="btn sm" onClick="{{ V.wa }}">Resend on WhatsApp</button></div>
+        <div class="sub" style="margin-top:6px;font-size:12px">{{ V.waNote }}</div>
+        <div class="cap" style="margin:14px 0 6px">Combined invoice</div>
+        <sc-if value="{{ V.hasInv }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" style="font-family:ui-monospace,Menlo,monospace" title="Copy invoice number" onClick="{{ V.copyInv }}">{{ V.invCode }}</button><button type="button" class="btn sm" onClick="{{ V.invPdf }}">Download</button><button type="button" class="btn sm pri" onClick="{{ V.invSend }}">Send to client</button></div><div class="sub" style="margin-top:6px;font-size:12px">{{ V.invNote }}</div></sc-if>
+        <sc-if value="{{ V.noInv }}" hint-placeholder-val="{{ true }}"><div class="sub">Not invoiced yet. The combined invoice is created automatically once the quotation is paid in full.</div></sc-if></div>
+      <div class="card" style="padding:16px 20px"><b>Payments</b>
+        <sc-for list="{{ V.pay }}" as="p" hint-placeholder-count="3"><div style="border-top:1px solid #f1f5f9;margin-top:10px;padding-top:10px">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b class="num" style="color:#0f172a">{{ p.amt }}</b><span class="pill {{ p.cls }}">{{ p.label }}</span></div>
+          <div class="sub" style="font-size:12px;margin-top:2px">{{ p.meta }}</div>
+          <sc-if value="{{ p.hasRef }}" hint-placeholder-val="{{ false }}"><div class="sub" style="font-size:12px">Ref: {{ p.ref }}</div></sc-if>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><sc-if value="{{ p.canAct }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn sm grn" onClick="{{ p.verify }}">Verify</button><button type="button" class="btn sm" style="color:#b91c1c" onClick="{{ p.reject }}">Reject…</button></sc-if><button type="button" class="btn ghost sm" onClick="{{ p.slip }}">View slip</button><button type="button" class="btn ghost sm" onClick="{{ p.receipt }}">Send receipt</button></div></div></sc-for>
+        <sc-if value="{{ V.noPay }}" hint-placeholder-val="{{ false }}"><div class="sub" style="margin-top:8px">No payments recorded yet.</div></sc-if></div>
+    </div>
+  </div>
+
+  <sc-if value="{{ D.editing }}" hint-placeholder-val="{{ false }}"><div style="position:sticky;bottom:12px;z-index:20"><div class="card" style="padding:12px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;box-shadow:0 8px 24px rgba(15,23,42,.14)">
+    <div style="display:flex;align-items:center;gap:8px;flex:1 1 200px"><span style="width:9px;height:9px;border-radius:99px;background:{{ D.dot }}"></span><span style="font-weight:600;color:#334155">{{ D.saveState }}</span></div>
+    <div style="text-align:right"><div class="cap">New service total</div><div class="num" style="font-size:18px;font-weight:700">{{ D.newTotal }}</div></div>
+    <button type="button" class="btn" onClick="{{ D.cancelEdit }}">Cancel</button><button type="button" class="btn pri" onClick="{{ D.save }}">Save changes</button></div></div></sc-if>
+</div>
+</sc-if>
+</div>
+
+<!-- ================= QUICK VIEW ================= -->
+<sc-if value="{{ hasQuick }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end">
+  <button type="button" aria-label="Close quick view" onClick="{{ closeQuick }}" style="position:absolute;inset:0;border:0;background:rgba(15,23,42,.4)"></button>
+  <div class="si" style="position:relative;width:100%;max-width:470px;height:100%;background:#fff;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(15,23,42,.2)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;padding:16px 22px;border-bottom:1px solid #e2e8f0"><div><h2 style="margin:0;font-size:16px;font-weight:600">{{ Q.est }}</h2><div class="sub">{{ Q.client }} · {{ Q.patient }}</div><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><span class="pill {{ Q.cls }}">{{ Q.label }}</span><span class="pill {{ Q.qcls }}">{{ Q.qlabel }}</span><span class="pill {{ Q.icls }}">{{ Q.ilabel }}</span></div></div><button type="button" class="btn ghost sm" style="padding:0;width:32px;font-size:18px" aria-label="Close" onClick="{{ closeQuick }}">✕</button></div>
+    <div style="flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:16px">
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+        <div class="card" style="padding:10px 12px;background:#f8fafc"><div class="cap">Total</div><div class="num" style="font-weight:700;margin-top:2px">{{ Q.total }}</div></div>
+        <div class="card" style="padding:10px 12px;background:#f8fafc"><div class="cap">Paid</div><div class="num" style="font-weight:700;margin-top:2px;color:#047857">{{ Q.paid }}</div></div>
+        <div class="card" style="padding:10px 12px;background:#f8fafc"><div class="cap">Remaining</div><div class="num" style="font-weight:700;margin-top:2px;color:#b45309">{{ Q.rem }}</div></div>
+      </div>
+      <div><div style="display:flex;height:10px;border-radius:999px;overflow:hidden;background:#f1f5f9"><sc-for list="{{ Q.buckets }}" as="b" hint-placeholder-count="3"><div title="{{ b.tip }}" style="{{ b.wrap }}"><div style="{{ b.fill }}"></div></div></sc-for></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px"><sc-for list="{{ Q.buckets }}" as="b" hint-placeholder-count="3"><span class="sub" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><span style="{{ b.dot }}"></span>{{ b.label }} <b class="num" style="color:#0f172a">{{ b.paid }}</b></span></sc-for></div></div>
+      <sc-if value="{{ Q.over }}" hint-placeholder-val="{{ false }}"><div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:8px 12px;font-size:13px">Overpaid by {{ Q.overBy }}. Recording more payments is blocked.</div></sc-if>
+      <div><div class="cap" style="margin-bottom:4px">Payments</div>
+        <sc-for list="{{ Q.pay }}" as="p" hint-placeholder-count="3"><div style="border-top:1px solid #f1f5f9;padding:10px 0">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b class="num" style="color:#0f172a">{{ p.amt }}</b><span class="pill {{ p.cls }}">{{ p.label }}</span></div>
+          <div class="sub" style="font-size:12px;margin-top:2px">{{ p.meta }}</div>
+          <sc-if value="{{ p.canAct }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn sm grn" onClick="{{ p.verify }}">Verify</button><button type="button" class="btn sm" style="color:#b91c1c" onClick="{{ p.reject }}">Reject…</button></div></sc-if></div></sc-for>
+        <sc-if value="{{ Q.noPay }}" hint-placeholder-val="{{ false }}"><div class="sub">No payments recorded yet.</div></sc-if></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" onClick="{{ Q.pdf }}">Download quote PDF</button><button type="button" class="btn sm" onClick="{{ Q.wa }}">Resend on WhatsApp</button></div>
+    </div>
+    <div style="display:flex;gap:10px;padding:14px 22px;border-top:1px solid #e2e8f0"><button type="button" class="btn" style="flex:1" onClick="{{ Q.open }}">Open full details</button><sc-if value="{{ Q.canRecord }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn pri" style="flex:1" onClick="{{ Q.record }}">+ Record payment</button></sc-if></div>
+  </div>
+</div>
+</sc-if>
+
+<!-- ================= DIALOGS ================= -->
+<sc-if value="{{ hasDlg }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto">
+  <sc-if value="{{ dc.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:440px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 8px;font-size:16px">{{ dc.title }}</h3><div class="sub" style="line-height:1.55;color:#475569">{{ dc.body }}</div><div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ dc.cancel }}">{{ dc.cancelLabel }}</button><button type="button" class="btn {{ dc.cls }}" onClick="{{ dc.ok }}">{{ dc.okLabel }}</button></div></div></sc-if>
+  <sc-if value="{{ rj.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:440px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 4px;font-size:16px">Reject this payment?</h3><div class="sub">{{ rj.what }}</div>
+    <div style="margin-top:14px"><label class="lbl" for="rj-r">Reason *</label><input id="rj-r" class="field {{ rj.cls }}" placeholder="e.g. Slip does not match the amount" value="{{ rj.reason }}" onChange="{{ rj.onReason }}"><sc-if value="{{ rj.err }}" hint-placeholder-val="{{ false }}"><div class="errt">A reason is required so the team knows why.</div></sc-if></div>
+    <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ rj.cancel }}">Cancel</button><button type="button" class="btn dng" onClick="{{ rj.ok }}">Reject payment</button></div></div></sc-if>
+  <sc-if value="{{ AL.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:700px;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.3)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 22px;border-bottom:1px solid #e2e8f0"><div style="min-width:0"><h3 style="margin:0;font-size:16px">Record payment</h3><div class="sub" style="margin-top:2px">{{ AL.what }}</div></div><button type="button" class="btn ghost sm" aria-label="Close" onClick="{{ AL.close }}">✕</button></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:1px solid #f1f5f9;background:#f8fafc">
+      <span style="{{ AL.pip1 }}">{{ AL.pip1t }}</span><span style="font-size:13px;font-weight:600;color:{{ AL.l1c }}">Amount &amp; method</span><div style="flex:1;height:1px;background:{{ AL.linec }}"></div><span style="{{ AL.pip2 }}">2</span><span style="font-size:13px;font-weight:600;color:{{ AL.l2c }}">Allocate</span>
+    </div>
+    <div style="overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:18px">
+      <sc-if value="{{ AL.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" style="border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:10px;padding:10px 12px;font-size:13px">{{ AL.err }}</div></sc-if>
+
+      <sc-if value="{{ AL.s1 }}" hint-placeholder-val="{{ true }}">
+        <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:12px;padding:16px">
+          <label class="cap" for="al-a">Amount received</label>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:6px"><span style="font-size:18px;font-weight:600;color:#94a3b8">LKR</span><input id="al-a" class="num" style="flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:28px;font-weight:600;color:#0f172a" type="number" min="0" step="0.01" placeholder="0.00" value="{{ AL.amt }}" onChange="{{ AL.onAmt }}"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap"><div class="sub" style="font-size:12px">Balance due <b class="num" style="color:#0f172a">{{ AL.balance }}</b></div><button type="button" class="btn ghost sm" onClick="{{ AL.fullBal }}">Use full balance</button></div>
+          <sc-if value="{{ AL.moreThan }}" hint-placeholder-val="{{ false }}"><div style="margin-top:6px;font-size:12px;color:#b45309">This is more than the balance. You will choose where the extra goes in the next step.</div></sc-if>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px">
+          <div><label class="lbl" for="al-d">Payment date</label><input id="al-d" class="field" type="date" max="2026-12-06" value="{{ AL.date }}" onChange="{{ AL.onDate }}"></div>
+          <div><label class="lbl" for="al-r">Reference number</label><input id="al-r" class="field" placeholder="Optional" value="{{ AL.ref }}" onChange="{{ AL.onRef }}"></div>
+        </div>
+        <div><div class="lbl">Payment method</div><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ AL.methods }}" as="m" hint-placeholder-count="4"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div>
+        <sc-if value="{{ AL.needBank }}" hint-placeholder-val="{{ false }}"><div><div class="lbl">Bank account *</div><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ AL.banks }}" as="b" hint-placeholder-count="3"><button type="button" class="opt {{ b.cls }}" onClick="{{ b.go }}"><span style="{{ b.dot }}"></span><span><span style="display:block;font-size:14px;font-weight:600;color:#0f172a">{{ b.nick }}</span><span class="sub" style="font-size:12px">{{ b.bank }}</span></span></button></sc-for></div></div></sc-if>
+        <sc-if value="{{ AL.isChq }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px"><div><label class="lbl" for="al-cn">Cheque number *</label><input id="al-cn" class="field" value="{{ AL.chq }}" onChange="{{ AL.onChq }}"></div><div><label class="lbl" for="al-cd">Cheque date *</label><input id="al-cd" class="field" type="date" value="{{ AL.chd }}" onChange="{{ AL.onChd }}"></div></div></sc-if>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;align-items:end">
+          <div><div class="lbl">Payment slip</div><div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn sm" onClick="{{ AL.pickSlip }}">{{ AL.slipBtn }}</button><span class="sub" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ AL.slipText }}</span></div></div>
+          <div><label class="lbl" for="al-n">Notes</label><input id="al-n" class="field" placeholder="Optional" value="{{ AL.notes }}" onChange="{{ AL.onNotes }}"></div>
+        </div>
+        <div class="sub" style="font-size:12px">{{ AL.statusNote }}</div>
+      </sc-if>
+
+      <sc-if value="{{ AL.s2 }}" hint-placeholder-val="{{ false }}">
+        <div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
+          <div style="display:flex;gap:28px;flex-wrap:wrap"><div><div class="cap">Received</div><div class="num" style="font-size:18px;font-weight:700">{{ AL.recv }}</div></div><div><div class="cap">Allocated</div><div class="num" style="font-size:18px;font-weight:700;color:#1d4ed8">{{ AL.allocd }}</div></div><div><div class="cap">{{ AL.leftLabel }}</div><div class="num" style="font-size:18px;font-weight:700;color:{{ AL.leftColor }}">{{ AL.left }}</div></div></div>
+          <div class="track" style="margin-top:10px"><div style="{{ AL.barStyle }}"></div></div>
+          <div style="margin-top:8px;font-size:13px;font-weight:600;color:{{ AL.leftColor }}">{{ AL.leftMsg }}</div>
+        </div>
+        <div>
+          <div class="cap" style="margin-bottom:8px">Apply payment to</div>
+          <div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+            <div class="ga" style="padding:8px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b"><div>Bucket</div><div style="text-align:right">Due</div><div style="text-align:right">Allocate</div></div>
+            <sc-for list="{{ AL.rows }}" as="r" hint-placeholder-count="4">
+              <sc-if value="{{ r.removed }}" hint-placeholder-val="{{ false }}"><div class="ga" style="border-bottom:1px solid #f1f5f9;background:#f8fafc"><div><div style="font-size:13px;font-weight:600;color:#94a3b8;text-decoration:line-through">{{ r.label }}</div><div style="font-size:12px;color:#94a3b8">Removed. It won't be charged or invoiced.</div></div><div class="num" style="text-align:right;color:#94a3b8;text-decoration:line-through;font-size:13px">{{ r.due }}</div><div style="text-align:right"><button type="button" class="btn sm" onClick="{{ r.undo }}">Undo</button></div></div></sc-if>
+              <sc-if value="{{ r.live }}" hint-placeholder-val="{{ true }}"><div class="ga" style="border-bottom:1px solid #f1f5f9;background:{{ r.bg }}"><div style="min-width:0"><div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#0f172a"><span style="{{ r.dot }}"></span>{{ r.label }}<sc-if value="{{ r.dis }}" hint-placeholder-val="{{ false }}"><span class="pill sm mute">Locked</span></sc-if></div><div class="sub" style="font-size:12px;margin-left:16px">{{ r.hint }}</div>
+                <sc-if value="{{ r.canRm }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn ghost sm" style="margin-left:10px;color:#b91c1c" onClick="{{ r.rm }}">Remove charge</button></sc-if></div>
+                <div class="num" style="text-align:right;font-size:13px;color:#475569">{{ r.due }}</div>
+                <div style="display:flex;gap:6px;justify-content:flex-end;align-items:center"><button type="button" class="btn ghost sm" style="padding:0 8px" disabled="{{ r.dis }}" onClick="{{ r.fill }}">Fill</button><input class="field num {{ r.cls }}" style="width:96px;height:34px;text-align:right" type="number" min="0" step="0.01" placeholder="0.00" aria-label="{{ r.aria }}" disabled="{{ r.dis }}" value="{{ r.val }}" onChange="{{ r.onVal }}"></div></div></sc-if>
+            </sc-for>
+          </div>
+          <sc-if value="{{ AL.gateMsg }}" hint-placeholder-val="{{ false }}"><div style="margin-top:8px;font-size:12px;color:#b45309">The registration fee must be fully allocated before the other charges unlock.</div></sc-if>
+          <sc-if value="{{ AL.hasRemoved }}" hint-placeholder-val="{{ false }}"><div class="sub" style="margin-top:8px;font-size:12px">{{ AL.removedNote }}</div></sc-if>
+        </div>
+
+        <sc-if value="{{ AL.showOv }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #bfdbfe;background:#eff6ff;border-radius:12px;padding:14px">
+          <div style="font-size:13px;font-weight:700;color:#1e3a8a">This payment is {{ AL.leftAbs }} more than what's due</div><div class="sub" style="font-size:12px;color:#1d4ed8;margin-top:2px">Choose what to do with the extra.</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <button type="button" class="opt {{ AL.wCls }}" onClick="{{ AL.pickWallet }}"><span style="{{ AL.wDot }}"></span><span><span style="display:block;font-size:13px;font-weight:600">Add to the client's wallet</span><span class="sub" style="font-size:12px">Credited as wallet balance for future charges.</span></span></button>
+            <button type="button" class="opt {{ AL.bCls }}" disabled="{{ AL.noBk }}" onClick="{{ AL.pickBook }}"><span style="{{ AL.bDot }}"></span><span><span style="display:block;font-size:13px;font-weight:600">Pay off an overdue booking</span><span class="sub" style="font-size:12px">{{ AL.bSub }}</span></span></button>
+            <sc-if value="{{ AL.pickingBk }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;gap:6px;padding-left:14px"><sc-for list="{{ AL.books }}" as="k" hint-placeholder-count="2"><button type="button" class="opt {{ k.cls }}" style="padding:8px 12px" onClick="{{ k.go }}"><span style="flex:1;font-size:13px;font-weight:600">{{ k.code }}</span><span class="num" style="font-size:13px;color:#b45309">Overdue {{ k.due }}</span></button></sc-for></div></sc-if>
+          </div></div></sc-if>
+
+        <sc-if value="{{ AL.hasPinv }}" hint-placeholder-val="{{ false }}"><div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px"><div class="cap">Product invoices</div><sc-if value="{{ AL.canAllInv }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn sm" onClick="{{ AL.invAll }}">Create all invoices</button></sc-if></div>
+          <div class="sub" style="font-size:12px;margin-bottom:8px">Each product line has its own invoice, which is also its charge on the client's account. Raise one now, or leave it and the rest are invoiced when this payment is recorded. Rentals and care rates are invoiced elsewhere, so they are not listed.</div>
+          <div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><sc-for list="{{ AL.pinv }}" as="i" hint-placeholder-count="2"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 14px;border-bottom:1px solid #f1f5f9"><div style="min-width:0"><div style="font-size:13px;font-weight:600">{{ i.desc }}</div><div class="sub num" style="font-size:12px">{{ i.amt }}</div></div>
+            <sc-if value="{{ i.has }}" hint-placeholder-val="{{ false }}"><span class="pill sm ok">✓ {{ i.code }}</span></sc-if><sc-if value="{{ i.none }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn sm" onClick="{{ i.create }}">Create invoice</button></sc-if></div></sc-for></div>
+        </div></sc-if>
+
+        <sc-if value="{{ AL.showComb }}" hint-placeholder-val="{{ true }}"><div>
+          <div class="cap" style="margin-bottom:6px">Combined invoice</div>
+          <div class="sub" style="font-size:12px;margin-bottom:8px">One merged service + products invoice PDF for this quotation. It can be generated before payment is complete, and the same number is reused afterwards.</div>
+          <sc-if value="{{ AL.combHas }}" hint-placeholder-val="{{ false }}"><span class="pill ok">✓ {{ AL.combCode }}</span></sc-if><sc-if value="{{ AL.combNone }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn sm" onClick="{{ AL.genComb }}">Generate combined invoice</button></sc-if>
+        </div></sc-if>
+
+        <sc-if value="{{ AL.hasVend }}" hint-placeholder-val="{{ false }}"><div>
+          <div class="cap" style="margin-bottom:6px">Vendor payments</div>
+          <div class="sub" style="font-size:12px;margin-bottom:8px">Some products come from a vendor. Decide how to settle each one. This is separate from the client's payment and is submitted together with it.</div>
+          <div style="display:flex;flex-direction:column;gap:10px"><sc-for list="{{ AL.vend }}" as="v" hint-placeholder-count="1"><div style="border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px">
+            <div style="display:flex;justify-content:space-between;gap:10px"><b style="font-size:13px">{{ v.desc }}</b><span class="sub" style="font-size:12px">Vendor: {{ v.vendor }}</span></div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:8px"><label class="sub" style="font-size:12px" for="{{ v.aid }}">Amount owed</label><input id="{{ v.aid }}" class="field num" style="width:130px;height:32px" type="number" min="0" step="0.01" value="{{ v.amt }}" onChange="{{ v.onAmt }}"></div>
+            <div class="seg" style="margin-top:8px"><button type="button" class="{{ v.leaveCls }}" onClick="{{ v.leave }}">Leave unpaid</button><button type="button" class="{{ v.payCls }}" onClick="{{ v.payNow }}">Pay now</button></div>
+            <sc-if value="{{ v.pay }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9;display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ v.methods }}" as="m" hint-placeholder-count="4"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div>
+              <sc-if value="{{ v.needBank }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ v.banks }}" as="b" hint-placeholder-count="2"><button type="button" class="chip {{ b.cls }}" onClick="{{ b.go }}">{{ b.nick }}</button></sc-for></div></sc-if>
+              <sc-if value="{{ v.isChq }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input class="field" style="height:32px" placeholder="Cheque number" aria-label="Vendor cheque number" value="{{ v.chq }}" onChange="{{ v.onChq }}"><input class="field" style="height:32px" type="date" aria-label="Vendor cheque date" value="{{ v.chd }}" onChange="{{ v.onChd }}"></div></sc-if>
+            </div></sc-if></div></sc-for></div>
+        </div></sc-if>
+      </sc-if>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:space-between;padding:14px 22px;border-top:1px solid #e2e8f0;background:#fff">
+      <sc-if value="{{ AL.s1 }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ AL.close }}">Cancel</button><button type="button" class="btn pri" onClick="{{ AL.next }}">Next: allocate payment →</button></sc-if>
+      <sc-if value="{{ AL.s2 }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ AL.back }}">← Back</button><button type="button" class="btn pri" style="flex:1;max-width:340px" onClick="{{ AL.submit }}">{{ AL.submitLabel }}</button></sc-if>
+    </div></div></sc-if>
+  <sc-if value="{{ ac.on }}" hint-placeholder-val="{{ false }}"><div class="card ti" style="width:100%;max-width:460px;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)"><h3 style="margin:0 0 8px;font-size:16px">{{ ac.title }}</h3><div class="sub" style="line-height:1.55;color:#475569">{{ ac.body }}</div>
+    <sc-if value="{{ ac.hasList }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:8px 12px"><sc-for list="{{ ac.list }}" as="x" hint-placeholder-count="1"><div style="font-size:13px;padding:2px 0"><b>{{ x.name }}</b> <span class="sub">{{ x.amt }}</span></div></sc-for></div></sc-if>
+    <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button type="button" class="btn" onClick="{{ ac.cancel }}">{{ ac.cancelLabel }}</button><button type="button" class="btn {{ ac.cls }}" onClick="{{ ac.ok }}">{{ ac.okLabel }}</button></div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div role="status" class="ti" style="position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:90;background:#0f172a;color:#f8fafc;border-radius:10px;padding:10px 16px">{{ toastMsg }}</div></sc-if>
+</script>
+<script>
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { qs: this.seed(), view: 'list', sel: null, did: null, q: '', pf: 'ALL', inf: 'ALL', qf: 'ALL', per: 'all', sk: 'date', sd: -1, lim: 6, ed: null, tried: false, dlg: null, rej: '', al: null, toast: '' };
+  }
+  seed() {
+    const C = (id, d, q, p, x) => ({ id, t: 'CHARGE', d, q, p, ...(x || {}) }), D = (id, d, v) => ({ id, t: 'DISCOUNT', d, q: 1, p: v }), REG = (id) => C(id, 'Registration fee', 1, 7500, { reg: true }), R = (id, n, p) => C(id, 'Daily care rate', n, p, { sub: 'RATE_DAILY' }), S = (id, n, p) => C(id, 'Per-shift care rate', n, p, { sub: 'RATE_SHIFT' });
+    const P = (id, a, m, dt, st, b, ref) => ({ id, a, m, dt, st, b, ref: ref || '' });
+    return [
+      { id: 'q8', est: 'EST-2026-0148', payer: 'Mrs. Kamala Perera', mob: '077 410 2201', pat: 'Sunil Perera', svc: 'Elder care — Live-in', qs: 'SENT', cr: '2026-12-03', req: true, rst: 'Awaiting service', inv: '', lines: [REG('l1'), R('l2', 10, 9500), D('l3', 'Loyalty discount', 5000)], ob: [{ id: 'bk2', code: 'BK-2026-0212', due: 12000 }, { id: 'bk3', code: 'BK-2026-0199', due: 3500 }], prod: [{ d: 'Wheelchair (rental) — Unit WC-12 (Billed monthly)', q: 1, p: 6500, dep: 10000 }], pay: [P('p1', 50000, 'Bank transfer', '2026-12-04', 'VERIFIED', 'svc', 'TRF-88213'), P('p2', 20000, 'Cheque', '2026-12-05', 'PENDING', 'svc', 'CHQ-004417'), P('p3', 16500, 'Cash', '2026-12-04', 'VERIFIED', 'prod')], invc: '', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q7', est: 'EST-2026-0147', payer: 'Mr. Ashan Silva', mob: '071 220 4417', pat: 'Nimal Silva', svc: 'Post-surgery nursing', qs: 'SENT', cr: '2026-12-05', req: true, rst: 'Awaiting payment', inv: '', lines: [REG('l1'), S('l2', 14, 4200)], prod: [], pay: [], invc: '', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q6', est: 'EST-2026-0146', payer: 'Ms. Dilini Fernando', mob: '076 330 9120', pat: 'Aaliya Fernando', svc: 'Nanny — Day', qs: 'ACCEPTED', cr: '2026-11-28', req: true, rst: 'In service', inv: 'INV-2026-0319', lines: [REG('l1'), R('l2', 20, 5000)], prod: [], pay: [P('p1', 107500, 'Bank transfer', '2026-11-29', 'VERIFIED', 'svc', 'TRF-87102')], invc: 'INV-2026-0319', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q5', est: 'EST-2026-0145', payer: 'Mr. Ruwan Jayasinghe', mob: '070 622 4015', pat: 'Gamini Jayasinghe', svc: 'Elder care — Day shifts', qs: 'ACCEPTED', cr: '2026-11-24', req: true, rst: 'In service', inv: '', lines: [REG('l1'), S('l2', 12, 4500)], prod: [], pay: [P('p1', 65000, 'Bank transfer', '2026-11-25', 'VERIFIED', 'svc', 'TRF-86544')], invc: '', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q4', est: 'EST-2026-0144', payer: 'Mrs. Sachini Wickramasinghe', mob: '075 118 7762', pat: 'Dayawathi Wickramasinghe', svc: 'Elder care — Live-in', qs: 'ACCEPTED', cr: '2026-11-20', req: true, rst: 'Awaiting service', inv: '', lines: [REG('l1'), R('l2', 8, 9500), C('l3', 'Transport fee', 1, 1500, { cust: true })], ob: [{ id: 'bk1', code: 'BK-2026-0208', due: 8000 }], prod: [{ d: 'Hospital bed (rental) — Unit HB-03 (Billed monthly)', q: 1, p: 12000, dep: 15000 }, { d: 'Bed rail set', q: 1, p: 2500, dep: 0, k: 'P', vendor: 'MediSupply Lanka', cost: 1800, inv: '' }, { d: 'Slip-resistant bath mat', q: 1, p: 1200, dep: 0, k: 'P', inv: 'INV-2026-0331' }], pay: [P('p1', 40000, 'Bank transfer', '2026-11-21', 'VERIFIED', 'svc', 'TRF-86010'), P('p2', 15000, 'Bank transfer', '2026-11-30', 'PENDING', 'svc', 'TRF-87455')], invc: '', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q3', est: 'EST-2026-0143', payer: 'Mr. Kasun Rathnayake', mob: '071 553 6609', pat: 'Mala Rathnayake', svc: 'Nursing — Night', qs: 'REJECTED', cr: '2026-11-12', req: false, rst: 'Closed', inv: '', lines: [REG('l1'), S('l2', 10, 5500)], prod: [], pay: [], invc: '', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q2', est: 'EST-2026-0142', payer: 'Mrs. Madhavi Gunasekara', mob: '077 301 1100', pat: 'Hemantha Gunasekara', svc: 'Physiotherapy at home', qs: 'ACCEPTED', cr: '2026-11-08', req: true, rst: 'Completed', inv: 'INV-2026-0312', lines: [REG('l1'), S('l2', 6, 6000)], prod: [{ d: 'Walking frame', q: 1, p: 3200, dep: 0 }], pay: [P('p1', 43500, 'Card', '2026-11-09', 'VERIFIED', 'svc'), P('p2', 3200, 'Cash', '2026-11-09', 'VERIFIED', 'prod')], invc: 'INV-2026-0312', terms: 'Payment is due in full before the care start date.' },
+      { id: 'q1', est: 'EST-2026-0141', payer: 'Mr. Tharindu Bandara', mob: '076 912 3340', pat: 'Chandra Bandara', svc: 'Elder care — Day shifts', qs: 'ACCEPTED', cr: '2026-10-30', req: false, rst: 'Not converted', inv: '', lines: [REG('l1'), S('l2', 8, 4500), D('l3', 'Early booking discount', 2000)], prod: [], pay: [], invc: '', terms: 'Payment is due in full before the care start date.' }
+    ];
+  }
+  alBase(q) {
+    const c = this.calc(q), regRem = Math.max(c.regAmt - c.paidS, 0), cust = q.lines.filter((l) => l.cust).map((l) => ({ id: l.id, desc: l.d, amount: this.lineAmt(l) })), custRem = cust.reduce((n, x) => n + x.amount, 0);
+    const svcOnly = Math.max(Math.max(c.svc - c.paidS, 0) - regRem - custRem, 0), prodRem = Math.max(c.prod - c.paidP, 0), items = q.prod.map((x, i) => ({ ...x, id: 'pr' + i, idx: i }));
+    return { c, regRem, cust, svcOnly, prodRem, balance: regRem + custRem + svcOnly + prodRem, pinv: items.filter((x) => x.k === 'P'), items };
+  }
+  alInit(q) {
+    const B = this.alBase(q), vd = {};
+    B.items.filter((x) => x.vendor && !x.inv).forEach((x) => { vd[x.id] = { pay: false, amt: String((x.cost || 0) * x.q), method: 'CASH', bank: '', chq: '', chd: '' }; });
+    return { step: 1, amt: '', date: '2026-12-06', method: 'BANK_TRANSFER', bank: '', chq: '', chd: '', ref: '', notes: '', slip: '', alloc: {}, rem: [], ovf: '', ovb: '', vd, err: '', confirm: '' };
+  }
+  rs(n) { return 'LKR ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  dd(iso) { return new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2800); }
+  lineAmt(l) { return (parseFloat(l.q) || 0) * (parseFloat(l.p) || 0); }
+  svcOf(lines) { return lines.reduce((n, l) => n + (l.t === 'DISCOUNT' ? -Math.abs(this.lineAmt(l)) : this.lineAmt(l)), 0); }
+  calc(q) {
+    const svc = this.svcOf(q.lines), prodRows = [];
+    q.prod.forEach((x, i) => { prodRows.push({ desc: x.d, qty: x.q, price: x.p, amt: x.q * x.p }); if (x.dep > 0) prodRows.push({ desc: 'Refundable deposit for ' + x.d.split(' — ')[0] + ' (fully refundable on return)', qty: 1, price: x.dep, amt: x.dep }); });
+    const prod = prodRows.reduce((n, r) => n + r.amt, 0), act = q.pay.filter((p) => p.st !== 'REJECTED');
+    const paidS = act.filter((p) => p.b === 'svc').reduce((n, p) => n + p.a, 0), paidP = act.filter((p) => p.b === 'prod').reduce((n, p) => n + p.a, 0);
+    const total = svc + prod, paid = paidS + paidP, rem = Math.max(total - paid, 0), reg = q.lines.find((l) => l.reg), regAmt = reg ? this.lineAmt(reg) : 0;
+    const status = paid > total + 0.01 ? 'OVER' : paid <= 0.01 ? 'UNPAID' : Math.abs(paid - total) <= 0.01 ? 'FULL' : 'PART';
+    return { svc, prod, prodRows, total, paid, paidS, paidP, rem, regAmt, status, over: Math.max(paid - total, 0), pct: total > 0 ? Math.min(100, Math.round(paid / total * 100)) : 0 };
+  }
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), TODAY = '2026-12-06';
+    const SP = { FULL: ['Fully paid', 'ok'], PART: ['Partially paid', 'warn'], UNPAID: ['Unpaid', 'mute'], OVER: ['Overpaid', 'bad'] }, QP = { SENT: ['Sent', 'info'], ACCEPTED: ['Accepted', 'ok'], REJECTED: ['Rejected', 'bad'] }, PP = { VERIFIED: ['Verified', 'ok'], PENDING: ['Pending', 'warn'], REJECTED: ['Rejected', 'bad'] };
+    const upd = (id, fn) => set({ qs: s.qs.map((x) => (x.id === id ? fn(x) : x)) });
+    const find = (id) => s.qs.find((x) => x.id === id);
+    const guard = (fn) => { if (s.ed && s.ed.dirty) { this._n = fn; set({ dlg: { k: 'discard' } }); } else fn(); };
+    const effQ = (q, c) => (c.paid > 0.01 ? 'ACCEPTED' : q.qs);
+
+    // ---------- view model for one quotation (used by quick view and details) ----------
+    const vm = (q) => {
+      const c = this.calc(q), sp = SP[c.status], eq = QP[effQ(q, c)];
+      const svcOnly = Math.max(c.svc - c.regAmt, 0), regPaid = Math.min(c.paidS, c.regAmt), svcOnlyPaid = Math.min(Math.max(c.paidS - c.regAmt, 0), svcOnly);
+      const B = [['reg', 'Registration fee', c.regAmt, regPaid, '#475569', '#e2e8f0'], ['svc', 'Service charges', svcOnly, svcOnlyPaid, '#2563eb', '#dbeafe'], ['prod', 'Products & rentals', c.prod, c.paidP, '#7c3aed', '#ede9fe']].filter((b) => b[2] > 0);
+      const tot = B.reduce((n, b) => n + b[2], 0);
+      const buckets = B.map((b) => ({ label: b[1], paid: rs(b[3]), amount: rs(b[2]), tip: b[1] + ': ' + rs(b[3]) + ' of ' + rs(b[2]) + ' paid', wrap: 'width:' + (b[2] / tot * 100) + '%;height:100%;background:' + b[5] + ';border-right:2px solid #fff', fill: 'height:100%;width:' + (b[2] > 0 ? Math.min(100, b[3] / b[2] * 100) : 0) + '%;background:' + b[4], dot: 'width:8px;height:8px;border-radius:99px;background:' + b[4] + ';display:inline-block' }));
+      const vrf = (p) => () => set({ dlg: { k: 'verify', qid: q.id, pid: p.id } }), rjt = (p) => () => set({ dlg: { k: 'reject', qid: q.id, pid: p.id }, rej: '', tried: false });
+      const pay = q.pay.slice().sort((a, b) => b.dt.localeCompare(a.dt)).map((p) => ({ amt: rs(p.a), meta: (p.b === 'prod' ? 'Products & rentals · ' : '') + p.m + ' · ' + this.dd(p.dt), label: PP[p.st][0], cls: PP[p.st][1], hasRef: !!p.ref, ref: p.ref, canAct: p.b === 'svc' && p.st === 'PENDING', verify: vrf(p), reject: rjt(p), slip: () => this.tst('Opening payment slip'), receipt: () => this.tst('Receipt sent to ' + q.mob + ' on WhatsApp') }));
+      const regState = c.regAmt <= 0 ? '' : c.paidS >= c.regAmt ? 'Settled' : rs(c.regAmt - c.paidS) + ' remaining';
+      return { q, c, est: q.est, client: q.payer, mobile: q.mob, patient: q.pat, service: q.svc, label: sp[0], cls: sp[1], qlabel: QP[effQ(q, c)][0], qcls: QP[effQ(q, c)][1], ilabel: q.invc ? 'Invoiced' : 'Not invoiced', icls: q.invc ? 'ok' : 'mute',
+        total: rs(c.total), paid: rs(c.paid), rem: rs(c.rem), svcTotal: rs(c.svc), prodTotal: rs(c.prod), hasProd: c.prod > 0, nPay: String(q.pay.length), pct: c.pct + '%', over: c.status === 'OVER', overBy: rs(c.over), canRecord: c.rem > 0.01 && c.status !== 'OVER', buckets,
+        hasReg: c.regAmt > 0, regText: rs(Math.min(c.paidS, c.regAmt)) + ' of ' + rs(c.regAmt), regState, regColor: c.paidS >= c.regAmt ? '#047857' : '#b45309', regBg: c.paidS >= c.regAmt ? '#ecfdf5' : '#fffbeb', regBorder: c.paidS >= c.regAmt ? '#a7f3d0' : '#fde68a',
+        pay, noPay: q.pay.length === 0, reqStatus: q.rst, created: this.dd(q.cr),
+        record: () => set({ dlg: { k: 'alloc', qid: q.id }, al: this.alInit(q), sel: null }),
+        pdf: () => this.tst('Downloading ' + q.est + '.pdf'), wa: () => set({ dlg: { k: 'wa', qid: q.id } }), waNote: q.wa ? 'Last sent ' + q.wa : 'Not sent yet from here.',
+        hasInv: !!q.invc, noInv: !q.invc, invCode: q.invc, copyInv: () => this.tst('Invoice number copied'), invPdf: () => this.tst('Downloading ' + q.invc + '.pdf'), invSend: () => { upd(q.id, (x) => ({ ...x, ia: '06 Dec, 02:12' })); this.tst('Invoice sent to ' + q.mob + ' on WhatsApp'); }, invNote: q.ia ? 'Last sent ' + q.ia : 'Not sent yet from here.' };
+    };
+
+    // ---------- list ----------
+    const inPer = (q) => s.per === 'all' || (s.per === 'this' ? q.cr >= '2026-12-01' : q.cr >= '2026-11-01' && q.cr <= '2026-11-30');
+    const term = s.q.trim().toLowerCase();
+    const base = s.qs.filter((q) => inPer(q) && (s.qf === 'ALL' || effQ(q, this.calc(q)) === s.qf) && (!term || [q.est, q.payer, q.pat, q.mob, q.svc].join(' ').toLowerCase().includes(term)));
+    const withC = base.map((q) => ({ q, c: this.calc(q) }));
+    const pc = (k) => withC.filter((x) => (k === 'ALL' ? true : x.c.status === k) && (s.inf === 'ALL' || (s.inf === 'INV' ? !!x.q.invc : !x.q.invc))).length, ic = (k) => withC.filter((x) => (s.pf === 'ALL' || x.c.status === s.pf) && (k === 'ALL' || (k === 'INV' ? !!x.q.invc : !x.q.invc))).length;
+    let rows = withC.filter((x) => (s.pf === 'ALL' || x.c.status === s.pf) && (s.inf === 'ALL' || (s.inf === 'INV' ? !!x.q.invc : !x.q.invc)));
+    const key = { date: (x) => x.q.cr + x.q.est, total: (x) => x.c.total, rem: (x) => x.c.rem };
+    rows = rows.slice().sort((a, b) => { const p = key[s.sk](a), r = key[s.sk](b); return (p < r ? -1 : p > r ? 1 : 0) * s.sd; });
+    const sortBy = (k) => () => set({ sk: k, sd: s.sk === k ? -s.sd : -1 }), ar = (k) => (s.sk === k ? (s.sd === 1 ? ' ↑' : ' ↓') : '');
+    const sumT = rows.reduce((n, x) => n + x.c.total, 0), sumP = rows.reduce((n, x) => n + x.c.paid, 0), sumR = rows.reduce((n, x) => n + x.c.rem, 0), nOver = rows.filter((x) => x.c.status === 'OVER').length;
+    const LS = { refresh: () => this.tst('Quotations refreshed'), q: s.q, onQ: (e) => set({ q: e.target.value, lim: 6 }),
+      sum: [{ label: 'Total quoted', value: rs(sumT), note: rows.length + ' quotations', size: 24, color: '#0f172a' }, { label: 'Collected', value: rs(sumP), note: sumT > 0 ? Math.round(sumP / sumT * 100) + '% of quoted' : '', size: 20, color: '#047857' }, { label: 'Outstanding', value: rs(sumR), note: rows.filter((x) => x.c.rem > 0.01).length + ' with a balance', size: 20, color: '#b45309' }, { label: 'Overpaid', value: String(nOver), note: nOver ? 'Needs review' : 'None', size: 20, color: nOver ? '#b91c1c' : '#0f172a' }],
+      pf: [['ALL', 'All'], ['UNPAID', 'Unpaid'], ['PART', 'Partially paid'], ['FULL', 'Fully paid'], ['OVER', 'Overpaid']].map((x) => ({ label: x[1] + ' · ' + pc(x[0]), cls: s.pf === x[0] ? 'on' : '', go: () => set({ pf: x[0], lim: 6 }) })),
+      inf: [['ALL', 'All'], ['INV', 'Invoiced'], ['NOT', 'Not invoiced']].map((x) => ({ label: x[1] + ' · ' + ic(x[0]), cls: s.inf === x[0] ? 'on' : '', go: () => set({ inf: x[0], lim: 6 }) })),
+      qf: [['ALL', 'All'], ['SENT', 'Sent'], ['ACCEPTED', 'Accepted'], ['REJECTED', 'Rejected']].map((x) => ({ label: x[1], cls: s.qf === x[0] ? 'on' : '', go: () => set({ qf: x[0], lim: 6 }) })),
+      per: [['all', 'All time'], ['this', 'This month'], ['prev', 'Previous month']].map((x) => ({ label: x[1], cls: s.per === x[0] ? 'on' : '', go: () => set({ per: x[0], lim: 6 }) })),
+      sDate: sortBy('date'), sTotal: sortBy('total'), sRem: sortBy('rem'), aDate: ar('date'), aTotal: ar('total'), aRem: ar('rem'),
+      rows: rows.slice(0, s.lim).map((x) => { const q = x.q, c = x.c, sp = SP[c.status], eq = QP[effQ(q, c)], bc = { FULL: '#059669', PART: '#f59e0b', UNPAID: '#cbd5e1', OVER: '#ef4444' }[c.status];
+        return { est: q.est, date: this.dd(q.cr), qlabel: eq[0], qcls: eq[1], client: q.payer, mobile: q.mob, patient: q.pat, service: q.svc, total: rs(c.total), paid: rs(c.paid), rem: rs(c.rem), label: sp[0], cls: sp[1], bar: 'height:100%;width:' + c.pct + '%;background:' + bc, ilabel: q.invc ? 'Invoiced' : 'Not invoiced', icls: q.invc ? 'ok' : 'mute', rcls: (s.sel === q.id ? 'sel' : c.status === 'OVER' ? 'over' : ''),
+          quick: () => set({ sel: q.id }), details: () => set({ view: 'detail', did: q.id, sel: null, ed: null }) }; }),
+      empty: rows.length === 0, clear: () => set({ q: '', pf: 'ALL', inf: 'ALL', qf: 'ALL', per: 'all' }), hasMore: rows.length > s.lim, moreN: Math.min(6, rows.length - s.lim), more: () => set({ lim: s.lim + 6 }), footer: 'Showing ' + Math.min(rows.length, s.lim) + ' of ' + rows.length + ' quotations' };
+
+    // ---------- quick view ----------
+    const sq = s.sel ? find(s.sel) : null, Q0 = sq ? vm(sq) : null;
+    const Q = Q0 ? { ...Q0, open: () => set({ view: 'detail', did: sq.id, sel: null, ed: null }) } : { buckets: [], pay: [] };
+
+    // ---------- details ----------
+    const dq = s.view === 'detail' && s.did ? find(s.did) : null, V = dq ? vm(dq) : { buckets: [], pay: [] };
+    let D = { rows: [], svcRows: [], prodRows: [] };
+    if (dq) {
+      const c = V.c, ed = s.ed, locked = c.paid > 0.01, hasP = dq.pay.length > 0;
+      const rowErr = (r) => (s.tried ? { d: !(r.d || '').trim(), q: !(parseFloat(r.q) > 0), p: !(parseFloat(r.p) >= 0) || r.p === '' } : { d: false, q: false, p: false });
+      const edRows = ed ? ed.rows.map((r, i) => { const e = rowErr(r), set1 = (k) => (ev) => set({ ed: { ...ed, dirty: true, rows: ed.rows.map((x, j) => (j === i ? { ...x, [k]: ev.target.value } : x)) } }); const disc = r.t === 'DISCOUNT';
+        return { desc: r.d, qty: r.q, price: r.p, tlabel: disc ? 'Discount' : r.reg ? 'Reg. fee' : r.sub === 'RATE_DAILY' ? 'Daily rate' : r.sub === 'RATE_SHIFT' ? 'Shift rate' : 'Charge', tcls: disc ? 'warn' : 'mute', amt: (disc ? '(' : '') + rs(Math.abs(this.lineAmt(r))) + (disc ? ')' : ''), color: disc ? '#b91c1c' : '#0f172a', dcls: e.d ? 'err' : '', qcls: e.q ? 'err' : '', pcls: e.p ? 'err' : '', err: e.d ? 'Add a description.' : e.q ? 'Quantity must be above 0.' : e.p ? 'Enter a unit price.' : '',
+          onDesc: set1('d'), onQty: set1('q'), onPrice: set1('p'), lock: !!r.reg, lockTitle: r.reg ? "The registration fee line is managed from the client's registration fee" : 'Remove line', remove: () => set({ ed: { ...ed, dirty: true, rows: ed.rows.filter((_, j) => j !== i) } }) }; }) : [];
+      const newTotal = ed ? this.svcOf(ed.rows) : 0, charges = ed ? ed.rows.filter((r) => r.t === 'CHARGE').reduce((n, r) => n + this.lineAmt(r), 0) : 0, discs = ed ? ed.rows.filter((r) => r.t === 'DISCOUNT').reduce((n, r) => n + Math.abs(this.lineAmt(r)), 0) : 0;
+      const addRow = (r) => () => set({ ed: { ...ed, dirty: true, rows: ed.rows.concat([{ id: 'n' + Date.now(), q: 1, p: '', d: '', ...r }]) } });
+      const startEdit = () => set({ ed: { rows: dq.lines.map((l) => ({ ...l })), terms: dq.terms, dirty: false }, tried: false });
+      const endEdit = () => set({ ed: null, tried: false });
+      const effS = effQ(dq, c);
+      D = { back: () => guard(() => set({ view: 'list', did: null, ed: null })), openClient: () => this.tst('Opens the client profile in a new tab'),
+        canMarkRej: !locked && effS === 'SENT', canReset: !locked && dq.qs === 'REJECTED', canProceed: dq.req && locked,
+        markAcc: () => { upd(dq.id, (x) => ({ ...x, qs: 'ACCEPTED' })); this.tst('Quotation marked as accepted'); }, markRej: () => set({ dlg: { k: 'markRej', qid: dq.id } }), reset: () => { upd(dq.id, (x) => ({ ...x, qs: 'SENT' })); this.tst('Quotation reset to pending'); }, proceed: () => this.tst('Opens the service request summary'),
+        showEditBtn: !ed, editLocked: locked, editTitle: locked ? 'Locked: a payment has been recorded, so the line items can no longer change.' : 'Add, change or remove line items. Only possible before a payment is recorded.', startEdit,
+        viewing: !ed, editing: !!ed,
+        svcRows: dq.lines.map((l) => { const disc = l.t === 'DISCOUNT'; return { desc: l.d + (disc ? ' ' : ''), tlabel: disc ? 'Discount' : l.reg ? 'Reg. fee' : l.cust ? 'Custom' : l.sub === 'RATE_DAILY' ? 'Daily' : l.sub === 'RATE_SHIFT' ? 'Shift' : 'Charge', tcls: disc ? 'warn' : 'mute', qty: l.q, price: rs(l.p), amt: disc ? '(' + rs(Math.abs(this.lineAmt(l))) + ')' : rs(this.lineAmt(l)), color: disc ? '#b91c1c' : '#0f172a' }; }),
+        prodRows: c.prodRows.map((r) => ({ desc: r.desc, qty: r.qty, price: rs(r.price), amt: rs(r.amt) })),
+        rows: edRows, terms: ed ? ed.terms : '', onTerms: (e) => set({ ed: { ...ed, terms: e.target.value, dirty: true } }), discErr: !!ed && discs > charges + 0.001,
+        addDisc: addRow({ t: 'DISCOUNT' }), addDaily: addRow({ t: 'CHARGE', sub: 'RATE_DAILY', d: 'Daily care rate' }), addShift: addRow({ t: 'CHARGE', sub: 'RATE_SHIFT', d: 'Per-shift care rate' }),
+        dot: ed && ed.dirty ? '#f59e0b' : '#94a3b8', saveState: ed && ed.dirty ? 'Unsaved changes' : 'No changes yet', newTotal: rs(newTotal), cancelEdit: () => guard(endEdit),
+        save: () => { const bad = ed.rows.length === 0 || ed.rows.some((r) => { const e = rowErr({ ...r }); return !(r.d || '').trim() || !(parseFloat(r.q) > 0) || !(parseFloat(r.p) >= 0) || r.p === ''; }) || discs > charges + 0.001; if (ed.rows.length === 0) { this.tst('Add at least one line item before saving'); return; } if (bad) { set({ tried: true }); return; }
+          upd(dq.id, (x) => ({ ...x, lines: ed.rows.map((r) => ({ ...r, q: parseFloat(r.q), p: parseFloat(r.p) })), terms: ed.terms })); set({ ed: null, tried: false }); this.tst('Quotation updated'); } };
+    }
+
+    // ---------- dialogs ----------
+    const dl = s.dlg, tq = dl && dl.qid ? find(dl.qid) : null, tp = tq && dl.pid ? tq.pay.find((p) => p.id === dl.pid) : null;
+    const setPay = (st, extra) => { upd(tq.id, (x) => ({ ...x, pay: x.pay.map((p) => (p.id === dl.pid ? { ...p, st, ...(extra || {}) } : p)) })); };
+    const DC = { discard: { title: 'Discard your changes?', body: 'You have unsaved edits to the line items. If you leave now they will be lost.', okLabel: 'Discard changes', cancelLabel: 'Keep editing', cls: 'dng', ok: () => { const f = this._n; set({ dlg: null, ed: null, tried: false }); if (f) f(); } },
+      verify: { title: 'Verify this payment?', body: tp ? rs(tp.a) + ' by ' + tp.m + (tp.ref ? ' (' + tp.ref + ')' : '') + '. Once verified it counts towards the quotation and can no longer be rejected.' : '', okLabel: 'Verify payment', cancelLabel: 'Cancel', cls: 'grn', ok: () => { setPay('VERIFIED'); set({ dlg: null }); this.tst('Payment verified'); } },
+      markRej: { title: 'Mark this quotation as rejected?', body: 'It stays in the list as Rejected and can be reset to pending later. Nothing is deleted.', okLabel: 'Mark rejected', cancelLabel: 'Cancel', cls: 'dng', ok: () => { upd(dl.qid, (x) => ({ ...x, qs: 'REJECTED' })); set({ dlg: null }); this.tst('Quotation marked as rejected'); } },
+      wa: { title: 'Send the quotation on WhatsApp?', body: tq ? 'The quotation PDF' + (tq.prod.length ? ', including products and rentals,' : '') + ' will be sent to ' + tq.payer + ' on ' + tq.mob + '.' : '', okLabel: 'Send', cancelLabel: 'Cancel', cls: 'pri', ok: () => { upd(dl.qid, (x) => ({ ...x, wa: '06 Dec, 02:12' })); set({ dlg: null }); this.tst('Quotation sent on WhatsApp'); } } };
+    const cd = dl && DC[dl.k], dc = cd ? { on: true, ...cd, cancel: () => set({ dlg: null }) } : { on: false };
+    const rjOn = !!(dl && dl.k === 'reject' && tp), rj = rjOn ? { on: true, what: rs(tp.a) + ' by ' + tp.m + (tp.ref ? ' (' + tp.ref + ')' : ''), reason: s.rej, cls: s.tried && !s.rej.trim() ? 'err' : '', err: s.tried && !s.rej.trim(), onReason: (e) => set({ rej: e.target.value }), cancel: () => set({ dlg: null, tried: false }), ok: () => { if (!s.rej.trim()) { set({ tried: true }); return; } setPay('REJECTED', { why: s.rej.trim() }); set({ dlg: null, tried: false }); this.tst('Payment rejected'); } } : { on: false };
+    // ---------- record payment (allocation) ----------
+    const MLAB = { BANK_TRANSFER: 'Bank transfer', CASH_DEPOSIT: 'Cash deposit', CASH: 'Cash', CHEQUE: 'Cheque' }, BANKS = [{ id: 'b1', nick: 'Main operating account', bank: 'Commercial Bank · ••4417' }, { id: 'b2', nick: 'Reserve savings', bank: 'HNB · ••2209' }, { id: 'b3', nick: 'Petty cash', bank: 'Cash in hand', petty: true }];
+    const alOn = !!(dl && dl.k === 'alloc' && tq && s.al), a = s.al || {}, sa = (p) => set({ al: { ...a, ...p } }), nextInv = () => { this._ic = (this._ic || 340) + 1; return 'INV-2026-0' + this._ic; };
+    let AL = { on: false, rows: [], methods: [], banks: [], pinv: [], vend: [], books: [] }, ac = { on: false, list: [] };
+    if (alOn) {
+      const B = this.alBase(tq), pa = parseFloat(a.amt) || 0, av = (k) => parseFloat(a.alloc[k]) || 0, fix = (n) => Math.round(n * 100) / 100;
+      const mkB = (rem) => { const l = []; if (B.regRem > 0.01) l.push({ key: 'reg', label: 'Registration fee', hint: 'Must be settled first', due: B.regRem, col: '#7c3aed' }); B.cust.filter((x) => !rem.includes(x.id)).forEach((x) => l.push({ key: 'c:' + x.id, label: x.desc, hint: 'Custom charge', due: x.amount, col: '#059669', cust: x.id })); if (B.svcOnly > 0.01) l.push({ key: 'svc', label: 'Service charges', hint: 'Remaining care and service charges', due: B.svcOnly, col: '#2563eb' }); if (B.prodRem > 0.01) l.push({ key: 'prod', label: 'Products & rentals', hint: 'Purchases, rentals and deposits', due: B.prodRem, col: '#d97706' }); return l; };
+      const fill = (amount, list) => { let left = amount; const o = {}; list.forEach((b) => { if (left <= 0.005) return; const t = Math.min(left, b.due); o[b.key] = String(fix(t)); left -= t; }); return o; };
+      const bl = mkB(a.rem), allocTotal = bl.reduce((n, b) => n + av(b.key), 0), un = fix(pa - allocTotal), gate = B.regRem <= 0.01 || av('reg') >= B.regRem - 0.01, maxed = bl.every((b) => av(b.key) >= b.due - 0.01), showOv = un > 0.01 && maxed;
+      const needBank = a.method === 'BANK_TRANSFER' || a.method === 'CASH_DEPOSIT', isChq = a.method === 'CHEQUE', books = tq.ob || [], chosenBk = books.find((k) => k.id === a.ovb);
+      const banksFor = (m) => BANKS.filter((b) => !(m === 'BANK_TRANSFER' && b.petty));
+      const remItems = B.cust.filter((x) => a.rem.includes(x.id)), remTotal = remItems.reduce((n, x) => n + x.amount, 0);
+      const toggle = (id) => { const nr = a.rem.includes(id) ? a.rem.filter((x) => x !== id) : a.rem.concat([id]); sa({ rem: nr, ovf: '', ovb: '', err: '', alloc: fill(pa, mkB(nr)) }); };
+      const v1 = () => !(pa > 0) ? 'Enter the amount received.' : !a.date ? 'Enter the payment date.' : a.date > '2026-12-06' ? 'The payment date cannot be in the future.' : needBank && !a.bank ? 'Select a bank account.' : isChq && (!a.chq.trim() || !a.chd) ? 'Cheque number and date are required.' : '';
+      const v2 = () => { for (const b of bl) { if (av(b.key) > b.due + 0.01) return b.label + ' is allocated more than its due amount.'; if (av(b.key) < 0) return 'Allocations cannot be negative.'; }
+        if (!gate && bl.some((b) => b.key !== 'reg' && av(b.key) > 0)) return 'Allocate the full registration fee before the other charges.'; if (un < -0.01) return 'The allocated total is more than the payment amount.';
+        if (un > 0.01) { if (!maxed) return rs(un) + ' is still unallocated.'; if (!a.ovf) return 'This payment is ' + rs(un) + ' more than what is due. Choose what to do with the extra.'; if (a.ovf === 'BOOK') { if (!a.ovb) return 'Select the booking to pay off with the extra.'; if (chosenBk && un > chosenBk.due + 0.01) return 'The extra (' + rs(un) + ') is more than that booking\'s overdue amount (' + rs(chosenBk.due) + ').'; } }
+        for (const x of B.items.filter((i) => a.vd[i.id])) { const d = a.vd[x.id]; if (!d.pay) continue; if ((d.method === 'BANK_TRANSFER' || d.method === 'CASH_DEPOSIT') && !d.bank) return 'Select a bank account to pay the vendor for "' + x.d + '".'; if (d.method === 'CHEQUE' && (!d.chq.trim() || !d.chd)) return 'Cheque number and date are required to pay the vendor for "' + x.d + '".'; } return ''; };
+      const commit = () => { const st = a.method === 'CASH' ? 'VERIFIED' : 'PENDING', m = MLAB[a.method], sv = av('reg') + av('svc') + bl.filter((b) => b.cust).reduce((n, b) => n + av(b.key), 0), pr = av('prod'), mk = (b, v, n, extra) => ({ id: 'np' + Date.now() + n, a: v, m, dt: a.date, st: b === 'svc' || b === 'prod' ? st : 'VERIFIED', b, ref: a.ref, ...(extra || {}) });
+        const add = [].concat(sv > 0.001 ? [mk('svc', fix(sv), 1)] : []).concat(pr > 0.001 ? [mk('prod', fix(pr), 2)] : []).concat(un > 0.01 ? [a.ovf === 'BOOK' ? mk('booking', un, 3, { m: 'Applied to booking ' + (chosenBk ? chosenBk.code : '') }) : mk('wallet', un, 3, { m: 'Added to wallet' })] : []);
+        upd(tq.id, (x) => ({ ...x, pay: x.pay.concat(add), lines: x.lines.filter((l) => !a.rem.includes(l.id)), prod: x.prod.map((p) => (p.k === 'P' && !p.inv ? { ...p, inv: nextInv() } : p)) }));
+        set({ dlg: null, al: null }); this.tst('Payment of ' + rs(pa) + ' recorded' + (st === 'PENDING' ? ' · pending verification' : '') + (a.rem.length ? ' · ' + a.rem.length + ' charge' + (a.rem.length > 1 ? 's' : '') + ' removed' : '') + (un > 0.01 ? ' · ' + rs(un) + (a.ovf === 'BOOK' ? ' applied to a booking' : ' added to wallet') : '')); };
+      const afterComb = () => { if (a.rem.length) { sa({ confirm: 'removal', err: '' }); return; } commit(); };
+      const rowsL = [], mkRow = (b) => { const dis = b.key !== 'reg' && !gate, v = av(b.key); return { removed: false, live: true, label: b.label, hint: b.hint, due: rs(b.due), dot: 'width:8px;height:8px;border-radius:99px;flex:none;background:' + b.col, bg: dis ? '#f8fafc' : '#fff', dis, val: a.alloc[b.key] === undefined ? '' : a.alloc[b.key], cls: v > b.due + 0.01 ? 'err' : '', canRm: !!b.cust, rm: () => toggle(b.cust), undo: () => 0, aria: 'Allocate to ' + b.label,
+        fill: () => sa({ alloc: { ...a.alloc, [b.key]: String(fix(Math.min(b.due, Math.max(pa - allocTotal + v, 0)))) }, err: '' }), onVal: (e) => sa({ alloc: { ...a.alloc, [b.key]: e.target.value }, err: '' }) }; };
+      const byKey = Object.fromEntries(bl.map((b) => [b.key, b])); if (byKey.reg) rowsL.push(mkRow(byKey.reg));
+      B.cust.forEach((x) => { if (a.rem.includes(x.id)) rowsL.push({ removed: true, live: false, label: x.desc, hint: '', due: rs(x.amount), dot: '', bg: '', dis: false, val: '', cls: '', canRm: false, rm: () => 0, undo: () => toggle(x.id), aria: '', fill: () => 0, onVal: () => 0 }); else if (byKey['c:' + x.id]) rowsL.push(mkRow(byKey['c:' + x.id])); });
+      if (byKey.svc) rowsL.push(mkRow(byKey.svc)); if (byKey.prod) rowsL.push(mkRow(byKey.prod));
+      const ok = Math.abs(un) <= 0.01, pct = pa > 0 ? Math.min(100, allocTotal / pa * 100) : 0, step2 = a.step === 2, vitems = B.items.filter((i) => a.vd[i.id]), hasV = vitems.length > 0, invCount = B.pinv.filter((p) => !p.inv).length;
+      const sd = (id, p) => sa({ vd: { ...a.vd, [id]: { ...a.vd[id], ...p } } }), vm2 = ['BANK_TRANSFER', 'CASH_DEPOSIT', 'CASH', 'CHEQUE'];
+      AL = { on: !a.confirm, what: tq.est + ' · ' + tq.payer + ' (' + tq.mob + ')', close: () => set({ dlg: null, al: null }), err: a.err, hasErr: !!a.err, s1: !step2, s2: step2,
+        pip1: 'display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:99px;font-size:12px;font-weight:700;' + (step2 ? 'background:#2563eb;color:#fff' : 'background:#dbeafe;color:#1d4ed8;box-shadow:0 0 0 2px #2563eb'), pip1t: step2 ? '✓' : '1', l1c: step2 ? '#94a3b8' : '#0f172a', linec: step2 ? '#60a5fa' : '#cbd5e1',
+        pip2: 'display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:99px;font-size:12px;font-weight:700;' + (step2 ? 'background:#dbeafe;color:#1d4ed8;box-shadow:0 0 0 2px #2563eb' : 'background:#f1f5f9;color:#94a3b8'), l2c: step2 ? '#0f172a' : '#94a3b8',
+        amt: a.amt, onAmt: (e) => sa({ amt: e.target.value, err: '' }), balance: rs(B.balance), fullBal: () => sa({ amt: B.balance.toFixed(2), err: '' }), moreThan: pa > B.balance + 0.01,
+        date: a.date, onDate: (e) => sa({ date: e.target.value, err: '' }), ref: a.ref, onRef: (e) => sa({ ref: e.target.value }), notes: a.notes, onNotes: (e) => sa({ notes: e.target.value }),
+        methods: vm2.map((m) => ({ label: MLAB[m], cls: a.method === m ? 'on' : '', go: () => sa({ method: m, bank: '', err: '' }) })), needBank, isChq, chq: a.chq, onChq: (e) => sa({ chq: e.target.value }), chd: a.chd, onChd: (e) => sa({ chd: e.target.value }),
+        banks: banksFor(a.method).map((b) => ({ nick: b.nick, bank: b.bank, cls: a.bank === b.id ? 'on' : '', dot: 'width:14px;height:14px;border-radius:99px;margin-top:2px;flex:none;border:2px solid ' + (a.bank === b.id ? '#2563eb' : '#cbd5e1') + ';background:' + (a.bank === b.id ? '#2563eb' : '#fff') + ';box-shadow:inset 0 0 0 2px #fff', go: () => sa({ bank: b.id, err: '' }) })),
+        pickSlip: () => sa({ slip: a.slip ? '' : 'slip-' + tq.est.slice(-4) + '.jpg' }), slipBtn: a.slip ? 'Remove file' : 'Choose file', slipText: a.slip || 'Optional. Image, PDF or Word file.',
+        statusNote: (a.method === 'CASH' ? 'Cash payments are marked Verified straight away.' : 'Bank transfers, cash deposits and cheques stay Pending until someone verifies them.'),
+        next: () => { const e = v1(); if (e) { sa({ err: e }); return; } sa({ step: 2, err: '', ovf: '', ovb: '', alloc: fill(pa, mkB(a.rem)) }); }, back: () => sa({ step: 1, err: '' }),
+        recv: rs(pa), allocd: rs(allocTotal), leftLabel: un < -0.01 ? 'Over-allocated' : showOv ? 'Overpayment' : 'Unallocated', left: rs(Math.abs(un)), leftAbs: rs(Math.abs(un)), leftColor: ok ? '#047857' : un < -0.01 ? '#b91c1c' : '#b45309',
+        leftMsg: ok ? '✓ Fully allocated' : un < -0.01 ? 'Allocated more than the payment amount.' : showOv ? 'More than what is due. Choose where the extra goes below.' : 'Allocate the rest across the charges below.', barStyle: 'height:100%;width:' + pct + '%;background:' + (ok ? '#059669' : '#f59e0b'),
+        rows: rowsL, gateMsg: !gate, hasRemoved: remItems.length > 0, removedNote: rs(remTotal) + ' of removed charges will be deleted from the quotation, with any invoices raised for them, when this payment is submitted.',
+        showOv, wCls: a.ovf === 'WALLET' ? 'on' : '', wDot: 'width:14px;height:14px;border-radius:99px;margin-top:2px;flex:none;border:2px solid ' + (a.ovf === 'WALLET' ? '#2563eb' : '#cbd5e1') + ';background:' + (a.ovf === 'WALLET' ? '#2563eb' : '#fff') + ';box-shadow:inset 0 0 0 2px #fff', pickWallet: () => sa({ ovf: 'WALLET', ovb: '', err: '' }),
+        noBk: books.length === 0, bCls: a.ovf === 'BOOK' ? 'on' : '', bDot: 'width:14px;height:14px;border-radius:99px;margin-top:2px;flex:none;border:2px solid ' + (a.ovf === 'BOOK' ? '#2563eb' : '#cbd5e1') + ';background:' + (a.ovf === 'BOOK' ? '#2563eb' : '#fff') + ';box-shadow:inset 0 0 0 2px #fff', bSub: books.length ? 'Applies the extra to a booking\'s outstanding balance.' : 'This client has no overdue bookings.', pickBook: () => sa({ ovf: 'BOOK', err: '' }), pickingBk: a.ovf === 'BOOK' && books.length > 0,
+        books: books.map((k) => ({ code: k.code, due: rs(k.due), cls: a.ovb === k.id ? 'on' : '', go: () => sa({ ovb: k.id, err: '' }) })),
+        hasPinv: B.pinv.length > 0, canAllInv: invCount > 0, invAll: () => { upd(tq.id, (x) => ({ ...x, prod: x.prod.map((p) => (p.k === 'P' && !p.inv ? { ...p, inv: nextInv() } : p)) })); this.tst(invCount + ' invoice' + (invCount > 1 ? 's' : '') + ' created'); },
+        pinv: B.pinv.map((p) => ({ desc: p.d, amt: rs(p.p * p.q), has: !!p.inv, none: !p.inv, code: p.inv, create: () => { const code = nextInv(); upd(tq.id, (x) => ({ ...x, prod: x.prod.map((y, i) => (i === p.idx ? { ...y, inv: code } : y)) })); this.tst('Invoice ' + code + ' created'); } })),
+        showComb: !tq.bk, combHas: !!tq.invc, combNone: !tq.invc, combCode: tq.invc, genComb: () => { const code = nextInv(); upd(tq.id, (x) => ({ ...x, invc: code, inv: code })); this.tst('Combined invoice ' + code + ' generated'); },
+        hasVend: hasV, vend: vitems.map((x) => { const d = a.vd[x.id]; return { desc: x.d, vendor: x.vendor, aid: 'vd-' + x.id, amt: d.amt, onAmt: (e) => sd(x.id, { amt: e.target.value }), pay: d.pay, leaveCls: !d.pay ? 'on' : '', payCls: d.pay ? 'on' : '', leave: () => sd(x.id, { pay: false }), payNow: () => sd(x.id, { pay: true }),
+          methods: vm2.map((m) => ({ label: MLAB[m], cls: d.method === m ? 'on' : '', go: () => sd(x.id, { method: m, bank: '' }) })), needBank: d.method === 'BANK_TRANSFER' || d.method === 'CASH_DEPOSIT', banks: banksFor(d.method).map((b) => ({ nick: b.nick, cls: d.bank === b.id ? 'on' : '', go: () => sd(x.id, { bank: b.id }) })), isChq: d.method === 'CHEQUE', chq: d.chq, chd: d.chd, onChq: (e) => sd(x.id, { chq: e.target.value }), onChd: (e) => sd(x.id, { chd: e.target.value }) }; }),
+        submitLabel: 'Submit payment · ' + rs(pa),
+        submit: () => { const e = v2(); if (e) { sa({ err: e }); return; } if (!tq.invc && !tq.bk) { sa({ confirm: 'combined', err: '' }); return; } afterComb(); } };
+      if (a.confirm === 'combined') ac = { on: true, title: 'Combined invoice not generated', body: 'The combined invoice has not been generated for this quotation yet. Do you want to continue without it?', hasList: false, list: [], okLabel: 'Create combined invoice', cancelLabel: 'Skip for now', cls: 'pri', ok: () => { const code = nextInv(); upd(tq.id, (x) => ({ ...x, invc: code, inv: code })); sa({ confirm: '' }); this.tst('Combined invoice ' + code + ' generated. Review it, then submit.'); }, cancel: () => afterComb() };
+      if (a.confirm === 'removal') ac = { on: true, title: 'Delete ' + (remItems.length === 1 ? 'this charge' : remItems.length + ' charges') + ' permanently?', body: 'Recording this payment permanently deletes the following from the quotation. This cannot be undone.', hasList: true, list: remItems.map((x) => ({ name: x.desc, amt: '— ' + rs(x.amount) })), okLabel: 'Delete and record payment', cancelLabel: 'Cancel', cls: 'dng', ok: () => commit(), cancel: () => sa({ confirm: '' }) };
+    }
+
+    return { isList: s.view === 'list', isDetail: s.view === 'detail', LS, Q, V, D, hasQuick: !!sq && s.view === 'list', closeQuick: () => set({ sel: null }), dc, rj, AL, ac, hasDlg: !!(cd || rjOn || alOn), hasToast: !!s.toast, toastMsg: s.toast };
+  }
+}
+
+
+const comp=new Component(),app=document.getElementById('app'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+render();
+
+</script></body></html>

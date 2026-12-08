@@ -510,6 +510,16 @@ router.post(
   staffController.voidStaffPayout
 );
 
+// Admin: Edit a recorded payout in place (amount, date, method, accounts, reference,
+// notes). The difference moves between the staff member's earnings and the company
+// account; the salary sheet PDF is regenerated but not resent.
+router.post(
+  '/:staff_profile_id/payouts/:staff_payment_id/edit',
+  protect,
+  requirePermission('STAFF_PAYOUT_EDIT'),
+  staffController.editStaffPayout
+);
+
 // Deductions
 router.get(
   '/:staff_profile_id/deductions',

@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Download, Landmark, Loader2, Pencil, Plus, Search, X } from 'lucide-react';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
+import EditedAmountBadge from '../components/EditedAmountBadge';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const num = (v) => Number(v || 0);
@@ -119,6 +120,8 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
  * balance before this staff member may request an advance; editable only when the handler is given.
  * onVoidPayout (staffPaymentId, { reason, password }) => Promise — shown in the details drawer only
  * when given (STAFF_PAYOUT_VOID); returns the amount to the staff member's earnings.
+ * onEditPayout (staffPaymentId, changes) => Promise — shown in the details drawer only when given
+ * (STAFF_PAYOUT_EDIT). `changes` holds only the changed fields plus reason and password.
  */
 export default function StaffPayoutsTab({
   payoutsSummary = null, overviewPayoutSummary = {}, currentEarnings = 0,
@@ -126,10 +129,12 @@ export default function StaffPayoutsTab({
   onFieldChange = () => () => {}, onSubmit = (e) => e?.preventDefault?.(), onReset = () => {},
   submitting = false, submitError = '', submitSuccess = '',
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
-  advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null,
+  advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
 }) {
   const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
   const [voidForm, setVoidForm] = useState(emptyVoid);
+  const emptyEdit = { open: false, initial: null, values: {}, reason: '', password: '', submitting: false, error: '' };
+  const [editForm, setEditForm] = useState(emptyEdit);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
   const [showAll, setShowAll] = useState(false);
@@ -240,7 +245,56 @@ export default function StaffPayoutsTab({
   }, [topId]);
 
   const detail = sorted.find(p => p.staff_payment_id === detailId) || null;
-  const closeDetail = () => { if (voidForm.submitting) return; setDetailId(null); setVoidForm(emptyVoid); };
+  const closeDetail = () => { if (voidForm.submitting || editForm.submitting) return; setDetailId(null); setVoidForm(emptyVoid); setEditForm(emptyEdit); };
+
+  // ── edit payout ──
+  const openEdit = () => {
+    const initial = {
+      amount: String(num(detail.amount_paid)),
+      payment_date: isoDay(detail.paid_at),
+      payment_method: detail.payment_method || 'BANK_TRANSFER',
+      company_bank_account_id: detail.payment_method === 'CASH' ? '' : (detail.company_bank_account_id || ''),
+      staff_bank_account_id: detail.staff_bank_account_id || '',
+      reference_number: detail.reference_number || '',
+      notes: detail.notes || '',
+    };
+    setVoidForm(emptyVoid);
+    setEditForm({ ...emptyEdit, open: true, initial, values: initial });
+  };
+  const setEdit = (field, value) => setEditForm(f => ({ ...f, values: { ...f.values, [field]: value }, error: '' }));
+  const ev = editForm.values;
+  const editAmount = parseFloat(ev.amount) || 0;
+  const editDelta = editForm.open && detail ? Math.round((editAmount - num(detail.amount_paid)) * 100) / 100 : 0;
+  const editOutstandingAfter = outstanding - editDelta;
+  const editChanges = () => {
+    const out = {};
+    Object.keys(editForm.initial || {}).forEach(k => {
+      if (String(ev[k] ?? '') !== String(editForm.initial[k] ?? '')) out[k] = ev[k];
+    });
+    if (out.amount !== undefined) out.amount = editAmount;
+    // Switching away from CASH needs the company account sent even if the field looks unchanged.
+    if (out.payment_method && out.payment_method !== 'CASH' && out.company_bank_account_id === undefined) out.company_bank_account_id = ev.company_bank_account_id;
+    if (out.payment_method === 'CASH') delete out.company_bank_account_id;
+    return out;
+  };
+  const submitEdit = async () => {
+    const changes = editChanges();
+    if (!Object.keys(changes).length) { setEditForm(f => ({ ...f, error: 'Nothing has been changed.' })); return; }
+    if (!(editAmount > 0)) { setEditForm(f => ({ ...f, error: 'Enter an amount greater than zero. To cancel the payout, void it instead.' })); return; }
+    if (editDelta > outstanding) { setEditForm(f => ({ ...f, error: `The increase is more than the outstanding balance (${rs(outstanding)}).` })); return; }
+    if (ev.payment_method === 'BANK_TRANSFER' && !ev.company_bank_account_id) { setEditForm(f => ({ ...f, error: 'Choose the company account the transfer was paid from.' })); return; }
+    if (!ev.payment_date) { setEditForm(f => ({ ...f, error: 'Choose the payment date.' })); return; }
+    if (!editForm.reason.trim()) { setEditForm(f => ({ ...f, error: 'Enter a reason for the change.' })); return; }
+    if (!editForm.password) { setEditForm(f => ({ ...f, error: 'Enter your password to confirm.' })); return; }
+    setEditForm(f => ({ ...f, submitting: true, error: '' }));
+    try {
+      const res = await onEditPayout(detail.staff_payment_id, { ...changes, reason: editForm.reason.trim(), password: editForm.password });
+      setEditForm(emptyEdit);
+      flash(res?.data?.sheet_regenerated === false ? 'Payout updated — salary sheet could not be regenerated' : 'Payout updated · salary sheet regenerated');
+    } catch (e) {
+      setEditForm(f => ({ ...f, submitting: false, password: '', error: e?.message || 'Failed to update the payout.' }));
+    }
+  };
   const submitVoid = async () => {
     if (!voidForm.reason.trim()) { setVoidForm(v => ({ ...v, error: 'Enter a reason for voiding this payout.' })); return; }
     if (!voidForm.password) { setVoidForm(v => ({ ...v, error: 'Enter your password to confirm.' })); return; }
@@ -356,7 +410,10 @@ export default function StaffPayoutsTab({
                       <div className="truncate text-slate-900">{[p.reference_number, p.notes].filter(Boolean).join(' · ') || '—'}</div>
                       <div>{humanize(p.payment_method)}</div>
                       <div><span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLS[st]}`}>{st}</span></div>
-                      <div className={`text-right font-semibold tabular-nums ${st === 'Voided' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{fmtNum(p.amount_paid)}</div>
+                      <div className={`text-right font-semibold tabular-nums ${st === 'Voided' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                        {p.edited_at && st !== 'Voided' && <span title={`Edited by ${p.edited_by_name || 'unknown'}`} className="mr-1.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 align-middle text-[10.5px] font-semibold text-amber-700">Edited</span>}
+                        {fmtNum(p.amount_paid)}
+                      </div>
                     </button>
                   </React.Fragment>
                 );
@@ -377,7 +434,14 @@ export default function StaffPayoutsTab({
       {/* ── payout details drawer ───────────────────────────────────────── */}
       <Drawer
         open={!!detail} onClose={closeDetail} label="Payout details" title="Payout details" subtitle={detail?.staff_payment_id}
-        footer={detail && onVoidPayout && statusKey(detail.status) === 'Paid' ? (voidForm.open ? (
+        footer={detail && (onVoidPayout || onEditPayout) && statusKey(detail.status) === 'Paid' ? (editForm.open ? (
+          <>
+            <Btn onClick={() => setEditForm(emptyEdit)} disabled={editForm.submitting}>Cancel</Btn>
+            <Btn tone="primary" className="flex-1" onClick={submitEdit} disabled={editForm.submitting}>
+              {editForm.submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Save changes
+            </Btn>
+          </>
+        ) : voidForm.open ? (
           <>
             <Btn onClick={() => setVoidForm(emptyVoid)} disabled={voidForm.submitting}>Cancel</Btn>
             <Btn tone="danger" className="flex-1" onClick={submitVoid} disabled={voidForm.submitting}>
@@ -385,10 +449,80 @@ export default function StaffPayoutsTab({
             </Btn>
           </>
         ) : (
-          <Btn tone="dangerOutline" className="flex-1" onClick={() => setVoidForm({ ...emptyVoid, open: true })}>Void this payout</Btn>
+          <>
+            {onEditPayout && <Btn className="flex-1" onClick={openEdit}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit payout</Btn>}
+            {onVoidPayout && <Btn tone="dangerOutline" className="flex-1" onClick={() => setVoidForm({ ...emptyVoid, open: true })}>Void this payout</Btn>}
+          </>
         )) : null}
       >
-        {detail && (() => {
+        {detail && editForm.open && (
+          <>
+            {editForm.error && (
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />{editForm.error}</div>
+            )}
+            <div>
+              <label htmlFor="edit-amount" className="text-[13px] font-semibold text-slate-600">Amount (LKR)</label>
+              <input id="edit-amount" data-autofocus type="number" min="0" step="0.01" value={ev.amount ?? ''} onWheel={(e) => e.target.blur()}
+                onChange={(e) => setEdit('amount', e.target.value)} disabled={editForm.submitting}
+                className={`${FIELD} mt-1.5 text-lg font-semibold`} />
+              <div className="mt-1.5 text-[13px] text-slate-500">
+                Recorded as {rs(editForm.initial.amount)}.
+                {editDelta !== 0 && <> {editDelta > 0 ? `${rs(editDelta)} more is paid out` : `${rs(-editDelta)} goes back to the staff member's balance`}; outstanding becomes {rs(Math.max(editOutstandingAfter, 0))}.</>}
+              </div>
+              {editDelta > outstanding && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">The increase is more than the outstanding balance ({rs(outstanding)}).</div>}
+            </div>
+            <div>
+              <label htmlFor="edit-date" className="text-[13px] font-semibold text-slate-600">Payment date</label>
+              <div className="mt-1.5"><DateInput id="edit-date" value={ev.payment_date ?? ''} max={todayISO()} onChange={(e) => setEdit('payment_date', e.target.value)} className={FIELD} required /></div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Method</div>
+              <div className="flex flex-wrap gap-2">
+                {[['BANK_TRANSFER', 'Bank transfer'], ['CHEQUE', 'Cheque'], ['CASH', 'Cash (petty cash)']].map(([k, l]) => (
+                  <Chip key={k} on={ev.payment_method === k} onClick={() => setEdit('payment_method', k)}>{l}</Chip>
+                ))}
+              </div>
+            </div>
+            {ev.payment_method !== 'CASH' && (
+              <div>
+                <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Paid from (company account)</div>
+                {companyBankAccounts.length === 0 ? <Empty title="No company bank accounts" /> : (
+                  <AccountCards items={companyBankAccounts.filter(a => !a.is_petty_cash)} selected={ev.company_bank_account_id} idKey="account_id" labelFn={companyLabel} onSelect={(id) => setEdit('company_bank_account_id', id)} />
+                )}
+              </div>
+            )}
+            <div>
+              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Paid to (staff account)</div>
+              {noStaffBank ? <Empty title="This staff member has no bank account" /> : (
+                <AccountCards items={bankAccounts} selected={ev.staff_bank_account_id} idKey="staff_bank_account_id" labelFn={staffLabel} onSelect={(id) => setEdit('staff_bank_account_id', id)} />
+              )}
+            </div>
+            <div><label htmlFor="edit-ref" className="text-[13px] font-semibold text-slate-600">Reference</label>
+              <input id="edit-ref" type="text" value={ev.reference_number ?? ''} onChange={(e) => setEdit('reference_number', e.target.value)} placeholder="TRF / receipt no." className={`${FIELD} mt-1.5`} /></div>
+            <div><label htmlFor="edit-notes" className="text-[13px] font-semibold text-slate-600">Notes</label>
+              <input id="edit-notes" type="text" value={ev.notes ?? ''} onChange={(e) => setEdit('notes', e.target.value)} className={`${FIELD} mt-1.5`} /></div>
+            <div className="flex flex-col gap-3.5 rounded-lg border border-amber-200 bg-amber-50/40 p-3.5">
+              <div className="text-[13px] text-amber-800">
+                The payout and its ledger entry are changed in place and marked “Edited”. Company account balances follow automatically.
+                The salary sheet is regenerated but not resent — use Resend if the staff member should get the corrected one.
+              </div>
+              <div>
+                <label htmlFor="edit-reason" className="text-[13px] font-semibold text-slate-600">Reason for the change</label>
+                <input id="edit-reason" type="text" value={editForm.reason} disabled={editForm.submitting}
+                  onChange={(e) => setEditForm(f => ({ ...f, reason: e.target.value, error: '' }))}
+                  placeholder="e.g. Typed 45,000 instead of 54,000" className={`${FIELD} mt-1.5`} />
+              </div>
+              <div>
+                <label htmlFor="edit-password" className="text-[13px] font-semibold text-slate-600">Your password</label>
+                <input id="edit-password" type="password" autoComplete="current-password" value={editForm.password} disabled={editForm.submitting}
+                  onChange={(e) => setEditForm(f => ({ ...f, password: e.target.value, error: '' }))}
+                  onKeyDown={(e) => { if (e.key === 'Enter') submitEdit(); }}
+                  className={`${FIELD} mt-1.5`} />
+              </div>
+            </div>
+          </>
+        )}
+        {detail && !editForm.open && (() => {
           const st = statusKey(detail.status);
           const cLabel = detail.company_account_name || (companyBankAccounts.find(a => String(a.account_id) === String(detail.company_bank_account_id)) && companyLabel(companyBankAccounts.find(a => String(a.account_id) === String(detail.company_bank_account_id))).main);
           const sAcc = bankAccounts.find(a => String(a.staff_bank_account_id) === String(detail.staff_bank_account_id));
@@ -398,6 +532,7 @@ export default function StaffPayoutsTab({
                 <Cap>Amount</Cap>
                 <div className="mt-0.5 text-[28px] font-bold tabular-nums">{rs(detail.amount_paid)}</div>
                 <span className={`mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLS[st]}`}>{st}</span>
+                <EditedAmountBadge record={detail} className="ml-2 mt-1.5" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div><Cap>Paid on</Cap>{fmtDate(detail.paid_at)}{fmtTime(detail.paid_at) ? `, ${fmtTime(detail.paid_at)}` : ''}</div>

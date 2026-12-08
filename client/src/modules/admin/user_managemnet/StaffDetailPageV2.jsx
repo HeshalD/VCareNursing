@@ -2136,6 +2136,14 @@ const StaffDetailPageV2 = () => {
     await loadPage();
   };
 
+  // Throws on failure so StaffPayoutsTab can show the error inline. Returns the API
+  // response so the tab can tell whether the salary sheet was regenerated.
+  const handleEditPayout = async (staffPaymentId, changes) => {
+    const res = await runAdminRequest(() => apiClient.editStaffPayout(staffProfileId, staffPaymentId, changes));
+    await loadPage();
+    return res;
+  };
+
   const renderPayouts = () => (
     <StaffPayoutsTab
       payoutsSummary={payoutsSummary}
@@ -2159,6 +2167,7 @@ const StaffDetailPageV2 = () => {
       advanceThreshold={Number(profile.advance_threshold_amount ?? 15000)}
       onSaveAdvanceThreshold={hasPermission('ADVANCE_UPDATE_THRESHOLD') ? handleSaveAdvanceThreshold : null}
       onVoidPayout={hasPermission('STAFF_PAYOUT_VOID') ? handleVoidPayout : null}
+      onEditPayout={hasPermission('STAFF_PAYOUT_EDIT') ? handleEditPayout : null}
     />
   );
 
@@ -3427,6 +3436,7 @@ const StaffDetailPageV2 = () => {
           staffProfileId={staffProfileId}
           staffName={profile.full_name}
           dates={salaryCorrectDates}
+          canRemove={hasPermission('ATTENDANCE_REVOKE')}
           run={runAdminRequest}
           onClose={() => setSalaryCorrectDates(null)}
           onDone={() => { setSalaryCorrectDates(null); loadPage(); }}

@@ -33,6 +33,9 @@ router.get(
     quoteController.getQuoteByRequest
 );
 
+// Paged/filtered list for the admin Quotations page (must stay above the '/:quote_id/...' routes).
+router.get('/list', protect, requirePermission('VIEW_QUOTATIONS'), quoteController.listQuotations);
+
 router.get(
     '/request/:requestId/list',
     protect,

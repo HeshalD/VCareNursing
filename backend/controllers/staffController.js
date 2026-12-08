@@ -37,7 +37,9 @@ async function _canAccessStaffRecord(req, staff_profile_id, permissionKey) {
     return ownProfile.rows.length > 0 && String(ownProfile.rows[0].staff_profile_id) === String(staff_profile_id);
 }
 
-async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paymentMethod, referenceNumber, notes, staffPaymentId, monthYear, autoSend) {
+// paidAt (optional): the payout's own date, printed as the payment date on the sheet.
+// Omitted → today (a payout being recorded now). Passed when regenerating an older payout.
+async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paymentMethod, referenceNumber, notes, staffPaymentId, monthYear, autoSend, paidAt = null) {
     const staffRes = await db.query(`
         SELECT sp.full_name, sp.designation, u.mobile_number
         FROM staff_profiles sp
@@ -130,7 +132,9 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     const monthLabel = monthYear
         ? `${_MONTH_NAMES[monthYear.month - 1]} ${monthYear.year}`
         : `${_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
-    const paymentDate = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const _dateOpts = { day: 'numeric', month: 'short', year: 'numeric' };
+    const paymentDate = (paidAt ? new Date(paidAt) : now).toLocaleDateString('en-GB', _dateOpts);
+    const generatedAt = now.toLocaleDateString('en-GB', _dateOpts);
     const lkrFmt = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 2 });
     const formattedAmount = lkrFmt.format(payoutAmount);
 
@@ -153,7 +157,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
         reference_number: referenceNumber,
         notes,
         month_label: monthLabel,
-        generated_at: paymentDate,
+        generated_at: generatedAt,
         breakdown: breakdownRes.rows,
         bonuses: bonusesRes.rows,
         deductions: deductionsRes.rows,
@@ -1019,7 +1023,8 @@ exports.getPayouts = async (req, res) => {
                          COALESCE(ist.full_name, psp.full_name) as paid_by_name,
                          spt.company_bank_account_id, ba.account_nickname as company_account_name,
                          spt.staff_bank_account_id, spt.paid_at, spt.status, spt.created_at,
-                         spt.voided_at, spt.voided_by_name, spt.void_reason
+                         spt.voided_at, spt.voided_by_name, spt.void_reason,
+                         spt.original_amount, spt.edited_at, spt.edited_by_name, spt.edit_reason, spt.edit_count
             FROM staff_payments_tracking spt
             LEFT JOIN users u ON spt.paid_by = u.user_id
             LEFT JOIN internal_staff ist ON ist.user_id = spt.paid_by
@@ -2124,7 +2129,7 @@ exports.createStaffPayout = async (req, res) => {
                 console.error('Activity log failed (createStaffPayout):', logErr.message);
             }
 
-            _sendSalaryPayoutNotifications(staff_profile_id, payoutAmount, payment_method, reference_number, notes, staffPaymentId, month_year || null, false)
+            _sendSalaryPayoutNotifications(staff_profile_id, payoutAmount, payment_method, reference_number, notes, staffPaymentId, month_year || null, false, ledgerTimestamp)
                 .catch(err => console.error('[Salary Notification] createStaffPayout:', err.message));
 
             return res.status(201).json({ status: 'success', message: 'Payout recorded', data: { transaction_id } });
@@ -2291,6 +2296,261 @@ exports.voidStaffPayout = async (req, res) => {
     } finally {
         client.release();
     }
+};
+
+// 'YYYY-MM-DD' (and year/month) of a timestamp in Sri Lanka time, the business day.
+const _colomboDay = (ts) => {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(ts))
+        .reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
+    return { iso: `${parts.year}-${parts.month}-${parts.day}`, year: Number(parts.year), month: Number(parts.month) };
+};
+
+// Edit a recorded payout in place (STAFF_PAYOUT_EDIT). Any of amount, payment_date,
+// payment_method, company_bank_account_id, staff_bank_account_id, reference_number,
+// notes may be sent; fields left out keep their value. A reason and the user's
+// password are required.
+//   - Amount: the difference (new − old) comes off current_earnings and the wallet
+//     (wallet keeps the payout rule: floored at 0 unless already negative). An
+//     increase may not exceed what is still outstanding, same as recording a payout.
+//   - The STAFF_SALARY_PAID ledger row and the staff_payments_tracking row are both
+//     updated in place and stamped "Edited" (original_amount kept from the first edit).
+//     Bank / petty-cash balances derive from the ledger, so they follow automatically,
+//     including a move between accounts when the method or company account changes.
+//   - The salary sheet PDF is regenerated afterwards; it is NOT resent (use Resend).
+exports.editStaffPayout = async (req, res) => {
+    const { staff_profile_id, staff_payment_id } = req.params;
+    const body = req.body || {};
+    const trimmedReason = String(body.reason || '').trim();
+
+    if (!trimmedReason) {
+        return res.status(400).json({ status: 'error', message: 'A reason is required to edit a payout.' });
+    }
+    if (!body.password) {
+        return res.status(400).json({ status: 'error', message: 'Password confirmation is required.' });
+    }
+    if (body.amount !== undefined && (isNaN(body.amount) || Number(body.amount) <= 0)) {
+        return res.status(400).json({ status: 'error', message: 'Amount must be greater than zero. To cancel a payout, void it instead.' });
+    }
+    if (body.payment_method !== undefined && !_VALID_PAYOUT_METHODS.includes(body.payment_method)) {
+        return res.status(400).json({ status: 'error', message: `payment_method must be one of: ${_VALID_PAYOUT_METHODS.join(', ')}` });
+    }
+    let parsedDate = { paymentDate: null };
+    if (body.payment_date !== undefined && body.payment_date !== null && body.payment_date !== '') {
+        parsedDate = parsePaymentDate(body.payment_date);
+        if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error });
+    }
+
+    try {
+        const userRes = await db.query('SELECT password_hash FROM users WHERE user_id = $1', [req.user.user_id]);
+        const hash = userRes.rows[0]?.password_hash;
+        if (!hash || !(await bcrypt.compare(String(body.password), hash))) {
+            return res.status(401).json({ status: 'error', message: 'Incorrect password.' });
+        }
+    } catch (error) {
+        console.error('editStaffPayout password check error:', error);
+        return res.status(500).json({ status: 'error', message: 'Failed to verify password' });
+    }
+
+    const actorNameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+    let actorName = actorNameRes.rows[0]?.full_name;
+    if (!actorName) {
+        const ist = await db.query('SELECT full_name FROM internal_staff WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+        actorName = ist.rows[0]?.full_name || 'Admin';
+    }
+
+    const fail = (status, message) => Object.assign(new Error(message), { httpStatus: status });
+    const client = await db.pool.connect();
+    let result;
+    try {
+        await client.query('BEGIN');
+
+        // Same lock order as createStaffPayout / voidStaffPayout.
+        const profileRes = await client.query(
+            `SELECT full_name, COALESCE(current_earnings, 0) AS current_earnings
+             FROM staff_profiles WHERE staff_profile_id = $1 FOR UPDATE`,
+            [staff_profile_id]
+        );
+        if (!profileRes.rows.length) throw fail(404, 'Staff profile not found');
+
+        const payoutRes = await client.query(
+            `SELECT * FROM staff_payments_tracking
+             WHERE staff_payment_id = $1 AND staff_profile_id = $2
+             FOR UPDATE`,
+            [staff_payment_id, staff_profile_id]
+        );
+        if (!payoutRes.rows.length) throw fail(404, 'Payout not found for this staff member');
+        const p = payoutRes.rows[0];
+        if (p.status === 'VOIDED') throw fail(409, 'This payout has been voided and can no longer be edited.');
+        if (p.status !== 'COMPLETED') throw fail(409, `Only paid payouts can be edited (this one is ${p.status}).`);
+
+        // ── work out the new values ──
+        const oldAmount = parseFloat(p.amount_paid);
+        const newAmount = body.amount !== undefined ? Math.round(parseFloat(body.amount) * 100) / 100 : oldAmount;
+        const newMethod = body.payment_method !== undefined ? body.payment_method : (p.payment_method || 'BANK_TRANSFER');
+
+        let newCompanyAccount;
+        if (newMethod === 'CASH') {
+            newCompanyAccount = await resolveBankAccountId('CASH', null);
+        } else if (body.company_bank_account_id !== undefined && body.company_bank_account_id !== '') {
+            newCompanyAccount = body.company_bank_account_id || null;
+        } else {
+            // Keep the old account, unless it was the petty-cash one used for a CASH payout.
+            newCompanyAccount = p.payment_method === 'CASH' ? null : p.company_bank_account_id;
+        }
+        if (newMethod === 'BANK_TRANSFER' && !newCompanyAccount) {
+            throw fail(400, 'Choose the company account the bank transfer was paid from.');
+        }
+        if (newCompanyAccount && String(newCompanyAccount) !== String(p.company_bank_account_id)) {
+            const acc = await client.query('SELECT account_id FROM bank_accounts WHERE account_id = $1', [newCompanyAccount]);
+            if (!acc.rows.length) throw fail(400, 'Company account not found');
+        }
+
+        let newStaffAccount = p.staff_bank_account_id;
+        if (body.staff_bank_account_id !== undefined) {
+            newStaffAccount = body.staff_bank_account_id || null;
+            if (newStaffAccount && String(newStaffAccount) !== String(p.staff_bank_account_id)) {
+                const sAcc = await client.query(
+                    'SELECT 1 FROM staff_bank_accounts WHERE staff_bank_account_id = $1 AND staff_profile_id = $2',
+                    [newStaffAccount, staff_profile_id]
+                );
+                if (!sAcc.rows.length) throw fail(400, "That bank account doesn't belong to this staff member");
+            }
+        }
+
+        const newRef = body.reference_number !== undefined ? (String(body.reference_number || '').trim() || null) : p.reference_number;
+        const newNotes = body.notes !== undefined ? (String(body.notes || '').trim() || null) : p.notes;
+
+        // Date: only move the timestamp when the day actually changes.
+        const oldDay = _colomboDay(p.paid_at).iso;
+        let newPaidAt = p.paid_at;
+        const dateChanged = !!parsedDate.paymentDate && parsedDate.paymentDate !== oldDay;
+        if (dateChanged) newPaidAt = parsedDate.ledgerTimestamp || new Date();
+
+        const changes = {};
+        const note = (k, from, to) => { if (String(from ?? '') !== String(to ?? '')) changes[k] = { from: from ?? null, to: to ?? null }; };
+        note('amount', oldAmount.toFixed(2), newAmount.toFixed(2));
+        note('payment_method', p.payment_method, newMethod);
+        note('company_bank_account_id', p.company_bank_account_id, newCompanyAccount);
+        note('staff_bank_account_id', p.staff_bank_account_id, newStaffAccount);
+        note('reference_number', p.reference_number, newRef);
+        note('notes', p.notes, newNotes);
+        if (dateChanged) changes.payment_date = { from: oldDay, to: parsedDate.paymentDate };
+        if (!Object.keys(changes).length) throw fail(400, 'Nothing was changed.');
+
+        // ── balances ──
+        const delta = Math.round((newAmount - oldAmount) * 100) / 100;
+        const earningsBefore = parseFloat(profileRes.rows[0].current_earnings);
+        if (delta > 0 && delta > earningsBefore) {
+            throw fail(400, `The increase (Rs. ${delta.toLocaleString('en-US')}) is more than this staff member's outstanding balance (Rs. ${earningsBefore.toLocaleString('en-US')}).`);
+        }
+        const earningsAfter = Math.round((earningsBefore - delta) * 100) / 100;
+
+        if (delta !== 0) {
+            await client.query(
+                `UPDATE staff_profiles SET current_earnings = $1 WHERE staff_profile_id = $2`,
+                [earningsAfter.toFixed(2), staff_profile_id]
+            );
+            // Same rule as recording a payout: floor at 0 unless the wallet is already negative.
+            await client.query(
+                `UPDATE staff_wallet SET balance = CASE WHEN balance < 0 THEN balance - $1 ELSE GREATEST(balance - $1, 0) END, updated_at = NOW() WHERE staff_profile_id = $2`,
+                [delta, staff_profile_id]
+            );
+            await client.query(
+                `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
+                 VALUES ($1, $2, $3, 'PAYOUT_EDITED', $4, NOW())`,
+                [staff_profile_id, delta > 0 ? 'DEBIT' : 'CREDIT', Math.abs(delta), p.staff_payment_id]
+            );
+        }
+
+        // ── ledger row (drives bank / petty-cash balances and money-out reports) ──
+        if (p.transaction_id) {
+            await client.query(
+                `UPDATE transactions
+                 SET amount = $2, payment_method = $3, bank_account_id = $4, reference_number = $5,
+                     created_at = COALESCE($6, created_at),
+                     original_amount = CASE WHEN amount <> $2 THEN COALESCE(original_amount, amount) ELSE original_amount END,
+                     edited_at = NOW(), edited_by = $7, edited_by_name = $8, edit_reason = $9,
+                     edit_count = edit_count + 1
+                 WHERE transaction_id = $1 AND category = 'STAFF_SALARY_PAID'`,
+                [p.transaction_id, newAmount, newMethod, newCompanyAccount, newRef, dateChanged ? newPaidAt : null, req.user.user_id, actorName, trimmedReason]
+            );
+        }
+
+        // ── payout record ──
+        await client.query(
+            `UPDATE staff_payments_tracking
+             SET amount_paid = $2, payment_method = $3, company_bank_account_id = $4, staff_bank_account_id = $5,
+                 reference_number = $6, notes = $7, paid_at = COALESCE($8, paid_at),
+                 original_amount = CASE WHEN amount_paid <> $2 THEN COALESCE(original_amount, amount_paid) ELSE original_amount END,
+                 edited_at = NOW(), edited_by = $9, edited_by_name = $10, edit_reason = $11,
+                 edit_count = edit_count + 1
+             WHERE staff_payment_id = $1`,
+            [p.staff_payment_id, newAmount, newMethod, newCompanyAccount, newStaffAccount, newRef, newNotes, dateChanged ? newPaidAt : null,
+             req.user.user_id, actorName, trimmedReason]
+        );
+
+        await client.query('COMMIT');
+        result = { p, newAmount, newMethod, newRef, newNotes, newPaidAt, delta, earningsBefore, earningsAfter, changes, staffName: profileRes.rows[0].full_name };
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+        if (error.httpStatus) return res.status(error.httpStatus).json({ status: 'error', message: error.message });
+        console.error('editStaffPayout Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while editing payout' });
+    } finally {
+        client.release();
+    }
+
+    const { p, newAmount, newMethod, newRef, newNotes, newPaidAt, delta, earningsBefore, earningsAfter, changes, staffName } = result;
+
+    try {
+        await logActivity({
+            actorUserId: req.user.user_id,
+            actorName,
+            actorRole: _extractActorRole(req.user?.role),
+            actionType: 'STAFF_PAYOUT_EDITED',
+            entityType: 'STAFF_PAYOUT',
+            entityId: String(p.staff_payment_id),
+            details: {
+                staff_profile_id,
+                staff_name: staffName,
+                transaction_id: p.transaction_id,
+                changes,
+                reason: trimmedReason,
+                earnings_before: earningsBefore,
+                earnings_after: earningsAfter,
+            },
+        });
+    } catch (logErr) {
+        console.error('Activity log failed (editStaffPayout):', logErr.message);
+    }
+
+    // Regenerate the salary sheet (for the month the payout now falls in) so Resend
+    // sends the corrected figures. Not sent to the staff member here.
+    const day = _colomboDay(newPaidAt);
+    let sheetRegenerated = true;
+    try {
+        await _sendSalaryPayoutNotifications(
+            staff_profile_id, newAmount, newMethod, newRef, newNotes, p.staff_payment_id,
+            { year: day.year, month: day.month }, false, newPaidAt
+        );
+    } catch (pdfErr) {
+        sheetRegenerated = false;
+        console.error('[Salary Sheet] regenerate after editStaffPayout failed:', pdfErr.message);
+    }
+
+    return res.status(200).json({
+        status: 'success',
+        message: sheetRegenerated ? 'Payout updated' : 'Payout updated, but the salary sheet could not be regenerated',
+        data: {
+            staff_payment_id: p.staff_payment_id,
+            amount: newAmount,
+            difference: delta,
+            earnings_after: earningsAfter,
+            changes,
+            sheet_regenerated: sheetRegenerated,
+        },
+    });
 };
 
 // Apply a manual deduction to a staff member's earnings and wallet
@@ -4792,9 +5052,11 @@ exports.bulkStaffPayouts = async (req, res) => {
                 console.error('Activity log failed (bulkStaffPayouts):', logErr.message);
             }
 
-            const _now = new Date();
-            const _bulkMonthYear = { year: _now.getFullYear(), month: _now.getMonth() + 1 };
-            _sendSalaryPayoutNotifications(staff_profile_id, payoutAmount, payment_method || 'BANK_TRANSFER', reference_number, notes, bulkStaffPaymentId, _bulkMonthYear, true)
+            // The sheet covers the month the payout is dated in (a backdated payout
+            // shows that month's figures, not the current month's).
+            const _sheetDay = _colomboDay(ledgerTimestamp || new Date());
+            const _bulkMonthYear = { year: _sheetDay.year, month: _sheetDay.month };
+            _sendSalaryPayoutNotifications(staff_profile_id, payoutAmount, payment_method || 'BANK_TRANSFER', reference_number, notes, bulkStaffPaymentId, _bulkMonthYear, true, ledgerTimestamp)
                 .catch(err => console.error('[Salary Notification] bulkStaffPayouts:', err.message));
 
             results.push({ staff_profile_id, status: 'success', transaction_id });

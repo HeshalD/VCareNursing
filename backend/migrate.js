@@ -789,6 +789,20 @@ async function runMigration() {
       ADD COLUMN IF NOT EXISTS voided_transaction_id UUID;
     `);
 
+    // Edited payouts (STAFF_PAYOUT_EDIT): amount / date / method / accounts /
+    // reference / notes are changed in place, with the same "Edited" marker the
+    // transactions table carries (original_amount is the figure first recorded,
+    // set on the first edit only). The linked STAFF_SALARY_PAID row is edited too.
+    await db.query(`
+      ALTER TABLE staff_payments_tracking
+      ADD COLUMN IF NOT EXISTS original_amount NUMERIC(12,2),
+      ADD COLUMN IF NOT EXISTS edited_at TIMESTAMP WITH TIME ZONE,
+      ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(user_id),
+      ADD COLUMN IF NOT EXISTS edited_by_name VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS edit_reason TEXT,
+      ADD COLUMN IF NOT EXISTS edit_count INTEGER NOT NULL DEFAULT 0;
+    `);
+
     await db.query(`
       CREATE INDEX IF NOT EXISTS idx_staff_payments_staff_profile_id
       ON staff_payments_tracking(staff_profile_id);

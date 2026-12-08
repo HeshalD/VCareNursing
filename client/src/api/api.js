@@ -557,6 +557,11 @@ class ApiClient {
     return this.request(`/quotes/request/${requestId}`);
   }
 
+  async listQuotations(params = {}) {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    return this.request(`/quotes/list${qs ? `?${qs}` : ''}`);
+  }
+
   async getServiceRequestQuoteList(requestId) {
     return this.request(`/quotes/request/${requestId}/list`);
   }
@@ -1406,10 +1411,10 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
-  async revokeStaffSalaryRange(staffProfileId, { dates, from, to, reason, password }) {
+  async revokeStaffSalaryRange(staffProfileId, { dates, from, to, reason, password, attendance_ids }) {
     return this.request(`/staff/${staffProfileId}/salary-days/revoke`, {
       method: 'POST',
-      body: JSON.stringify({ dates, from, to, reason, password }),
+      body: JSON.stringify({ dates, from, to, reason, password, attendance_ids }),
     });
   }
 
@@ -1434,6 +1439,15 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff/${staffProfileId}/payouts/${staffPaymentId}/void`, {
       method: 'POST',
       body: JSON.stringify({ reason, password }),
+    });
+  }
+
+  // changes: any of amount, payment_date, payment_method, company_bank_account_id,
+  // staff_bank_account_id, reference_number, notes — plus reason and password.
+  async editStaffPayout(staffProfileId, staffPaymentId, changes) {
+    return this.request(`/staff/${staffProfileId}/payouts/${staffPaymentId}/edit`, {
+      method: 'POST',
+      body: JSON.stringify(changes),
     });
   }
 

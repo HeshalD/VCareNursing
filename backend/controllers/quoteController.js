@@ -192,7 +192,8 @@ exports.getQuotesByRequest = async (req, res) => {
                            'description', li.description,
                            'quantity', li.quantity,
                            'unit_price', li.unit_price,
-                           'amount', li.amount
+                           'amount', li.amount,
+                           'is_registration_fee', COALESCE(li.is_registration_fee, false)
                        ) ORDER BY li.sort_order)
                        FROM quote_line_items li
                        WHERE li.quote_id = q.quote_id
@@ -212,6 +213,131 @@ exports.getQuotesByRequest = async (req, res) => {
     } catch (error) {
         console.error('Get Quotes By Request Error:', error);
         res.status(500).json({ message: 'Failed to fetch quotes for request' });
+    }
+};
+
+// Paged, filtered and sorted quotation list for the admin Quotations page. Payment status, the
+// effective quote status and the totals are worked out in SQL with the same rules as the client's
+// computeQuoteVM (0.01 tolerance; any payment means ACCEPTED), so counts and sums cover the whole
+// filtered set and not just the rows of the current page.
+//   GET /quotes/list?page=1&page_size=25&sort=date|total|rem&dir=asc|desc&search=&payment=&invoice=&quote_status=&from=&to=
+exports.listQuotations = async (req, res) => {
+    try {
+        const { lineItemDuplicateSql } = require('./invoiceController');
+        const pageSize = Math.min(Math.max(parseInt(req.query.page_size, 10) || 25, 1), 500);
+        const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+        const sortCol = { date: 'created_at', total: 'total', rem: 'rem' }[req.query.sort] || 'created_at';
+        const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
+        const payment = ['UNPAID', 'PART', 'FULL', 'OVER'].includes(req.query.payment) ? req.query.payment : null;
+        const invoice = ['INV', 'NOT'].includes(req.query.invoice) ? req.query.invoice : null;
+        const quoteStatus = ['SENT', 'ACCEPTED', 'REJECTED'].includes(req.query.quote_status) ? req.query.quote_status : null;
+        const search = (req.query.search || '').trim();
+        const from = /^\d{4}-\d{2}-\d{2}/.test(req.query.from || '') ? req.query.from : null;
+        const to = /^\d{4}-\d{2}-\d{2}/.test(req.query.to || '') ? req.query.to : null;
+
+        // Everything except the payment/invoice filters: those two are also faceted (counted) below.
+        const baseParams = [from, to, quoteStatus, search ? `%${search}%` : null];
+        const baseWhere = `
+            ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
+            AND ($2::timestamptz IS NULL OR created_at < $2::timestamptz)
+            AND ($3::text IS NULL OR effective_status = $3)
+            AND ($4::text IS NULL OR search_text ILIKE $4)`;
+
+        const cte = `
+            WITH q AS (
+                SELECT q.quote_id, q.request_id, q.estimate_number, q.status, q.created_at, q.invoice_code,
+                       s.client_id, s.payer_name, s.payer_mobile, s.service_type,
+                       COALESCE((SELECT NULLIF(CONCAT_WS(' ', NULLIF(pph.honorific, ''), pph.full_name), '') FROM patient_profiles pph WHERE pph.patient_id = s.patient_id), s.patient_name) AS patient_name,
+                       cp.honorific AS client_honorific,
+                       pq.quote_id AS product_quote_id,
+                       COALESCE(q.total_amount, 0) AS total_amount,
+                       COALESCE(pq.total_amount, 0) + COALESCE((
+                           SELECT SUM(pli.deposit_amount) FROM quote_line_items pli
+                           WHERE pli.quote_id = pq.quote_id AND pli.rental_billing_type IS NOT NULL AND pli.deposit_amount > 0
+                       ), 0) AS product_total,
+                       COALESCE((
+                           SELECT SUM(i.amount) FROM invoices i
+                           WHERE i.quote_id = pq.quote_id AND i.status = 'PAID' AND NOT ${lineItemDuplicateSql('i')}
+                       ), 0) AS product_paid,
+                       COALESCE((
+                           SELECT SUM(pt.amount_received) FROM payment_tracking pt
+                           WHERE pt.quote_id = q.quote_id AND pt.status = 'VERIFIED'
+                       ), 0) AS total_paid
+                FROM quotations q
+                JOIN service_requests sr ON sr.request_id = q.request_id
+                JOIN quote_parties s ON s.quote_id = q.quote_id
+                LEFT JOIN client_profiles cp ON s.client_id = cp.client_profile_id
+                LEFT JOIN quotations pq ON pq.linked_quote_id = q.quote_id AND pq.quote_type = 'PRODUCT'
+            ),
+            c AS (
+                SELECT q.*,
+                       (total_amount + product_total) AS total,
+                       (total_paid + product_paid) AS paid,
+                       GREATEST(total_amount + product_total - total_paid - product_paid, 0) AS rem,
+                       CASE
+                           WHEN total_paid + product_paid > total_amount + product_total + 0.01 THEN 'OVER'
+                           WHEN total_paid + product_paid <= 0.01 THEN 'UNPAID'
+                           WHEN ABS(total_paid + product_paid - total_amount - product_total) <= 0.01 THEN 'FULL'
+                           ELSE 'PART'
+                       END AS pay_status,
+                       CASE WHEN total_paid + product_paid > 0.005 THEN 'ACCEPTED' ELSE COALESCE(status, 'SENT') END AS effective_status,
+                       (invoice_code IS NOT NULL AND invoice_code <> '') AS has_invoice,
+                       CONCAT_WS(' ', estimate_number, payer_name, patient_name, payer_mobile, service_type) AS search_text
+                FROM q
+            )`;
+
+        const [facetRes, pageRes] = await Promise.all([
+            // One row per (payment status, invoiced?) over the base set: gives every filter count and,
+            // after applying the active payment/invoice filters, the summary figures.
+            db.query(`${cte}
+                SELECT pay_status, has_invoice, COUNT(*)::int AS n,
+                       COALESCE(SUM(total), 0) AS total, COALESCE(SUM(paid), 0) AS paid, COALESCE(SUM(rem), 0) AS rem,
+                       COUNT(*) FILTER (WHERE rem > 0.01)::int AS with_balance
+                FROM c WHERE ${baseWhere}
+                GROUP BY pay_status, has_invoice`, baseParams),
+            db.query(`${cte}
+                SELECT c.*, (
+                           SELECT COALESCE(json_agg(json_build_object(
+                               'line_item_id', li.line_item_id, 'item_type', li.item_type, 'description', li.description,
+                               'quantity', li.quantity, 'unit_price', li.unit_price, 'amount', li.amount,
+                               'is_registration_fee', COALESCE(li.is_registration_fee, false)
+                           ) ORDER BY li.sort_order), '[]')
+                           FROM quote_line_items li WHERE li.quote_id = c.quote_id
+                       ) AS line_items
+                FROM c
+                WHERE ${baseWhere}
+                  AND ($5::text IS NULL OR pay_status = $5)
+                  AND ($6::text IS NULL OR (CASE WHEN $6 = 'INV' THEN has_invoice ELSE NOT has_invoice END))
+                ORDER BY ${sortCol} ${dir}, quote_id ${dir}
+                LIMIT $7 OFFSET $8`, [...baseParams, payment, invoice, pageSize, (page - 1) * pageSize]),
+        ]);
+
+        const facets = facetRes.rows.map((r) => ({
+            pay_status: r.pay_status,
+            has_invoice: r.has_invoice,
+            n: r.n,
+            total: parseFloat(r.total) || 0,
+            paid: parseFloat(r.paid) || 0,
+            rem: parseFloat(r.rem) || 0,
+            with_balance: r.with_balance,
+        }));
+        const inScope = facets.filter((f) => (!payment || f.pay_status === payment) && (!invoice || (invoice === 'INV') === f.has_invoice));
+        const sum = (k) => inScope.reduce((n, f) => n + f[k], 0);
+
+        res.status(200).json({
+            status: 'success',
+            data: pageRes.rows,
+            facets,
+            summary: {
+                count: sum('n'), total: sum('total'), paid: sum('paid'), rem: sum('rem'), with_balance: sum('with_balance'),
+                over: inScope.filter((f) => f.pay_status === 'OVER').reduce((n, f) => n + f.n, 0),
+            },
+            page,
+            page_size: pageSize,
+        });
+    } catch (error) {
+        console.error('List Quotations Error:', error);
+        res.status(500).json({ message: 'Failed to fetch quotations' });
     }
 };
 

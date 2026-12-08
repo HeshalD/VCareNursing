@@ -157,6 +157,10 @@ const PERMISSIONS = {
   // removes it from the company account's ledger. Password-confirmed. Super admin only
   // until granted on the Permissions page (deliberately in no role template).
   STAFF_PAYOUT_VOID:           { label: 'Void Recorded Staff Payout (returns amount to earnings)', module: 'User Management', entity: 'Staff Payout', verb: 'Void Payout', category: 'action' },
+  // Editing a recorded payout (amount, date, method, accounts, reference, notes) moves
+  // the difference between the staff member's earnings and the company account.
+  // Password-confirmed. Super admin by default; grant on the Permissions page.
+  STAFF_PAYOUT_EDIT:           { label: 'Edit Recorded Staff Payout (amount, date, method, accounts)', module: 'User Management', entity: 'Staff Payout', verb: 'Edit Payout', category: 'action' },
   STAFF_APPLY_DEDUCTION:       { label: 'Apply Staff Deduction',           module: 'User Management', entity: 'Staff Payout',            verb: 'Apply Deduction', category: 'action' },
   STAFF_APPLY_BONUS:           { label: 'Apply Staff Bonus',                module: 'User Management', entity: 'Staff Payout',            verb: 'Apply Bonus',   category: 'action' },
   STAFF_ADD_BANK_ACCOUNT:      { label: 'Add Staff Bank Account',           module: 'User Management', entity: 'Staff Bank Account',      verb: 'Add',          category: 'action' },
