@@ -16,6 +16,7 @@ const fmtDate = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('e
 const fmtShort = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'; };
 const fmtTime = (v) => { const d = toDate(v); return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''; };
 const isoDay = (v) => { const d = toDate(v); if (!d) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const fmtDay = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }) : '—'; };
 const monthKey = (v) => isoDay(v).slice(0, 7);
 const monthLabel = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 const humanize = (v) => { const s = String(v || '').replace(/_/g, ' ').toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : '—'; };
@@ -122,6 +123,9 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
  * when given (STAFF_PAYOUT_VOID); returns the amount to the staff member's earnings.
  * onEditPayout (staffPaymentId, changes) => Promise — shown in the details drawer only when given
  * (STAFF_PAYOUT_EDIT). `changes` holds only the changed fields plus reason and password.
+ * onLoadUnpaidDays () => Promise<{ outstanding, days: [{ date, booking_codes, amount, full_amount,
+ * partly_paid }], other_amount }> — when given, the Record payout drawer opens with a work-day
+ * range picker that fills the amount and sets payoutForm.period_from / period_to.
  */
 export default function StaffPayoutsTab({
   payoutsSummary = null, overviewPayoutSummary = {}, currentEarnings = 0,
@@ -130,7 +134,9 @@ export default function StaffPayoutsTab({
   submitting = false, submitError = '', submitSuccess = '',
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
+  onLoadUnpaidDays = null,
 }) {
+  const [unpaid, setUnpaid] = useState({ loading: false, data: null, error: '' });
   const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
   const [voidForm, setVoidForm] = useState(emptyVoid);
   const emptyEdit = { open: false, initial: null, values: {}, reason: '', password: '', submitting: false, error: '' };
@@ -197,9 +203,50 @@ export default function StaffPayoutsTab({
 
   // ── record payout drawer ──
   const set = (field, value) => onFieldChange(field)({ target: { value } });
-  const openRecord = () => { setDetailId(null); setStep('form'); setAmountError(''); setMoreOpen(false); setNeedPrefill(true); setRecOpen(true); };
+  // ── work-day range picker ──
+  const unpaidDays = unpaid.data?.days || [];
+  const otherAmount = num(unpaid.data?.other_amount);
+  const pFrom = payoutForm.period_from || '';
+  const pTo = payoutForm.period_to || '';
+  const hasRange = !!(pFrom && pTo);
+  const inRange = (d) => hasRange && d >= pFrom && d <= pTo;
+  const rangeDays = unpaidDays.filter(d => inRange(d.date));
+  const rangeTotal = Math.round(rangeDays.reduce((n, d) => n + num(d.amount), 0) * 100) / 100;
+  const skippedBefore = hasRange ? unpaidDays.filter(d => d.date < pFrom) : [];
+  const skippedBeforeTotal = skippedBefore.reduce((n, d) => n + num(d.amount), 0);
+  const applyRange = (from, to) => {
+    if (!from || !to) { set('period_from', ''); set('period_to', ''); return; }
+    const [a, b] = from <= to ? [from, to] : [to, from];
+    const total = unpaidDays.filter(d => d.date >= a && d.date <= b).reduce((n, d) => n + num(d.amount), 0);
+    set('period_from', a); set('period_to', b);
+    set('amount', String(Math.round(total * 100) / 100));
+    setAmountError('');
+  };
+  // Clicking a day extends the range to it (or moves the start back to it).
+  const clickDay = (date) => {
+    if (!hasRange) applyRange(date, date);
+    else if (date < pFrom) applyRange(date, pTo);
+    else applyRange(pFrom, date);
+  };
+  const lastMonthEnd = (() => { const d = new Date(); d.setDate(0); return isoDay(d); })();
+  const loadUnpaid = async () => {
+    if (!onLoadUnpaidDays) return;
+    setUnpaid({ loading: true, data: null, error: '' });
+    try {
+      const data = await onLoadUnpaidDays();
+      setUnpaid({ loading: false, data, error: '' });
+      const days = data?.days || [];
+      if (days.length) {
+        const from = days[0].date, to = days[days.length - 1].date;
+        set('period_from', from); set('period_to', to);
+        set('amount', String(Math.round(days.reduce((n, d) => n + num(d.amount), 0) * 100) / 100));
+      }
+    } catch (e) { setUnpaid({ loading: false, data: null, error: e?.message || 'Could not load the unpaid days.' }); }
+  };
+
+  const openRecord = () => { setDetailId(null); setStep('form'); setAmountError(''); setMoreOpen(false); setNeedPrefill(true); setRecOpen(true); loadUnpaid(); };
   const closeRecord = () => { setRecOpen(false); setStep('form'); setAmountError(''); };
-  const resetForm = () => { onReset(); setAmountError(''); setNeedPrefill(true); };
+  const resetForm = () => { onReset(); setAmountError(''); setNeedPrefill(true); loadUnpaid(); };
 
   // Prefill (on open and after Reset): outstanding amount, single accounts preselected.
   useEffect(() => {
@@ -539,6 +586,9 @@ export default function StaffPayoutsTab({
                 <div><Cap>Method</Cap>{humanize(detail.payment_method)}</div>
                 <div><Cap>Recorded by</Cap>{detail.paid_by_name || detail.paid_by_email || '—'}</div>
                 <div><Cap>Reference</Cap>{detail.reference_number || '—'}</div>
+                {detail.period_from && (
+                  <div className="col-span-2"><Cap>For work days</Cap>{fmtDate(detail.period_from)}{detail.period_to && detail.period_to !== detail.period_from ? ` – ${fmtDate(detail.period_to)}` : ''}</div>
+                )}
               </div>
               <div className="overflow-hidden rounded-lg border border-slate-200">
                 <div className="border-b border-slate-100 px-3.5 py-3"><Cap>From (company)</Cap><b className="text-slate-900">{cLabel || '—'}</b></div>
@@ -606,6 +656,81 @@ export default function StaffPayoutsTab({
         )}
         {step === 'form' ? (
           <>
+            {onLoadUnpaidDays && (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-slate-600">Paying for work days</span>
+                  {hasRange && <Btn tone="ghost" className="h-7 px-2" onClick={() => applyRange('', '')}>Clear</Btn>}
+                </div>
+                {unpaid.loading ? <Skeleton className="mt-1.5 h-32" /> : unpaid.error ? (
+                  <div className="mt-1.5 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{unpaid.error} <button type="button" className="font-semibold underline" onClick={loadUnpaid}>Retry</button></div>
+                ) : unpaidDays.length === 0 ? (
+                  <div className="mt-1.5 rounded-md bg-slate-50 px-3 py-2 text-[13px] text-slate-500">No unpaid work days.</div>
+                ) : (
+                  <>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="period-from" className="text-xs text-slate-500">From</label>
+                        <select id="period-from" value={pFrom} onChange={(e) => applyRange(e.target.value, pTo || e.target.value)} className={`${FIELD} mt-1`}>
+                          {!pFrom && <option value="">Select…</option>}
+                          {unpaidDays.map(d => <option key={d.date} value={d.date}>{fmtDay(d.date)} · {fmtNum(d.amount)}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="period-to" className="text-xs text-slate-500">To</label>
+                        <select id="period-to" value={pTo} onChange={(e) => applyRange(pFrom || e.target.value, e.target.value)} className={`${FIELD} mt-1`}>
+                          {!pTo && <option value="">Select…</option>}
+                          {unpaidDays.map(d => <option key={d.date} value={d.date}>{fmtDay(d.date)} · {fmtNum(d.amount)}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Chip on={hasRange && pFrom === unpaidDays[0].date && pTo === unpaidDays[unpaidDays.length - 1].date}
+                        onClick={() => applyRange(unpaidDays[0].date, unpaidDays[unpaidDays.length - 1].date)}>All unpaid</Chip>
+                      {unpaidDays[0].date <= lastMonthEnd && unpaidDays[unpaidDays.length - 1].date > lastMonthEnd && (() => {
+                        const lastIn = [...unpaidDays].reverse().find(d => d.date <= lastMonthEnd).date;
+                        return (
+                          <Chip on={hasRange && pFrom === unpaidDays[0].date && pTo === lastIn} onClick={() => applyRange(unpaidDays[0].date, lastIn)}>
+                            Up to end of {monthLabel(lastMonthEnd.slice(0, 7)).split(' ')[0]}
+                          </Chip>
+                        );
+                      })()}
+                    </div>
+                    <div className="mt-2.5 max-h-60 overflow-y-auto rounded-lg border border-slate-200" role="list" aria-label="Unpaid work days">
+                      {unpaidDays.map(d => {
+                        const on = inRange(d.date);
+                        return (
+                          <button key={d.date} type="button" role="listitem" onClick={() => clickDay(d.date)} aria-pressed={on}
+                            className={`flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${on ? 'bg-blue-50' : 'bg-white hover:bg-slate-50'}`}>
+                            <span className="flex items-center gap-2">
+                              <span className={`flex h-4 w-4 flex-none items-center justify-center rounded border ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'}`}>{on && <Check className="h-3 w-3" aria-hidden="true" />}</span>
+                              <span>
+                                <span className={`text-sm ${on ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{fmtDay(d.date)}</span>
+                                {d.booking_codes && <span className="ml-2 text-xs text-slate-400">{d.booking_codes}</span>}
+                                {d.partly_paid && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">rest of {fmtNum(d.full_amount)}</span>}
+                              </span>
+                            </span>
+                            <span className="tabular-nums text-sm font-semibold">{fmtNum(d.amount)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[13px]">
+                      <span className="text-slate-500">{hasRange ? `${rangeDays.length} day${rangeDays.length !== 1 ? 's' : ''} selected · click a day to extend the range` : 'Pick a range, or click days in the list'}</span>
+                      {hasRange && <b className="tabular-nums text-slate-900">{rs(rangeTotal)}</b>}
+                    </div>
+                    {skippedBefore.length > 0 && (
+                      <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">
+                        {skippedBefore.length} earlier unpaid day{skippedBefore.length !== 1 ? 's' : ''} ({rs(skippedBeforeTotal)}, from {fmtShort(skippedBefore[0].date)}) are not in this range. The balance is paid oldest-first, so this money will settle those days first.
+                      </div>
+                    )}
+                    {otherAmount > 0 && (
+                      <div className="mt-2 text-[13px] text-slate-500">Also outstanding, not tied to a work day (bonus / adjustments): {rs(otherAmount)}.</div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <div>
               <label htmlFor="payout-amount" className="text-[13px] font-semibold text-slate-600">Amount (LKR)</label>
               <input id="payout-amount" data-autofocus type="number" min="0" step="0.01" value={payoutForm.amount ?? ''} onWheel={(e) => e.target.blur()}
@@ -618,6 +743,11 @@ export default function StaffPayoutsTab({
               {amountError && <div className="mt-1 text-[13px] text-red-700">{amountError}</div>}
               {amount > outstanding && amount > 0 && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">This is {rs(amount - outstanding)} more than the outstanding balance.</div>}
               {dup && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">A payout of this amount is already recorded for this date.</div>}
+              {hasRange && amount > 0 && Math.abs(amount - rangeTotal) >= 0.005 && (
+                <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">
+                  This doesn't match the selected days ({rs(rangeTotal)}). <button type="button" className="font-semibold underline" onClick={() => { set('amount', String(rangeTotal)); setAmountError(''); }}>Use {rs(rangeTotal)}</button>
+                </div>
+              )}
             </div>
             <div>
               <label htmlFor="payout-date" className="text-[13px] font-semibold text-slate-600">Payment date</label>
@@ -659,6 +789,11 @@ export default function StaffPayoutsTab({
               <Cap>You are recording</Cap>
               <div className="mt-0.5 text-[28px] font-bold tabular-nums">{rs(amount)}</div>
               <div className="text-[13px] text-slate-500">on {fmtDate(payoutForm.payment_date)}</div>
+              {hasRange && (
+                <div className="mt-2 text-[13px] text-slate-700">
+                  For work days <b>{fmtDate(pFrom)}</b>{pTo !== pFrom && <> – <b>{fmtDate(pTo)}</b></>} · {rangeDays.length} day{rangeDays.length !== 1 ? 's' : ''}
+                </div>
+              )}
             </div>
             <div className="overflow-hidden rounded-lg border border-slate-200">
               <div className="border-b border-slate-100 px-3.5 py-3"><Cap>From</Cap><b className="text-slate-900">{comp ? [companyLabel(comp).main, companyLabel(comp).line].filter(Boolean).join(' · ') : '—'}</b></div>

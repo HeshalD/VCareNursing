@@ -428,6 +428,13 @@ router.get(
 );
 
 router.get(
+  '/:staff_profile_id/payouts/unpaid-days',
+  protect,
+  requirePermission('VIEW_USER_MANAGEMENT'),
+  staffController.getUnpaidSalaryDays
+);
+
+router.get(
   '/:staff_profile_id/payouts',
   protect,
   requirePermission('VIEW_USER_MANAGEMENT'),

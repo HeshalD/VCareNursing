@@ -618,6 +618,7 @@ const StaffDetailPageV2 = () => {
   const [payoutForm, setPayoutForm] = useState({
     amount: '', company_bank_account_id: '', staff_bank_account_id: '',
     payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(),
+    period_from: '', period_to: '',
   });
   const [bankModal, setBankModal] = useState({
     isOpen: false, mode: 'add', editing: null,
@@ -1081,9 +1082,11 @@ const StaffDetailPageV2 = () => {
         reference_number: payoutForm.reference_number,
         notes: payoutForm.notes,
         payment_date: payoutForm.payment_date || null,
+        period_from: payoutForm.period_from || null,
+        period_to: payoutForm.period_to || null,
       }));
       setPayoutSubmitSuccess('Payout recorded successfully.');
-      setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO() });
+      setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(), period_from: '', period_to: '' });
       await loadPage();
     } catch (err) {
       setPayoutSubmitError(err?.message || 'Failed to record payout');
@@ -2156,7 +2159,8 @@ const StaffDetailPageV2 = () => {
       bankAccounts={bankAccounts}
       onFieldChange={handlePayoutFieldChange}
       onSubmit={submitPayout}
-      onReset={() => setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO() })}
+      onReset={() => setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(), period_from: '', period_to: '' })}
+      onLoadUnpaidDays={() => runAdminRequest(() => apiClient.getStaffUnpaidSalaryDays(staffProfileId)).then(r => r?.data || null)}
       submitting={payoutSubmitting}
       submitError={payoutSubmitError}
       submitSuccess={payoutSubmitSuccess}

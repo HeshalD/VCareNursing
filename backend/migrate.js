@@ -803,6 +803,14 @@ async function runMigration() {
       ADD COLUMN IF NOT EXISTS edit_count INTEGER NOT NULL DEFAULT 0;
     `);
 
+    // Work days a payout was recorded for (picked in the Record payout drawer).
+    // Informational: balances stay one running total, paid oldest-first.
+    await db.query(`
+      ALTER TABLE staff_payments_tracking
+      ADD COLUMN IF NOT EXISTS period_from DATE,
+      ADD COLUMN IF NOT EXISTS period_to DATE;
+    `);
+
     await db.query(`
       CREATE INDEX IF NOT EXISTS idx_staff_payments_staff_profile_id
       ON staff_payments_tracking(staff_profile_id);

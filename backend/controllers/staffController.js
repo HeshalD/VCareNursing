@@ -5,7 +5,7 @@ const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
 const { sendSms } = require('../utils/sms');
 const { logActivity } = require('../utils/activityLogger');
-const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal } = require('../services/salaryLedger');
+const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal, getUnpaidSalaryDays } = require('../services/salaryLedger');
 const { transactionEditColumns } = require('../utils/editedAmount');
 const { generateAndUploadSalarySheet } = require('../utils/salaryPdf');
 const { creditRecruiterForStaff } = require('../services/recruiterService');
@@ -1024,7 +1024,8 @@ exports.getPayouts = async (req, res) => {
                          spt.company_bank_account_id, ba.account_nickname as company_account_name,
                          spt.staff_bank_account_id, spt.paid_at, spt.status, spt.created_at,
                          spt.voided_at, spt.voided_by_name, spt.void_reason,
-                         spt.original_amount, spt.edited_at, spt.edited_by_name, spt.edit_reason, spt.edit_count
+                         spt.original_amount, spt.edited_at, spt.edited_by_name, spt.edit_reason, spt.edit_count,
+                         spt.period_from::text AS period_from, spt.period_to::text AS period_to
             FROM staff_payments_tracking spt
             LEFT JOIN users u ON spt.paid_by = u.user_id
             LEFT JOIN internal_staff ist ON ist.user_id = spt.paid_by
@@ -1057,6 +1058,19 @@ exports.getPayouts = async (req, res) => {
 };
 
 // Payouts summary: all-time paid, paid this month, outstanding
+// GET /staff/:staff_profile_id/payouts/unpaid-days — the work days behind the outstanding
+// balance, for the date-range picker in the Record payout drawer.
+exports.getUnpaidSalaryDays = async (req, res) => {
+    try {
+        const data = await getUnpaidSalaryDays(db, req.params.staff_profile_id);
+        if (!data) return res.status(404).json({ status: 'error', message: 'Staff not found' });
+        return res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        console.error('getUnpaidSalaryDays Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while fetching unpaid days' });
+    }
+};
+
 exports.getPayoutsSummary = async (req, res) => {
     const { staff_profile_id } = req.params;
 
@@ -2037,10 +2051,18 @@ exports.createStaffPayout = async (req, res) => {
             notes,
             month_year,
             payment_date,
+            period_from,
+            period_to,
         } = req.body;
 
         if (!amount || isNaN(amount) || Number(amount) <= 0) {
             return res.status(400).json({ status: 'error', message: 'Invalid amount' });
+        }
+
+        // Optional work-day range the payout is for (both or neither).
+        const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+        if ((period_from || period_to) && !(isDay(period_from) && isDay(period_to) && period_from <= period_to)) {
+            return res.status(400).json({ status: 'error', message: 'period_from and period_to must both be dates (YYYY-MM-DD), from on or before to' });
         }
 
         const parsedDate = parsePaymentDate(payment_date);
@@ -2103,10 +2125,10 @@ exports.createStaffPayout = async (req, res) => {
 
             // Insert into staff_payments_tracking for audit
             const insertPayment = await client.query(
-                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW())
+                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date, $12::date)
                  RETURNING staff_payment_id`,
-                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp]
+                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null]
             );
             const staffPaymentId = insertPayment.rows[0].staff_payment_id;
 
@@ -2123,7 +2145,7 @@ exports.createStaffPayout = async (req, res) => {
                     actionType: 'STAFF_PAYOUT_CREATED',
                     entityType: 'STAFF_PAYOUT',
                     entityId: String(transaction_id),
-                    details: { staff_profile_id, amount: payoutAmount, payment_method: payment_method || null },
+                    details: { staff_profile_id, amount: payoutAmount, payment_method: payment_method || null, period_from: period_from || null, period_to: period_to || null },
                 });
             } catch (logErr) {
                 console.error('Activity log failed (createStaffPayout):', logErr.message);

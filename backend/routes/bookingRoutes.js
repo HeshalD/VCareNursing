@@ -265,6 +265,8 @@ router.patch('/:booking_id/rates', protect, requirePermission('BOOKING_UPDATE_RA
 // Move a SHIFT_BASED booking's start date earlier (super admin by default). Moves no money.
 router.get('/:booking_id/start-date/preview', protect, requirePermission('BOOKING_CHANGE_START_DATE'), coordinatorLock, bookingController.previewStartDate);
 router.patch('/:booking_id/start-date', protect, requirePermission('BOOKING_CHANGE_START_DATE'), coordinatorLock, bookingController.changeStartDate);
+router.post('/:booking_id/handoff-move/preview', protect, requirePermission('BOOKING_MOVE_HANDOFF'), coordinatorLock, bookingController.previewHandoffMove);
+router.post('/:booking_id/handoff-move', protect, requirePermission('BOOKING_MOVE_HANDOFF'), coordinatorLock, bookingController.moveHandoff);
 // Not-started bookings (PENDING, staff still scheduled): move the start date to today or later.
 router.get('/:booking_id/scheduled-start/preview', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, bookingController.previewScheduledStart);
 router.patch('/:booking_id/scheduled-start', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, complaintLink('START_DATE_CHANGE', cl.scheduledStart), bookingController.changeScheduledStart);

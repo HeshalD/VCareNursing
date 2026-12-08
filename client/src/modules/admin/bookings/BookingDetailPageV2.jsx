@@ -4568,6 +4568,19 @@ const BookingDetailPageV2 = () => {
               bookingStart={bookingSummary.start_date ? localDateISO(new Date(bookingSummary.start_date)) : null}
               bookingEnd={(bookingSummary.actual_end_time || bookingSummary.scheduled_end_time) ? localDateISO(new Date(bookingSummary.actual_end_time || bookingSummary.scheduled_end_time)) : null}
               pausedRanges={allocationPausedRanges}
+              showHandoffLine={isLiveIn}
+              canMoveHandoffs={isLiveIn && hasPermission('BOOKING_MOVE_HANDOFF')}
+              onPreviewHandoff={async (payload) => {
+                apiClient.setToken(adminToken);
+                const res = await apiClient.previewHandoffMove(bookingId, payload);
+                return res?.data;
+              }}
+              onMoveHandoff={async (payload) => {
+                apiClient.setToken(adminToken);
+                const res = await apiClient.moveHandoff(bookingId, payload);
+                await Promise.all([fetchDetail(), fetchDailyRecords()]);
+                return res;
+              }}
             />
           )}
 

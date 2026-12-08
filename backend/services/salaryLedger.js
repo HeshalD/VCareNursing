@@ -103,4 +103,45 @@ const getSalaryEarnedTotal = async (db, staff_profile_id) => {
   return res.rows[0].total_earned;
 };
 
-module.exports = { SALARY_LEDGER_VIEW_SQL, getSalaryEarnedTotal, getSalaryBreakdown, getSalaryEarnedBefore };
+// The work days the outstanding balance (current_earnings) is made of. Payouts are not tied to
+// days, so the balance is treated as paid oldest-first: the unpaid days are the most recent
+// days whose net salary adds up to the balance. The oldest of them can be partly paid.
+// Whatever the days don't explain (bonuses, deductions, advances) is returned as other_amount.
+const getUnpaidSalaryDays = async (db, staff_profile_id) => {
+  const balRes = await db.query(
+    `SELECT COALESCE(current_earnings, 0) AS outstanding FROM staff_profiles WHERE staff_profile_id = $1`,
+    [staff_profile_id]);
+  if (!balRes.rows.length) return null;
+  const outstanding = Number(balRes.rows[0].outstanding);
+
+  const dayRes = await db.query(`
+    SELECT l.work_date::text AS date, SUM(l.signed_amount) AS amount,
+           STRING_AGG(DISTINCT b.booking_code, ', ') AS booking_codes
+    FROM staff_salary_ledger l
+    LEFT JOIN bookings b ON b.booking_id = l.booking_id
+    WHERE l.staff_profile_id = $1 AND l.status::text = 'COMPLETED'
+    GROUP BY l.work_date
+    HAVING SUM(l.signed_amount) > 0
+    ORDER BY l.work_date DESC`, [staff_profile_id]);
+
+  const cents = (n) => Math.round(Number(n) * 100);
+  let remaining = cents(outstanding);
+  const days = [];
+  for (const row of dayRes.rows) {
+    if (remaining <= 0) break;
+    const full = cents(row.amount);
+    const unpaid = Math.min(full, remaining);
+    days.push({
+      date: row.date,
+      booking_codes: row.booking_codes || null,
+      amount: unpaid / 100,
+      full_amount: full / 100,
+      partly_paid: unpaid < full,
+    });
+    remaining -= unpaid;
+  }
+  days.reverse();
+  return { outstanding, days, other_amount: Math.max(remaining, 0) / 100 };
+};
+
+module.exports = { SALARY_LEDGER_VIEW_SQL, getSalaryEarnedTotal, getSalaryBreakdown, getSalaryEarnedBefore, getUnpaidSalaryDays };

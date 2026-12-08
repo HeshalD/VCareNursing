@@ -361,6 +361,9 @@ const PERMISSIONS = {
   BOOKING_CHANGE_START_DATE:   { label: 'Correct Booking Start Date',       module: 'Bookings', entity: 'Booking', verb: 'Correct Start Date',    category: 'action' },
   // Re-dating a booking that has not started yet (staff still scheduled). Moves no money.
   BOOKING_CHANGE_SCHEDULED_START: { label: 'Change Start Date of Not-Started Booking', module: 'Bookings', entity: 'Booking', verb: 'Change Start Date', category: 'action' },
+  // Moving a recorded live-in swap to another day. Reverses/pays staff for the days that
+  // change hands. Super admin only until granted on the Permissions page; in no role template.
+  BOOKING_MOVE_HANDOFF:        { label: 'Move a Staff Swap to Another Day', module: 'Bookings', entity: 'Staff Assignment', verb: 'Move Swap Date', category: 'action' },
   LEDGER_HEALTH_MANAGE:        { label: 'Run Ledger Health Check & Acknowledge Findings', module: 'Ledger Health', entity: 'Ledger Health', verb: 'Run / Acknowledge', category: 'action' },
 };
 

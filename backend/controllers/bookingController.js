@@ -51,6 +51,7 @@ const { applyRegistrationChoice } = require('../services/regFeeAdminAction');
 const { isServiceDay } = require('../services/repeatDays');
 const { previewStartDateChange, applyStartDateChange } = require('../services/bookingStartDate');
 const { previewScheduledStartChange, applyScheduledStartChange } = require('../services/bookingScheduledStart');
+const { previewHandoffMove, applyHandoffMove } = require('../services/handoffMove');
 const { FORCE_MANUAL_FOR_SWAP_SQL, restoreAutoInvoicingIfSwapResolved } = require('../services/invoicingMode');
 
 function extractActorRole(role) {
@@ -6414,6 +6415,93 @@ exports.changeStartDate = async (req, res) => {
         if (error.statusCode) return res.status(error.statusCode).json({ status: 'error', message: error.message });
         console.error('changeStartDate error:', error);
         res.status(500).json({ status: 'error', message: 'Failed to change the start date' });
+    } finally {
+        client.release();
+    }
+};
+
+/**
+ * @route   POST /api/bookings/:booking_id/handoff-move/preview
+ * @desc    Read-only: what moving a LIVE_IN swap (handoff) to another day would do to
+ *          staff pay, and anything that blocks it. See services/handoffMove.js.
+ * @access  Private (BOOKING_MOVE_HANDOFF)
+ * @body    incoming_assignment_id, new_date, new_time?, handoff_pay? { outgoing, incoming }
+ */
+exports.previewHandoffMove = async (req, res) => {
+    try {
+        const { incoming_assignment_id, new_date, new_time, handoff_pay } = req.body || {};
+        const data = await previewHandoffMove(db, {
+            booking_id: req.params.booking_id, incoming_assignment_id, new_date, new_time, handoff_pay,
+        });
+        res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        console.error('previewHandoffMove error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to check the swap move' });
+    }
+};
+
+/**
+ * @route   POST /api/bookings/:booking_id/handoff-move
+ * @desc    Moves a LIVE_IN swap to another day: re-dates both assignments, sets the handoff
+ *          times and re-settles staff pay for every day in between, in one transaction.
+ *          Client invoices are not touched.
+ * @access  Private (BOOKING_MOVE_HANDOFF)
+ * @body    incoming_assignment_id, new_date, new_time?, handoff_pay?, expected_old_date, reason
+ */
+exports.moveHandoff = async (req, res) => {
+    const { booking_id } = req.params;
+    const { incoming_assignment_id, new_date, new_time, handoff_pay, expected_old_date, reason } = req.body || {};
+    if (!reason || reason.trim().length < 3) {
+        return res.status(400).json({ status: 'error', message: 'A reason is required' });
+    }
+    if (!expected_old_date) {
+        return res.status(400).json({ status: 'error', message: 'expected_old_date is required' });
+    }
+
+    const client = await db.pool.connect();
+    try {
+        const actorName = await getActorName(req.user?.user_id);
+        await client.query('BEGIN');
+        const result = await applyHandoffMove(client, {
+            booking_id, incoming_assignment_id, new_date, new_time, handoff_pay, expected_old_date,
+            reason: reason.trim(), deciderUserId: req.user?.user_id, deciderName: actorName,
+        });
+        await client.query('COMMIT');
+
+        const { outgoing, incoming, old_date, new_time: time } = result.handoff;
+        logActivity({
+            actorUserId: req.user?.user_id,
+            actorName,
+            actorRole: extractActorRole(req.user?.role),
+            actionType: 'STAFF_HANDOFF_MOVED',
+            entityType: 'BOOKING',
+            entityId: String(booking_id),
+            details: {
+                booking_id,
+                booking_code: result.booking.booking_code,
+                outgoing: { assignment_id: outgoing.assignment_id, staff_code: outgoing.staff_code, name: outgoing.name },
+                incoming: { assignment_id: incoming.assignment_id, staff_code: incoming.staff_code, name: incoming.name },
+                from: old_date,
+                to: new_date,
+                handoff_time: time,
+                handoff_pay: result.handoff_pay,
+                reason: reason.trim(),
+                staff_totals: result.staff_totals,
+                days: result.applied,
+            },
+        }).catch((err) => console.error('Activity log failed (moveHandoff):', err.message));
+
+        res.status(200).json({
+            status: 'success',
+            message: `Swap moved from ${old_date} to ${new_date}. ${outgoing.name} → ${incoming.name} at ${time}.`,
+            data: { from: old_date, to: new_date, staff_totals: result.staff_totals },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.statusCode) return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        console.error('moveHandoff error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to move the swap' });
     } finally {
         client.release();
     }

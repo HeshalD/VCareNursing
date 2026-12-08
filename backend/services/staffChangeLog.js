@@ -26,7 +26,7 @@ const ACTION_LABEL = {
 
 async function buildAllocationHistory(db, booking) {
     const booking_id = booking.booking_id;
-    const [asgRes, swapRes, actRes, payRes, endLogRes] = await Promise.all([
+    const [asgRes, swapRes, actRes, payRes, endLogRes, movedRes] = await Promise.all([
         db.query(
             `SELECT bsa.assignment_id, bsa.booking_id, bsa.staff_profile_id, bsa.daily_rate,
                     bsa.service_start_date, bsa.service_start_time, bsa.assigned_hours,
@@ -82,6 +82,13 @@ async function buildAllocationHistory(db, booking) {
             `SELECT actor_name, created_at, details->>'assignment_id' AS assignment_id
              FROM activity_log
              WHERE action_type = 'STAFF_ASSIGNMENT_ENDED' AND entity_type = 'BOOKING' AND entity_id = $1`,
+            [String(booking_id)]
+        ).catch(() => ({ rows: [] })),
+        // Swaps moved to another day afterwards (services/handoffMove.js).
+        db.query(
+            `SELECT log_id, actor_name, created_at, details
+             FROM activity_log
+             WHERE action_type = 'STAFF_HANDOFF_MOVED' AND entity_type = 'BOOKING' AND entity_id = $1`,
             [String(booking_id)]
         ).catch(() => ({ rows: [] })),
     ]);
@@ -235,6 +242,16 @@ async function buildAllocationHistory(db, booking) {
             shift_label: null, reason: x.reason || null,
             initiated_by: x.created_by_name || null, mode: 'SCHEDULED',
             action_status: x.status, out_time: null, in_time: null,
+        });
+    }
+
+    for (const m of movedRes.rows) {
+        const d = m.details || {};
+        events.push({
+            id: `moved-${m.log_id || m.created_at}`, type: 'SWAP_MOVED', effective_date: d.to || null,
+            recorded_at: m.created_at, from_staff: d.outgoing?.name || null, to_staff: d.incoming?.name || null,
+            shift_label: null, reason: `Moved from ${d.from || '?'} to ${d.to || '?'}${d.reason ? ` — ${d.reason}` : ''}`,
+            initiated_by: m.actor_name || null, mode: 'BACKDATED', out_time: null, in_time: null,
         });
     }
 

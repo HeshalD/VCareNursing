@@ -1428,6 +1428,11 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(url);
   }
 
+  // Work days behind the outstanding balance (oldest-first), for the payout date-range picker.
+  async getStaffUnpaidSalaryDays(staffProfileId) {
+    return this.request(`/staff/${staffProfileId}/payouts/unpaid-days`);
+  }
+
   async createStaffPayout(staffProfileId, payoutData) {
     return this.request(`/staff/${staffProfileId}/payouts`, {
       method: 'POST',
@@ -2361,6 +2366,23 @@ Add the registration fee to the quotation, or settle it from the client page.`);
   async changeBookingStartDate(bookingId, payload) {
     return this.request(`/bookings/${bookingId}/start-date`, {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Live-in swap: what moving it to another day would do to staff pay, and any blocks.
+  // Body: { incoming_assignment_id, new_date, new_time?, handoff_pay?: { outgoing, incoming } }.
+  async previewHandoffMove(bookingId, payload) {
+    return this.request(`/bookings/${bookingId}/handoff-move/preview`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Moves a live-in swap to another day. Body: preview body + { expected_old_date, reason }.
+  async moveHandoff(bookingId, payload) {
+    return this.request(`/bookings/${bookingId}/handoff-move`, {
+      method: 'POST',
       body: JSON.stringify(payload),
     });
   }

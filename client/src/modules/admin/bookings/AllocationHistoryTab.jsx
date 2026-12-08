@@ -9,6 +9,7 @@ import {
   ATTENDANCE_STATUS_LABELS, SALARY_STATUS_LABELS,
 } from './dayDisplay';
 import { END_REASON_LABEL, CHANGE_TYPE_LABEL, CHANGE_MODE_LABEL } from './allocationHistoryModel';
+import HandoffTimeline from './HandoffTimeline';
 
 // ── small helpers ───────────────────────────────────────────────────────────
 const parseISO = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -64,6 +65,9 @@ const PAY_TONE = (s) => (s === 'PAID' ? 'ok' : s === 'PENDING' ? 'warn' : s === 
  * @param loading           show skeleton blocks
  * @param bookingCode, bookingStart, bookingEnd   header subtitle + coverage range (ISO dates)
  * @param pausedRanges      [{ start, end|null }] ISO dates — not counted as uncovered in the coverage bar
+ * @param showHandoffLine   show the live-in staff swap line (HandoffTimeline)
+ * @param canMoveHandoffs   may swaps be dragged / re-dated (BOOKING_MOVE_HANDOFF)
+ * @param onPreviewHandoff, onMoveHandoff   (payload) => Promise — see HandoffTimeline
  */
 export default function AllocationHistoryTab({
   groups = [], totals = { paid: 0, pending: 0, paidDays: 0, staffCount: 0 }, changeLog = [],
@@ -72,6 +76,7 @@ export default function AllocationHistoryTab({
   // eslint-disable-next-line no-unused-vars -- used as a JSX component below
   StaffLink = PlainStaffLink, loading = false,
   bookingCode = null, bookingStart = null, bookingEnd = null, pausedRanges = [],
+  showHandoffLine = false, canMoveHandoffs = false, onPreviewHandoff, onMoveHandoff,
 }) {
   const rows = useMemo(() => groups.flatMap(g => g.rows), [groups]);
   const today = localDateISO();
@@ -365,6 +370,10 @@ export default function AllocationHistoryTab({
               </div>
             )}
           </div>
+
+          {showHandoffLine && (
+            <HandoffTimeline rows={rows} canMove={canMoveHandoffs} onPreview={onPreviewHandoff} onMove={onMoveHandoff} />
+          )}
 
           <div className="inline-flex w-fit gap-0.5 rounded-lg bg-slate-100 p-[3px]" role="tablist" aria-label="Allocation history views">
             {[['alloc', 'Assignments'], ['log', `Change log · ${changeLog.length}`]].map(([k, label]) => (
