@@ -1999,7 +1999,7 @@ const StaffDetailPageV2 = () => {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <MiniCard label="Total bookings" value={rows.length} />
           <MiniCard label="Days worked" value={totalDays} />
-          <MiniCard label="Active booking" value={<ClientLink id={currentAssignment.client_id}>{currentAssignment?.client_name || '—'}</ClientLink>} color="#1d4ed8" />
+          <MiniCard label="Active booking" value={<ClientLink id={currentAssignment?.client_id}>{currentAssignment?.client_name || '—'}</ClientLink>} color="#1d4ed8" />
           <MiniCard label="Avg per booking" value={rows.length ? formatMoney(avgSalary) : '—'} />
         </div>
         <Card>
