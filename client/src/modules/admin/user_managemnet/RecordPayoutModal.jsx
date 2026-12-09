@@ -337,6 +337,7 @@ export default function RecordPayoutModal({
     if (stage < 2) return '';
     if (needsReason && !rateReason.trim()) return 'Enter a reason for the rate change.';
     if ([...cleanBonuses, ...cleanDeductions].some(l => !(num(l.amount) > 0) || !String(l.reason || '').trim())) return 'Each bonus or deduction needs an amount and a reason.';
+    if ([...cleanBonuses, ...cleanDeductions].some(l => !/^\d{4}-\d{2}-\d{2}$/.test(l.date || '') || l.date > todayISO())) return 'Each bonus or deduction needs a date that is not in the future.';
     if (!(total > 0)) return 'The payout total must be more than zero.';
     if (selDays.some(d => d.status === 'UNDECIDED' && !(amountOf(d) > 0))) return 'Undecided days need an amount above zero to be confirmed.';
     if (stage < 3) return '';
@@ -365,8 +366,8 @@ export default function RecordPayoutModal({
         rate_reason: needsReason ? rateReason.trim() : undefined,
         assignment_rates: assignChanges.map(([assignment_id, daily_rate]) => ({ assignment_id, daily_rate: r2(daily_rate) })),
         include_carry: includeCarry && data.carry !== 0,
-        bonuses: cleanBonuses.map(l => ({ amount: r2(l.amount), reason: l.reason.trim() })),
-        deductions: cleanDeductions.map(l => ({ amount: r2(l.amount), reason: l.reason.trim() })),
+        bonuses: cleanBonuses.map(l => ({ amount: r2(l.amount), reason: l.reason.trim(), date: l.date })),
+        deductions: cleanDeductions.map(l => ({ amount: r2(l.amount), reason: l.reason.trim(), date: l.date })),
         rounding,
         expected_amount: total,
         payment_method: pay.method,
@@ -382,7 +383,7 @@ export default function RecordPayoutModal({
       const msg = e?.message || 'Failed to record the payout.';
       setError(msg);
       if (/day|balance|changed|already paid|reload/i.test(msg)) setStep('days');
-      else if (/reason|bonus|deduction|total must/i.test(msg)) setStep('adjust');
+      else if (/reason|bonus|deduction|date|total must/i.test(msg)) setStep('adjust');
       bodyRef.current?.scrollTo?.({ top: 0 });
     } finally {
       setSubmitting(false);
@@ -533,12 +534,13 @@ export default function RecordPayoutModal({
     <Card className="px-4 py-3.5">
       <div className="flex items-center justify-between gap-3">
         <div><div className="text-[15px] font-semibold text-slate-900">{title}</div><div className="text-[13px] text-slate-500">{list.length ? `${list.length} added` : sub}</div></div>
-        <Btn small onClick={() => setter(l => [...l, { amount: '', reason: '' }])}>+ Add {label}</Btn>
+        <Btn small onClick={() => setter(l => [...l, { amount: '', reason: '', date: todayISO() }])}>+ Add {label}</Btn>
       </div>
       {list.map((l, i) => (
-        <div key={i} className="mt-3 flex items-center gap-2">
+        <div key={i} className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="w-40"><DateInput aria-label={`${tone} date`} value={l.date || todayISO()} max={todayISO()} onChange={(e) => updateLine(setter, i, { date: e.target.value })} className={FIELD} required /></div>
           <input type="text" inputMode="decimal" aria-label={`${tone} amount`} placeholder="Rs." value={l.amount} onChange={(e) => updateLine(setter, i, { amount: digits(e.target.value) })} className={`${FIELD} w-32 text-right tabular-nums`} />
-          <input type="text" aria-label={`${tone} reason`} placeholder="Reason" value={l.reason} onChange={(e) => updateLine(setter, i, { reason: e.target.value })} className={FIELD} />
+          <input type="text" aria-label={`${tone} reason`} placeholder="Reason" value={l.reason} onChange={(e) => updateLine(setter, i, { reason: e.target.value })} className={`${FIELD} min-w-[160px] flex-1`} />
           <Btn tone="dangerGhost" small aria-label={`Remove ${label}`} onClick={() => removeLine(setter, i)}>Remove</Btn>
         </div>
       ))}

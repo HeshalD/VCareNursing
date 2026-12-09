@@ -234,7 +234,8 @@ exports.adminSearch = async (req, res) => {
   const term = String(req.query.q || '').trim().slice(0, MAX_QUERY_LENGTH);
   if (term.length < MIN_QUERY_LENGTH) return res.json({ query: term, groups: [] });
 
-  const lower = term.toLowerCase();
+  // Staff codes are stored as "EMP-0014"; accept "EMP0014" / "EMP 0014" too.
+  const lower = term.toLowerCase().replace(/^(emp)\s*-?\s*(\d+)$/, '$1-$2');
   const core = phoneCore(term);
   const params = [`%${escapeLike(lower)}%`, `${escapeLike(lower)}%`, lower, core ? `%${core}%` : null, GROUP_LIMIT];
 

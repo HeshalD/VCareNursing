@@ -1645,7 +1645,13 @@ exports.getAllStaff = async (req, res) => {
             // labeled against one), not just the primary/login one.
             const secondaryMatch = `COALESCE(sp.secondary_phone_numbers::text, '')`;
 
-            if (phoneVariant) {
+            // "EMP0014" / "EMP 0014" should find "EMP-0014"
+            const empMatch = trimmedSearch.match(/^emp\s*-?\s*(\d+)$/i);
+            if (empMatch) {
+                whereClause += ` AND (sp.staff_code ILIKE $${paramIndex} OR sp.full_name ILIKE $${paramIndex + 1})`;
+                queryParams.push(`%EMP-${empMatch[1]}%`, `%${trimmedSearch}%`);
+                paramIndex += 2;
+            } else if (phoneVariant) {
                 whereClause += ` AND (sp.full_name ILIKE $${paramIndex} OR u.mobile_number ILIKE $${paramIndex} OR sp.staff_code ILIKE $${paramIndex} OR sp.designation ILIKE $${paramIndex} OR ${secondaryMatch} ILIKE $${paramIndex} OR u.mobile_number ILIKE $${paramIndex + 1} OR ${secondaryMatch} ILIKE $${paramIndex + 1})`;
                 queryParams.push(`%${trimmedSearch}%`, `%${phoneVariant}%`);
                 paramIndex += 2;
@@ -2770,7 +2776,7 @@ exports.editStaffPayout = async (req, res) => {
 // Apply a manual deduction to a staff member's earnings and wallet
 exports.createStaffDeduction = async (req, res) => {
     const { staff_profile_id } = req.params;
-    const { amount, reason } = req.body;
+    const { amount, reason, date } = req.body;
 
     if (!amount || isNaN(amount) || Number(amount) <= 0) {
         return res.status(400).json({ status: 'error', message: 'Invalid amount' });
@@ -2778,6 +2784,10 @@ exports.createStaffDeduction = async (req, res) => {
     if (!reason || !String(reason).trim()) {
         return res.status(400).json({ status: 'error', message: 'Reason is required' });
     }
+
+    const parsedDate = parsePaymentDate(date);
+    if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error.replace('payment_date', 'date') });
+    const entryAt = parsedDate.ledgerTimestamp; // null = now
 
     const client = await db.pool.connect();
     try {
@@ -2821,16 +2831,16 @@ exports.createStaffDeduction = async (req, res) => {
 
         const insertTrans = await client.query(
             `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-             VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', NOW())
+             VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()))
              RETURNING transaction_id`,
-            [staff_profile_id, deductionAmount, trimmedReason, req.user.user_id]
+            [staff_profile_id, deductionAmount, trimmedReason, req.user.user_id, entryAt]
         );
         const transaction_id = insertTrans.rows[0].transaction_id;
 
         await client.query(
             `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
-             VALUES ($1, 'DEBIT', $2, 'MANUAL_DEDUCTION', $3, NOW())`,
-            [staff_profile_id, deductionAmount, transaction_id]
+             VALUES ($1, 'DEBIT', $2, 'MANUAL_DEDUCTION', $3, COALESCE($4::timestamptz, NOW()))`,
+            [staff_profile_id, deductionAmount, transaction_id, entryAt]
         );
 
         await client.query('COMMIT');
@@ -2924,7 +2934,7 @@ exports.getStaffDeductions = async (req, res) => {
 // Apply a manual bonus/salary increase to a staff member's earnings and wallet
 exports.createStaffBonus = async (req, res) => {
     const { staff_profile_id } = req.params;
-    const { amount, reason } = req.body;
+    const { amount, reason, date } = req.body;
 
     if (!amount || isNaN(amount) || Number(amount) <= 0) {
         return res.status(400).json({ status: 'error', message: 'Invalid amount' });
@@ -2932,6 +2942,10 @@ exports.createStaffBonus = async (req, res) => {
     if (!reason || !String(reason).trim()) {
         return res.status(400).json({ status: 'error', message: 'Reason is required' });
     }
+
+    const parsedDate = parsePaymentDate(date);
+    if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error.replace('payment_date', 'date') });
+    const entryAt = parsedDate.ledgerTimestamp; // null = now
 
     const client = await db.pool.connect();
     try {
@@ -2973,16 +2987,16 @@ exports.createStaffBonus = async (req, res) => {
 
         const insertTrans = await client.query(
             `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-             VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', NOW())
+             VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()))
              RETURNING transaction_id`,
-            [staff_profile_id, bonusAmount, trimmedReason, req.user.user_id]
+            [staff_profile_id, bonusAmount, trimmedReason, req.user.user_id, entryAt]
         );
         const transaction_id = insertTrans.rows[0].transaction_id;
 
         await client.query(
             `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
-             VALUES ($1, 'CREDIT', $2, 'MANUAL_BONUS', $3, NOW())`,
-            [staff_profile_id, bonusAmount, transaction_id]
+             VALUES ($1, 'CREDIT', $2, 'MANUAL_BONUS', $3, COALESCE($4::timestamptz, NOW()))`,
+            [staff_profile_id, bonusAmount, transaction_id, entryAt]
         );
 
         await client.query('COMMIT');
@@ -4701,6 +4715,12 @@ exports.getPublicStaffDirectory = async (req, res) => {
             params.push(`%${trimmed}%`);
             const p = params.length;
             let clause = `sp.full_name ILIKE $${p} OR sp.staff_code ILIKE $${p} OR u.mobile_number ILIKE $${p}`;
+            // "EMP0014" / "EMP 0014" should find "EMP-0014"
+            const empMatch = trimmed.match(/^emp\s*-?\s*(\d+)$/i);
+            if (empMatch) {
+                params.push(`%EMP-${empMatch[1]}%`);
+                clause += ` OR sp.staff_code ILIKE $${params.length}`;
+            }
             if (phoneVariant) {
                 params.push(`%${phoneVariant}%`);
                 clause += ` OR u.mobile_number ILIKE $${params.length}`;

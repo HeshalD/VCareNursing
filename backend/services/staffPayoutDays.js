@@ -24,6 +24,7 @@
 // happens in the caller's single transaction.
 
 const { correctSalaryAmount } = require('./amountCorrections');
+const { parsePaymentDate } = require('../utils/paymentDate');
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -263,7 +264,7 @@ async function runBackfill(executor) {
 
 // ── Ledger lines (no notifications) ──────────────────────────────────────────
 
-async function postBonusLine(client, { staffProfileId, amount, reason, userId }) {
+async function postBonusLine(client, { staffProfileId, amount, reason, userId, at = null }) {
   await client.query(
     `UPDATE staff_profiles SET current_earnings = COALESCE(current_earnings, 0) + $1 WHERE staff_profile_id = $2`,
     [amount, staffProfileId]
@@ -275,19 +276,19 @@ async function postBonusLine(client, { staffProfileId, amount, reason, userId })
   );
   const tx = await client.query(
     `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-     VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', NOW()) RETURNING transaction_id`,
-    [staffProfileId, amount, reason, userId]
+     VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW())) RETURNING transaction_id`,
+    [staffProfileId, amount, reason, userId, at]
   );
   const txId = tx.rows[0].transaction_id;
   await client.query(
     `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
-     VALUES ($1, 'CREDIT', $2, 'MANUAL_BONUS', $3, NOW())`,
-    [staffProfileId, amount, txId]
+     VALUES ($1, 'CREDIT', $2, 'MANUAL_BONUS', $3, COALESCE($4::timestamptz, NOW()))`,
+    [staffProfileId, amount, txId, at]
   );
   return txId;
 }
 
-async function postDeductionLine(client, { staffProfileId, amount, reason, userId }) {
+async function postDeductionLine(client, { staffProfileId, amount, reason, userId, at = null }) {
   // A deduction larger than the balance leaves it negative (recovered from later earnings),
   // same as the stand-alone deduction screen.
   await client.query(
@@ -301,14 +302,14 @@ async function postDeductionLine(client, { staffProfileId, amount, reason, userI
   );
   const tx = await client.query(
     `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-     VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', NOW()) RETURNING transaction_id`,
-    [staffProfileId, amount, reason, userId]
+     VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW())) RETURNING transaction_id`,
+    [staffProfileId, amount, reason, userId, at]
   );
   const txId = tx.rows[0].transaction_id;
   await client.query(
     `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
-     VALUES ($1, 'DEBIT', $2, 'MANUAL_DEDUCTION', $3, NOW())`,
-    [staffProfileId, amount, txId]
+     VALUES ($1, 'DEBIT', $2, 'MANUAL_DEDUCTION', $3, COALESCE($4::timestamptz, NOW()))`,
+    [staffProfileId, amount, txId, at]
   );
   return txId;
 }
@@ -436,7 +437,9 @@ async function recordPayoutByDays(client, ctx) {
     if (!(amount > 0)) throw fail(400, `Each ${kind.toLowerCase()} needs an amount above zero.`);
     if (!reason) throw fail(400, `Each ${kind.toLowerCase()} needs a reason.`);
     if (!allowed) throw fail(403, `You do not have permission to add a ${kind.toLowerCase()}.`);
-    return { kind, amount, reason };
+    const parsed = parsePaymentDate(l.date);
+    if (parsed.error) throw fail(400, `Each ${kind.toLowerCase()} date must be a valid date that is not in the future.`);
+    return { kind, amount, reason, at: parsed.ledgerTimestamp, date: parsed.paymentDate };
   });
   const bonusLines = cleanLines(bonuses, 'BONUS', can.bonus);
   const deductionLines = cleanLines(deductions, 'DEDUCTION', can.deduct);
@@ -458,17 +461,17 @@ async function recordPayoutByDays(client, ctx) {
   // ── 4. bonus / deduction / rounding lines ──
   const lineRows = [];
   for (const l of bonusLines) {
-    const txId = await postBonusLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId });
+    const txId = await postBonusLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at });
     lineRows.push({ kind: 'BONUS', amount: l.amount, reason: l.reason, txId });
   }
   for (const l of deductionLines) {
-    const txId = await postDeductionLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId });
+    const txId = await postDeductionLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at });
     lineRows.push({ kind: 'DEDUCTION', amount: -l.amount, reason: l.reason, txId });
   }
   if (roundingAmt !== 0) {
     const txId = roundingAmt > 0
-      ? await postBonusLine(client, { staffProfileId, amount: roundingAmt, reason: 'Rounding adjustment', userId: actor.userId })
-      : await postDeductionLine(client, { staffProfileId, amount: -roundingAmt, reason: 'Rounding adjustment', userId: actor.userId });
+      ? await postBonusLine(client, { staffProfileId, amount: roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null })
+      : await postDeductionLine(client, { staffProfileId, amount: -roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null });
     lineRows.push({ kind: 'ROUNDING', amount: roundingAmt, reason: 'Rounding adjustment', txId });
   }
   if (carryIncluded !== 0) {

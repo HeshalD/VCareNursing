@@ -3,7 +3,7 @@ import { MessageSquareWarning } from 'lucide-react';
 import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
 import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffComplaintsPanel';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
-import DateInput from '../../../components/common/DateInput';
+import DateInput, { todayISO } from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
 import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
@@ -647,7 +647,7 @@ const StaffDetailPageV2 = () => {
   const [requestLogs, setRequestLogs] = useState({});
   const [loadingLogs, setLoadingLogs] = useState({});
   const [deductions, setDeductions] = useState([]);
-  const [deductionForm, setDeductionForm] = useState({ amount: '', reason: '' });
+  const [deductionForm, setDeductionForm] = useState({ amount: '', reason: '', date: todayISO() });
   const [deductionSubmitting, setDeductionSubmitting] = useState(false);
   const [overAdvances, setOverAdvances] = useState([]);
   const [advanceEditTarget, setAdvanceEditTarget] = useState(null);
@@ -661,7 +661,7 @@ const StaffDetailPageV2 = () => {
   const [deductionError, setDeductionError] = useState('');
   const [deductionSuccess, setDeductionSuccess] = useState('');
   const [bonuses, setBonuses] = useState([]);
-  const [bonusForm, setBonusForm] = useState({ amount: '', reason: '' });
+  const [bonusForm, setBonusForm] = useState({ amount: '', reason: '', date: todayISO() });
   const [bonusSubmitting, setBonusSubmitting] = useState(false);
   const [bonusError, setBonusError] = useState('');
   const [bonusSuccess, setBonusSuccess] = useState('');
@@ -1092,10 +1092,10 @@ const StaffDetailPageV2 = () => {
     try {
       setDeductionSubmitting(true);
       await runAdminRequest(() => apiClient.createStaffDeduction(staffProfileId, {
-        amount: deductionForm.amount, reason: deductionForm.reason,
+        amount: deductionForm.amount, reason: deductionForm.reason, date: deductionForm.date,
       }));
       setDeductionSuccess('Deduction applied. WhatsApp and SMS sent to staff member.');
-      setDeductionForm({ amount: '', reason: '' });
+      setDeductionForm({ amount: '', reason: '', date: todayISO() });
       await loadPage();
     } catch (err) {
       setDeductionError(err?.message || 'Failed to apply deduction');
@@ -1151,10 +1151,10 @@ const StaffDetailPageV2 = () => {
     try {
       setBonusSubmitting(true);
       await runAdminRequest(() => apiClient.createStaffBonus(staffProfileId, {
-        amount: bonusForm.amount, reason: bonusForm.reason,
+        amount: bonusForm.amount, reason: bonusForm.reason, date: bonusForm.date,
       }));
       setBonusSuccess('Bonus applied. WhatsApp and SMS sent to staff member.');
-      setBonusForm({ amount: '', reason: '' });
+      setBonusForm({ amount: '', reason: '', date: todayISO() });
       await loadPage();
     } catch (err) {
       setBonusError(err?.message || 'Failed to apply bonus');
@@ -2153,7 +2153,11 @@ const StaffDetailPageV2 = () => {
           <CardHead title="Apply deduction" sub="Deducts from earnings. A WhatsApp message and SMS are sent automatically." />
           <CardBody>
             <form onSubmit={submitDeduction}>
-              <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.5fr_auto] gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr_1.5fr_auto] gap-3 items-end">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
+                  <DateInput value={deductionForm.date} max={todayISO()} onChange={e => { setDeductionForm(f => ({ ...f, date: e.target.value })); setDeductionError(''); setDeductionSuccess(''); }} className={inputCls} required />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
                   <input
@@ -2368,7 +2372,11 @@ const StaffDetailPageV2 = () => {
           <CardHead title="Apply bonus" sub="Credits earnings. A WhatsApp message and SMS are sent automatically." />
           <CardBody>
             <form onSubmit={submitBonus}>
-              <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.5fr_auto] gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr_1.5fr_auto] gap-3 items-end">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
+                  <DateInput value={bonusForm.date} max={todayISO()} onChange={e => { setBonusForm(f => ({ ...f, date: e.target.value })); setBonusError(''); setBonusSuccess(''); }} className={inputCls} required />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
                   <input
