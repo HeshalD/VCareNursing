@@ -99,16 +99,17 @@ const FRESH_ROUND = { kind: 'none', step: 100, exact: '' };
  * @param loadDays            () => Promise<{ current_earnings, carry, awaiting_time_count, days: [...] }>
  * @param onSubmit            (payload) => Promise<{ data?: { staff_payment_id } }> — throws with a message on failure
  * @param onSendSheet         (staff_payment_id) => Promise — sends the salary sheet (optional)
+ * @param onSaveRates         ({ edits, assignment_rates, reason }) => Promise — saves rate changes now, without paying (optional)
  * @param companyBankAccounts [{ account_id, ... }], bankAccounts [{ staff_bank_account_id, ... }]
  * @param onAddBankAccount    () => void (optional)
  * @param can                 { rates, bonus, deduction } — what the admin may do inside the window
  */
 export default function RecordPayoutModal({
-  open, onClose, staffName = '', staffCode = '', loadDays, onSubmit, onSendSheet = null,
+  open, onClose, staffName = '', staffCode = '', loadDays, onSubmit, onSendSheet = null, onSaveRates = null,
   companyBankAccounts = [], bankAccounts = [], onAddBankAccount = null,
   can = { rates: false, bonus: false, deduction: false },
 }) {
-  const [data, setData] = useState({ loading: true, error: '', days: [], carry: 0, earnings: 0, awaiting: 0 });
+  const [data, setData] = useState({ loading: true, error: '', days: [], paidDays: [], carry: 0, earnings: 0, awaiting: 0 });
   const [step, setStep] = useState('days');
   const [selected, setSelected] = useState(() => new Set());
   const [lastClicked, setLastClicked] = useState(null);
@@ -129,6 +130,9 @@ export default function RecordPayoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [confirmRatesOpen, setConfirmRatesOpen] = useState(false);
+  const [savingRates, setSavingRates] = useState(false);
+  const [ratesSaved, setRatesSaved] = useState('');
   const [done, setDone] = useState(null);               // { total, n, date, paymentId }
   const [sheet, setSheet] = useState({ busy: false, msg: '' });
   const bodyRef = useRef(null);
@@ -139,13 +143,13 @@ export default function RecordPayoutModal({
     try {
       const res = await loadDays();
       const days = res?.days || [];
-      setData({ loading: false, error: '', days, carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
+      setData({ loading: false, error: '', days, paidDays: res?.paid_days || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
       // Default: pay everything already credited (matches "pay the full outstanding").
       setSelected(new Set(days.filter(d => d.status === 'CREDITED').map(d => d.attendance_id)));
       setLastClicked(null); setEdits({}); setAssignRates({});
       setRateOpen(false); setPicked(new Set()); setLastPicked(null); setRateInput(''); setRateFuture(false); setRateMsg(''); setRateReason('');
       setIncludeCarry(true); setBonuses([]); setDeductions([]); setRound(FRESH_ROUND);
-      setStep('days'); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false);
+      setStep('days'); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false); setConfirmRatesOpen(false); setRatesSaved('');
     } catch (e) {
       setData(d => ({ ...d, loading: false, error: e?.message || 'Could not load the days.' }));
     }
@@ -224,11 +228,11 @@ export default function RecordPayoutModal({
     if (!open) return undefined;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (discardOpen) setDiscardOpen(false); else requestClose();
+      if (confirmRatesOpen) { if (!savingRates) setConfirmRatesOpen(false); } else if (discardOpen) setDiscardOpen(false); else requestClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, discardOpen, requestClose]);
+  }, [open, discardOpen, confirmRatesOpen, savingRates, requestClose]);
 
   // ── step 1 actions ──
   const setMany = (ids, on) => { setSelected(prev => { const n = new Set(prev); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n; }); setError(''); };
@@ -277,7 +281,7 @@ export default function RecordPayoutModal({
         return next;
       });
     }
-    setPicked(new Set()); setLastPicked(null); setRateInput(''); setRateFuture(false); setRateMsg(''); setError('');
+    setPicked(new Set()); setLastPicked(null); setRateInput(''); setRateFuture(false); setRateMsg(''); setError(''); setRatesSaved('');
   };
   const changedDays = selDays.filter(isChanged);
   const appliedGroups = (() => {
@@ -288,6 +292,40 @@ export default function RecordPayoutModal({
   const futureChanges = assignChanges.map(([id, rate]) => ({ id, rate, bk: selDays.find(d => d.assignment_id === id)?.booking_code }));
   const undoGroup = (list) => setEdits(prev => { const n = { ...prev }; list.forEach(d => delete n[d.attendance_id]); return n; });
   const undoFuture = (id) => setAssignRates(prev => { const n = { ...prev }; delete n[id]; return n; });
+
+  // Rate changes that can be saved right now: credited days (undecided ones are fixed when paid).
+  const undecidedEdited = selDays.filter(d => d.status === 'UNDECIDED' && isChanged(d));
+  const hasSavableRates = !!onSaveRates && can.rates && (creditedChanged.length > 0 || assignChanges.length > 0);
+  const askSaveRates = () => {
+    if (!rateReason.trim()) { setError('Enter a reason for the rate change.'); return; }
+    setError(''); setConfirmRatesOpen(true);
+  };
+  const saveRates = async () => {
+    setSavingRates(true); setError('');
+    const savedIds = creditedChanged.map(d => d.attendance_id);
+    try {
+      await onSaveRates({
+        edits: creditedChanged.map(d => ({ attendance_id: d.attendance_id, new_amount: amountOf(d) })),
+        assignment_rates: assignChanges.map(([assignment_id, daily_rate]) => ({ assignment_id, daily_rate: r2(daily_rate) })),
+        reason: rateReason.trim(),
+      });
+      // Reload the days so the new amounts become the current rates; keep everything else as it is.
+      const res = await loadDays();
+      const fresh = res?.days || [];
+      const ids = new Set(fresh.map(d => d.attendance_id));
+      setData({ loading: false, error: '', days: fresh, paidDays: res?.paid_days || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
+      setSelected(prev => new Set([...prev].filter(id => ids.has(id))));
+      setEdits(prev => { const n = {}; Object.entries(prev).forEach(([k, v]) => { if (ids.has(k) && !savedIds.includes(k)) n[k] = v; }); return n; });
+      setAssignRates({}); setRateReason(''); setPicked(new Set()); setLastPicked(null); setRateMsg('');
+      setRatesSaved(`Rate changes saved${savedIds.length ? ` on ${plural(savedIds.length, 'day')}` : ''}${assignChanges.length ? `${savedIds.length ? ' and' : ''} for future days of ${plural(assignChanges.length, 'booking')}` : ''}. Nothing has been paid yet.`);
+      setConfirmRatesOpen(false);
+    } catch (e) {
+      setConfirmRatesOpen(false);
+      setError(e?.message || 'Could not save the rate changes.');
+    } finally {
+      setSavingRates(false);
+    }
+  };
 
   const updateLine = (setter, i, patch) => { setter(list => list.map((l, idx) => (idx === i ? { ...l, ...patch } : l))); setError(''); };
   const removeLine = (setter, i) => setter(list => list.filter((_, idx) => idx !== i));
@@ -371,13 +409,15 @@ export default function RecordPayoutModal({
   // ── calendar (step 1) ──
   const dayGroups = {};
   sortedDays.forEach(d => { const k = day10(d.service_date); (dayGroups[k] = dayGroups[k] || []).push(d); });
-  const monthKeys = [...new Set(sortedDays.map(d => monthOf(d.service_date)))];
+  const paidByDate = {};
+  data.paidDays.forEach(d => { const k = day10(d.service_date); (paidByDate[k] = paidByDate[k] || []).push(d); });
+  const monthKeys = [...new Set([...sortedDays, ...data.paidDays].map(d => monthOf(d.service_date)))].sort();
 
   const renderMonth = (key) => {
     const md = sortedDays.filter(d => monthOf(d.service_date) === key);
     const tickedHere = md.filter(d => selected.has(d.attendance_id));
     const sum = tickedHere.reduce((s, d) => s + amountOf(d), 0);
-    const allOn = tickedHere.length === md.length;
+    const allOn = md.length > 0 && tickedHere.length === md.length;
     const [y, m] = key.split('-').map(Number);
     const first = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
     const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -386,6 +426,18 @@ export default function RecordPayoutModal({
     for (let n = 1; n <= dim; n += 1) {
       const iso = `${key}-${String(n).padStart(2, '0')}`;
       const items = dayGroups[iso];
+      if (!items && paidByDate[iso]) {
+        const pd = paidByDate[iso];
+        cells.push(
+          <button key={iso} type="button" disabled aria-label={`${weekday(iso)} ${dLong(iso)}, ${pd.map(x => x.booking_code).join(' and ')}, already paid, ${rs(pd.reduce((s, x) => s + x.amount, 0))}`}
+            title="Already paid"
+            className="flex h-[58px] cursor-not-allowed flex-col justify-between rounded-lg border border-slate-200 bg-slate-100 px-2 py-1.5 text-left text-slate-400">
+            <span className="flex items-center gap-1.5 text-[13px] font-bold"><Dot color="#cbd5e1" size={7} />{n}</span>
+            <span className="text-xs tabular-nums">{fmtNum(pd.reduce((s, x) => s + x.amount, 0))} · paid</span>
+          </button>
+        );
+        continue;
+      }
       if (!items) {
         if (iso === todayIso) {
           cells.push(
@@ -420,8 +472,8 @@ export default function RecordPayoutModal({
       <div key={key} className="min-w-0">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div><span className="text-[15px] font-semibold text-slate-900">{monthLabel(key)}</span>
-            <span className="ml-2 text-[13px] text-slate-500">{tickedHere.length} of {md.length} ticked{tickedHere.length ? ` · ${rs(sum)}` : ''}</span></div>
-          <Btn tone="ghost" small onClick={() => setMany(md.map(d => d.attendance_id), !allOn)}>{allOn ? 'Clear month' : 'Select month'}</Btn>
+            <span className="ml-2 text-[13px] text-slate-500">{md.length ? `${tickedHere.length} of ${md.length} ticked${tickedHere.length ? ` · ${rs(sum)}` : ''}` : 'all paid'}</span></div>
+          {md.length > 0 && <Btn tone="ghost" small onClick={() => setMany(md.map(d => d.attendance_id), !allOn)}>{allOn ? 'Clear month' : 'Select month'}</Btn>}
         </div>
         <div className="mb-1 grid grid-cols-7 gap-1.5">{WEEKDAYS.map(w => <span key={w} className="text-center text-[11px] font-bold uppercase tracking-wide text-slate-500">{w}</span>)}</div>
         <div className="grid grid-cols-7 gap-1.5">{cells}</div>
@@ -452,6 +504,7 @@ export default function RecordPayoutModal({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
             {bookingCodes.map(code => <span key={code} className="inline-flex items-center gap-1.5"><Dot color={colorOf(code)} />{code}{bookingInfo[code].client ? ` · ${bookingInfo[code].client}` : ''}</span>)}
             {undecidedCount > 0 && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-amber-300 bg-amber-50" />Needs confirming (ticking confirms and pays it)</span>}
+            {data.paidDays.length > 0 && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-slate-200 bg-slate-100" />Already paid (can’t be changed)</span>}
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-slate-400 bg-slate-50" />No time logged yet</span>
           </div>
           <Card className="grid gap-6 p-4 lg:grid-cols-2">{monthKeys.map(renderMonth)}</Card>
@@ -563,8 +616,15 @@ export default function RecordPayoutModal({
                 <div><Label htmlFor="rate-reason">Reason for the rate changes (required)</Label>
                   <input id="rate-reason" type="text" value={rateReason} onChange={(e) => { setRateReason(e.target.value); setError(''); }} placeholder="e.g. Agreed a higher rate for night care this month" className={FIELD} /></div>
               )}
+              {hasSavableRates && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5">
+                  <div className="text-[13px] text-blue-900">Save these rate changes now, before paying. They update the staff calendar and everything else straight away.{undecidedEdited.length > 0 && ` (${plural(undecidedEdited.length, 'undecided day')} will keep the new amount until paid.)`}</div>
+                  <Btn tone="primary" onClick={askSaveRates}>Confirm rate changes</Btn>
+                </div>
+              )}
             </div>
           )}
+          {ratesSaved && <div role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-[13px] font-semibold text-emerald-800">{ratesSaved}</div>}
         </Card>
       )}
 
@@ -736,6 +796,24 @@ export default function RecordPayoutModal({
           </div>
         )}
       </div>
+
+      {confirmRatesOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4">
+          <div role="dialog" aria-modal="true" aria-label="Confirm rate changes" className="w-full max-w-[480px] rounded-xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <div className="text-lg font-semibold text-slate-900">Confirm these rate changes?</div>
+            <div className="mt-1 text-[13px] text-slate-500">They are saved right away and no payout is recorded. You can still pay afterwards.</div>
+            <ul className="mt-3 space-y-1 rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">
+              {appliedGroups.filter(g => g.list.some(d => d.status === 'CREDITED')).map(g => <li key={g.rate}><b className="tabular-nums">{rs(g.rate)}</b> per day · {plural(g.list.filter(d => d.status === 'CREDITED').length, 'day')} <span className="text-slate-500">({runs(g.list.filter(d => d.status === 'CREDITED')).map(x => `${rangeLabel(x.from, x.to)}${bookingCodes.length > 1 ? ` ${x.bk}` : ''}`).join(', ')})</span></li>)}
+              {futureChanges.map(f => <li key={f.id}>Future days for <b>{f.bk}</b> will use <b className="tabular-nums">{rs(f.rate)}</b></li>)}
+              <li className="text-slate-500">Reason: {rateReason}</li>
+            </ul>
+            <div className="mt-4 flex justify-end gap-2">
+              <Btn disabled={savingRates} onClick={() => setConfirmRatesOpen(false)}>Cancel</Btn>
+              <Btn tone="primary" disabled={savingRates} onClick={saveRates}>{savingRates && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{savingRates ? 'Saving…' : 'Yes, confirm changes'}</Btn>
+            </div>
+          </div>
+        </div>
+      )}
 
       {discardOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4">

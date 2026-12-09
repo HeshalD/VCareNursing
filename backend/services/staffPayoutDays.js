@@ -100,11 +100,35 @@ async function getPayoutDays(executor, staffProfileId) {
     edit_count: d.edit_count,
   }));
 
+  // Days already paid out, shown greyed on the calendar for context (not selectable). Only the
+  // months the unpaid days span, so an old staff member doesn't return years of history.
+  let paidDays = [];
+  if (days.length) {
+    const paidRes = await executor.query(
+      `SELECT a.attendance_id, a.service_date::text AS service_date, a.salary_amount,
+              a.paid_out_at, b.booking_code,
+              NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name
+       FROM staff_daily_attendance a
+       JOIN bookings b ON b.booking_id = a.booking_id
+       LEFT JOIN client_profiles c ON c.client_profile_id = b.client_id
+       WHERE a.staff_profile_id = $1 AND a.paid_out_at IS NOT NULL AND ${CREDITED_SQL}
+         AND a.service_date >= date_trunc('month', $2::date)
+         AND a.service_date < date_trunc('month', $3::date) + INTERVAL '1 month'
+       ORDER BY a.service_date ASC, b.booking_code ASC`,
+      [staffProfileId, days[0].service_date, days[days.length - 1].service_date]
+    );
+    paidDays = paidRes.rows.map((d) => ({
+      attendance_id: d.attendance_id, service_date: d.service_date, amount: round2(d.salary_amount),
+      booking_code: d.booking_code, client_name: d.client_name, paid_out_at: d.paid_out_at,
+    }));
+  }
+
   return {
     current_earnings: round2(s.earnings),
     carry: round2(Number(s.earnings) - Number(s.unsettled)),
     awaiting_time_count: s.awaiting_time,
     days,
+    paid_days: paidDays,
   };
 }
 
@@ -546,7 +570,65 @@ async function releasePayoutDaysAndLines(client, staffProfileId, staffPaymentId)
   }
 }
 
+/**
+ * Save rate changes on their own, without paying anything: the new amounts on credited, unpaid
+ * days (edited in place, with the "Edited" marker) and/or the staff rate going forward. One
+ * transaction. Undecided days are not touched (their amount is only fixed when they are paid).
+ *   edits: [{ attendance_id, new_amount }], assignmentRates: [{ assignment_id, daily_rate }]
+ */
+async function applyRateChanges(client, { staffProfileId, actor, can, edits = [], assignmentRates = [], reason }) {
+  if (!can.correct) throw fail(403, 'You do not have permission to change rates.');
+  if (!edits.length && !assignmentRates.length) throw fail(400, 'There are no rate changes to save.');
+  if (!reason || !String(reason).trim()) throw fail(400, 'Enter a reason for the rate change.');
+  const ids = edits.map((e) => e.attendance_id);
+  if (new Set(ids).size !== ids.length) throw fail(400, 'A day was listed twice.');
+
+  const prof = await client.query(`SELECT 1 FROM staff_profiles WHERE staff_profile_id = $1 FOR UPDATE`, [staffProfileId]);
+  if (!prof.rows.length) throw fail(404, 'Staff profile not found');
+
+  const rowsRes = ids.length ? await client.query(
+    `SELECT a.* FROM staff_daily_attendance a
+     WHERE a.attendance_id = ANY($1::uuid[]) AND a.staff_profile_id = $2 AND a.paid_out_at IS NULL
+     ORDER BY a.service_date FOR UPDATE`, [ids, staffProfileId]) : { rows: [] };
+  if (rowsRes.rows.length !== ids.length) {
+    throw fail(409, 'Some of these days were already paid or changed by someone else. Close this window and reopen it to reload the days.');
+  }
+  const rowById = new Map(rowsRes.rows.map((r) => [r.attendance_id, r]));
+
+  const changed = [];
+  for (const e of edits) {
+    const row = rowById.get(e.attendance_id);
+    const dateStr = String(row.service_date instanceof Date ? row.service_date.toISOString() : row.service_date).slice(0, 10);
+    const amount = round2(e.new_amount);
+    if (!Number.isFinite(amount) || amount < 0) throw fail(400, 'Amounts must be 0 or more.');
+    if (!(row.salary_status === 'PAID' && round2(row.salary_amount) > 0)) {
+      throw fail(409, `${dateStr} is not credited yet, so its amount can only be set when it is paid.`);
+    }
+    if (amount === round2(row.salary_amount)) continue;
+    const r = await correctSalaryAmount(client, {
+      booking_id: row.booking_id, attendance_id: row.attendance_id, new_amount: amount,
+      reason: String(reason).trim(), actorUserId: actor.userId, actorName: actor.name,
+    });
+    if (r.changed) changed.push({ date: dateStr, from: r.old_amount, to: r.new_amount });
+  }
+
+  const rateUpdates = [];
+  for (const u of assignmentRates) {
+    const rate = round2(u.daily_rate);
+    if (!(rate > 0)) throw fail(400, 'A staff rate must be more than zero.');
+    const before = await client.query(
+      `SELECT daily_rate FROM booking_staff_assignments WHERE assignment_id = $1 AND staff_profile_id = $2 FOR UPDATE`,
+      [u.assignment_id, staffProfileId]);
+    if (!before.rows.length) throw fail(400, 'That assignment does not belong to this staff member.');
+    if (round2(before.rows[0].daily_rate) !== rate) {
+      await client.query(`UPDATE booking_staff_assignments SET daily_rate = $1 WHERE assignment_id = $2`, [rate, u.assignment_id]);
+      rateUpdates.push({ assignment_id: u.assignment_id, from: round2(before.rows[0].daily_rate), to: rate });
+    }
+  }
+  return { changedDays: changed, rateUpdates };
+}
+
 module.exports = {
-  getPayoutDays, getPayoutBreakdown, recordPayoutByDays, settleDaysOldestFirst,
+  applyRateChanges, getPayoutDays, getPayoutBreakdown, recordPayoutByDays, settleDaysOldestFirst,
   backfillSettledDays, releasePayoutDaysAndLines, round2,
 };

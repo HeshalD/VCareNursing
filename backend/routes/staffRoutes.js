@@ -511,6 +511,15 @@ router.get(
   staffController.getPayoutDays
 );
 
+// Admin: save rate changes on unpaid days / going forward without paying (BOOKING_CORRECT_AMOUNT
+// is checked inside the handler).
+router.post(
+  '/:staff_profile_id/payout-days/rates',
+  protect,
+  requirePermission('STAFF_CREATE_PAYOUT'),
+  staffController.applyPayoutRateChanges
+);
+
 // Admin: Record a payout for the ticked days — with optional rate edits, day confirmations,
 // bonuses, deductions and rounding, all committed together. Rate / bonus / deduction /
 // confirm permissions are checked inside the handler.

@@ -2466,6 +2466,40 @@ exports.createStaffPayoutByDays = async (req, res) => {
     });
 };
 
+// POST /staff/:staff_profile_id/payout-days/rates — save rate changes (credited unpaid days and/or
+// the rate going forward) now, without recording a payout.
+exports.applyPayoutRateChanges = async (req, res) => {
+    const { staff_profile_id } = req.params;
+    const b = req.body || {};
+    const can = { correct: await userHasPermission(req.user, 'BOOKING_CORRECT_AMOUNT') };
+    const nameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+    let actorName = nameRes.rows[0]?.full_name;
+    if (!actorName) {
+        const ist = await db.query('SELECT full_name FROM internal_staff WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+        actorName = ist.rows[0]?.full_name || 'Admin';
+    }
+    const client = await db.pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await payoutDays.applyRateChanges(client, {
+            staffProfileId: staff_profile_id, actor: { userId: req.user.user_id, name: actorName }, can,
+            edits: Array.isArray(b.edits) ? b.edits : [],
+            assignmentRates: Array.isArray(b.assignment_rates) ? b.assignment_rates : [],
+            reason: b.reason,
+        });
+        await client.query('COMMIT');
+        return res.status(200).json({ status: 'success', message: 'Rate changes saved', data: result });
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+        const code = error.httpStatus || error.statusCode;
+        if (code) return res.status(code).json({ status: 'error', message: error.message });
+        console.error('applyPayoutRateChanges Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while saving rate changes' });
+    } finally {
+        client.release();
+    }
+};
+
 // 'YYYY-MM-DD' (and year/month) of a timestamp in Sri Lanka time, the business day.
 const _colomboDay = (ts) => {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' })

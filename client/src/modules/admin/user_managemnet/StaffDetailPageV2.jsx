@@ -1048,6 +1048,12 @@ const StaffDetailPageV2 = () => {
   // Record payout (RecordPayoutModal): the unpaid days it works from, and the payout itself.
   // The payout throws on failure so the window can show the message in place.
   const loadPayoutDays = () => runAdminRequest(() => apiClient.getStaffPayoutDays(staffProfileId)).then(r => r?.data || null);
+  const handleSavePayoutRates = async (payload) => {
+    const res = await runAdminRequest(() => apiClient.saveStaffPayoutRates(staffProfileId, payload));
+    await loadPage();
+    return res;
+  };
+
   const handleRecordPayout = async (payload) => {
     const res = await runAdminRequest(() => apiClient.createStaffPayoutByDays(staffProfileId, payload));
     await loadPage();
@@ -2117,6 +2123,7 @@ const StaffDetailPageV2 = () => {
       bankAccounts={bankAccounts}
       onLoadPayoutDays={hasPermission('STAFF_CREATE_PAYOUT') ? loadPayoutDays : null}
       onRecordPayout={hasPermission('STAFF_CREATE_PAYOUT') ? handleRecordPayout : null}
+      onSavePayoutRates={hasPermission('BOOKING_CORRECT_AMOUNT') ? handleSavePayoutRates : null}
       onSendPayoutSheet={(id) => runAdminRequest(() => apiClient.resendSalarySheetNotification(id))}
       onLoadPayoutBreakdown={(id) => runAdminRequest(() => apiClient.getStaffPayoutBreakdown(staffProfileId, id)).then(r => r?.data || null)}
       canRates={hasPermission('BOOKING_CORRECT_AMOUNT')}

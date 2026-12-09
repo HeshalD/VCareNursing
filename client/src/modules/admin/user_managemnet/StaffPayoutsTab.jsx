@@ -128,7 +128,7 @@ export default function StaffPayoutsTab({
   payouts = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
-  onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onLoadPayoutBreakdown = null,
+  onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onSavePayoutRates = null, onLoadPayoutBreakdown = null,
   canRates = false, canBonus = false, canDeduction = false,
 }) {
   const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
@@ -598,7 +598,7 @@ export default function StaffPayoutsTab({
         <RecordPayoutModal
           open={recOpen} onClose={closeRecord}
           staffName={staffName} staffCode={staffCode}
-          loadDays={onLoadPayoutDays} onSubmit={submitRecord} onSendSheet={onSendPayoutSheet}
+          loadDays={onLoadPayoutDays} onSubmit={submitRecord} onSendSheet={onSendPayoutSheet} onSaveRates={onSavePayoutRates}
           companyBankAccounts={companyBankAccounts} bankAccounts={bankAccounts} onAddBankAccount={onAddBankAccount}
           can={{ rates: canRates, bonus: canBonus, deduction: canDeduction }}
         />

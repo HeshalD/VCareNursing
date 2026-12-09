@@ -1436,6 +1436,14 @@ Add the registration fee to the quotation, or settle it from the client page.`);
 
   // Record a payout for the ticked days — rate edits, day confirmations, bonuses, deductions and
   // rounding are committed together with it.
+  // Save rate changes (unpaid credited days and/or the rate going forward) without paying.
+  async saveStaffPayoutRates(staffProfileId, payload) {
+    return this.request(`/staff/${staffProfileId}/payout-days/rates`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async createStaffPayoutByDays(staffProfileId, payload) {
     return this.request(`/staff/${staffProfileId}/payouts/by-days`, {
       method: 'POST',
