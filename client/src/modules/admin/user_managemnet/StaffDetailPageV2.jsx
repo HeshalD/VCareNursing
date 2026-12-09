@@ -3,7 +3,7 @@ import { MessageSquareWarning } from 'lucide-react';
 import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
 import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffComplaintsPanel';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
-import DateInput, { todayISO } from '../../../components/common/DateInput';
+import DateInput from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
 import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
@@ -615,11 +615,6 @@ const StaffDetailPageV2 = () => {
   const [payouts, setPayouts] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
   const [companyBankAccounts, setCompanyBankAccounts] = useState([]);
-  const [payoutForm, setPayoutForm] = useState({
-    amount: '', company_bank_account_id: '', staff_bank_account_id: '',
-    payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(),
-    period_from: '', period_to: '',
-  });
   const [bankModal, setBankModal] = useState({
     isOpen: false, mode: 'add', editing: null,
     form: { account_holder_name: '', bank_name: '', branch_name: '', branch_code: '', account_number: '', currency: 'LKR' },
@@ -647,9 +642,6 @@ const StaffDetailPageV2 = () => {
   const [dualUpdating, setDualUpdating] = useState(false);
   const [publicUpdating, setPublicUpdating] = useState(false);
   const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
-  const [payoutSubmitting, setPayoutSubmitting] = useState(false);
-  const [payoutSubmitError, setPayoutSubmitError] = useState('');
-  const [payoutSubmitSuccess, setPayoutSubmitSuccess] = useState('');
   const [changeRequests, setChangeRequests] = useState([]);
   const [expandedRequestId, setExpandedRequestId] = useState(null);
   const [requestLogs, setRequestLogs] = useState({});
@@ -826,9 +818,6 @@ const StaffDetailPageV2 = () => {
     if (companyBankAccountsRes.status === 'fulfilled') {
       const fetched = safeArray(companyBankAccountsRes.value?.data);
       setCompanyBankAccounts(fetched);
-      if (!payoutForm.company_bank_account_id && fetched.length > 0) {
-        setPayoutForm(c => ({ ...c, company_bank_account_id: fetched[0].account_id || '' }));
-      }
     } else nextErrors.companyBankAccounts = companyBankAccountsRes.reason?.message;
 
     if (changeRequestsRes.status === 'fulfilled') setChangeRequests(safeArray(changeRequestsRes.value?.data));
@@ -932,12 +921,6 @@ const StaffDetailPageV2 = () => {
       setRecruiterActionLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (!payoutForm.company_bank_account_id && companyBankAccounts.length > 0) {
-      setPayoutForm(c => ({ ...c, company_bank_account_id: companyBankAccounts[0].account_id || '' }));
-    }
-  }, [companyBankAccounts, payoutForm.company_bank_account_id]);
 
   const handleToggleAccount = async () => {
     try {
@@ -1062,37 +1045,13 @@ const StaffDetailPageV2 = () => {
     }
   };
 
-  const handlePayoutFieldChange =(field) => (e) => {
-    setPayoutForm(c => ({ ...c, [field]: e.target.value }));
-    setPayoutSubmitError('');
-    setPayoutSubmitSuccess('');
-  };
-
-  const submitPayout = async (e) => {
-    e.preventDefault();
-    setPayoutSubmitError('');
-    setPayoutSubmitSuccess('');
-    try {
-      setPayoutSubmitting(true);
-      await runAdminRequest(() => apiClient.createStaffPayout(staffProfileId, {
-        amount: payoutForm.amount,
-        company_bank_account_id: payoutForm.company_bank_account_id || null,
-        staff_bank_account_id: payoutForm.staff_bank_account_id || null,
-        payment_method: payoutForm.payment_method,
-        reference_number: payoutForm.reference_number,
-        notes: payoutForm.notes,
-        payment_date: payoutForm.payment_date || null,
-        period_from: payoutForm.period_from || null,
-        period_to: payoutForm.period_to || null,
-      }));
-      setPayoutSubmitSuccess('Payout recorded successfully.');
-      setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(), period_from: '', period_to: '' });
-      await loadPage();
-    } catch (err) {
-      setPayoutSubmitError(err?.message || 'Failed to record payout');
-    } finally {
-      setPayoutSubmitting(false);
-    }
+  // Record payout (RecordPayoutModal): the unpaid days it works from, and the payout itself.
+  // The payout throws on failure so the window can show the message in place.
+  const loadPayoutDays = () => runAdminRequest(() => apiClient.getStaffPayoutDays(staffProfileId)).then(r => r?.data || null);
+  const handleRecordPayout = async (payload) => {
+    const res = await runAdminRequest(() => apiClient.createStaffPayoutByDays(staffProfileId, payload));
+    await loadPage();
+    return res;
   };
 
   const handleToggleReview = async (reviewId, currentVisible) => {
@@ -2154,16 +2113,15 @@ const StaffDetailPageV2 = () => {
       currentEarnings={currentEarnings}
       payouts={payouts}
       sectionErrors={sectionErrors}
-      payoutForm={payoutForm}
       companyBankAccounts={companyBankAccounts}
       bankAccounts={bankAccounts}
-      onFieldChange={handlePayoutFieldChange}
-      onSubmit={submitPayout}
-      onReset={() => setPayoutForm({ amount: '', company_bank_account_id: '', staff_bank_account_id: '', payment_method: 'BANK_TRANSFER', reference_number: '', notes: '', payment_date: todayISO(), period_from: '', period_to: '' })}
-      onLoadUnpaidDays={() => runAdminRequest(() => apiClient.getStaffUnpaidSalaryDays(staffProfileId)).then(r => r?.data || null)}
-      submitting={payoutSubmitting}
-      submitError={payoutSubmitError}
-      submitSuccess={payoutSubmitSuccess}
+      onLoadPayoutDays={hasPermission('STAFF_CREATE_PAYOUT') ? loadPayoutDays : null}
+      onRecordPayout={hasPermission('STAFF_CREATE_PAYOUT') ? handleRecordPayout : null}
+      onSendPayoutSheet={(id) => runAdminRequest(() => apiClient.resendSalarySheetNotification(id))}
+      onLoadPayoutBreakdown={(id) => runAdminRequest(() => apiClient.getStaffPayoutBreakdown(staffProfileId, id)).then(r => r?.data || null)}
+      canRates={hasPermission('BOOKING_CORRECT_AMOUNT')}
+      canBonus={hasPermission('STAFF_APPLY_BONUS')}
+      canDeduction={hasPermission('STAFF_APPLY_DEDUCTION')}
       loading={loading}
       staffName={profile.full_name || ''}
       staffCode={profile.staff_code || ''}

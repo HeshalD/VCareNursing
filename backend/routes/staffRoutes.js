@@ -428,13 +428,6 @@ router.get(
 );
 
 router.get(
-  '/:staff_profile_id/payouts/unpaid-days',
-  protect,
-  requirePermission('VIEW_USER_MANAGEMENT'),
-  staffController.getUnpaidSalaryDays
-);
-
-router.get(
   '/:staff_profile_id/payouts',
   protect,
   requirePermission('VIEW_USER_MANAGEMENT'),
@@ -507,6 +500,33 @@ router.post(
   protect,
   requirePermission('STAFF_CREATE_PAYOUT'),
   staffController.createStaffPayout
+);
+
+// Admin: the unsettled days a payout can be recorded against, plus the balance and the
+// "brought forward" amount (see services/staffPayoutDays.js).
+router.get(
+  '/:staff_profile_id/payout-days',
+  protect,
+  requirePermission('STAFF_CREATE_PAYOUT'),
+  staffController.getPayoutDays
+);
+
+// Admin: Record a payout for the ticked days — with optional rate edits, day confirmations,
+// bonuses, deductions and rounding, all committed together. Rate / bonus / deduction /
+// confirm permissions are checked inside the handler.
+router.post(
+  '/:staff_profile_id/payouts/by-days',
+  protect,
+  requirePermission('STAFF_CREATE_PAYOUT'),
+  staffController.createStaffPayoutByDays
+);
+
+// Admin: the days and extra lines a recorded payout covered
+router.get(
+  '/:staff_profile_id/payouts/:staff_payment_id/breakdown',
+  protect,
+  requirePermission('STAFF_CREATE_PAYOUT'),
+  staffController.getPayoutBreakdown
 );
 
 // Admin: Void a recorded payout (restores earnings, removes the ledger debit)

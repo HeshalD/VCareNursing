@@ -20,6 +20,78 @@ module.exports = (data) => {
     const monthNet = grossTotal + totalBonuses - totalDeductions - totalAdvances - totalPriorPayouts;
     const netPayable = monthNet + previousLeftover;
 
+    // ── Day-based payout (recorded against specific days) ──
+    // Lists the paid days grouped by booking, then the extra lines, then a short total.
+    const paidDays = Array.isArray(data.paid_days) ? data.paid_days : null;
+    let daysBody = '';
+    if (paidDays) {
+        const payoutLines = Array.isArray(data.payout_lines) ? data.payout_lines : [];
+        const groups = new Map();
+        paidDays.forEach(d => {
+            const key = d.booking_code || '—';
+            if (!groups.has(key)) groups.set(key, { code: key, client: d.client_name, days: [] });
+            groups.get(key).days.push(d);
+        });
+        const daysSubtotal = paidDays.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
+        const lineTotal = (kinds) => payoutLines.filter(l => kinds.includes(l.kind)).reduce((s, l) => s + parseFloat(l.amount || 0), 0);
+        const sign = (n) => `${n < 0 ? '- ' : '+ '}LKR ${fmt(Math.abs(n))}`;
+        const lineLabel = { BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance' };
+
+        const groupBlocks = [...groups.values()].map(g => {
+            const subtotal = g.days.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
+            return `
+            <div class="booking-block">
+                <div class="booking-header">
+                    <div class="booking-meta">
+                        <span class="booking-code">${g.code}</span>
+                        ${g.client ? `<span class="booking-client">Client: ${g.client}</span>` : ''}
+                    </div>
+                    <div class="booking-period">${g.days.length} day${g.days.length !== 1 ? 's' : ''} paid</div>
+                </div>
+                <table class="day-table">
+                    <thead><tr><th>Date</th><th class="tr">Daily Salary</th></tr></thead>
+                    <tbody>
+                        ${g.days.map(d => `
+                        <tr class="day-row">
+                            <td>${fmtDate(d.date)}</td>
+                            <td class="tr">${d.original_amount !== null && d.original_amount !== undefined && Number(d.original_amount) !== Number(d.amount)
+                                ? `<span style="color:#9ca3af;text-decoration:line-through;margin-right:8px;">LKR ${fmt(d.original_amount)}</span>` : ''}LKR ${fmt(d.amount)}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                    <tfoot><tr class="booking-total-row"><td>Subtotal</td><td class="tr">LKR ${fmt(subtotal)}</td></tr></tfoot>
+                </table>
+            </div>`;
+        }).join('');
+
+        const lineRows = payoutLines.length ? `
+            <div class="section-title" style="margin-top:8px;">Adjustments</div>
+            <div class="adj-block">
+                <table class="adj-table"><tbody>
+                    ${payoutLines.map(l => `
+                    <tr>
+                        <td>${lineLabel[l.kind] || l.kind}</td>
+                        <td>${l.reason || ''}</td>
+                        <td style="text-align:right;color:${parseFloat(l.amount) < 0 ? '#dc2626' : '#137A6B'};">${sign(parseFloat(l.amount))}</td>
+                    </tr>`).join('')}
+                </tbody></table>
+            </div>` : '';
+
+        daysBody = `
+    <div class="section-title">Days Paid In This Payout</div>
+    ${groupBlocks}
+    ${lineRows}
+    <div class="totals-section">
+        <table class="totals-table">
+            <tr><td>Days paid (${paidDays.length})</td><td>LKR ${fmt(daysSubtotal)}</td></tr>
+            ${lineTotal(['BONUS']) > 0 ? `<tr><td>Add: Bonuses</td><td>${sign(lineTotal(['BONUS']))}</td></tr>` : ''}
+            ${lineTotal(['DEDUCTION']) < 0 ? `<tr class="deduction-row"><td>Less: Deductions</td><td>${sign(lineTotal(['DEDUCTION']))}</td></tr>` : ''}
+            ${lineTotal(['ROUNDING']) !== 0 ? `<tr><td>Rounding</td><td>${sign(lineTotal(['ROUNDING']))}</td></tr>` : ''}
+            ${lineTotal(['CARRY']) !== 0 ? `<tr class="carryover-row"><td>${lineTotal(['CARRY']) < 0 ? 'Already paid toward earlier days' : 'Balance brought forward'}</td><td>${sign(lineTotal(['CARRY']))}</td></tr>` : ''}
+            <tr class="net-payable-row"><td>Amount Paid This Transaction</td><td>LKR ${fmt(data.payment_amount)}</td></tr>
+        </table>
+    </div>`;
+    }
+
     const bookingSections = breakdown.map(b => {
         const entries = Array.isArray(b.daily_entries) ? b.daily_entries : [];
         const daysWorked = b.days_worked ?? entries.length;
@@ -187,6 +259,7 @@ module.exports = (data) => {
         <div class="ab-amount">LKR ${fmt(data.payment_amount)}</div>
     </div>
 
+    ${paidDays ? daysBody : `
     ${previousLeftover !== 0 ? `
     <div class="carryover-banner">
         <div>
@@ -311,6 +384,7 @@ module.exports = (data) => {
             </tr>
         </table>
     </div>
+    `}
 
     <div class="footer">
         Generated on ${data.generated_at} &nbsp;·&nbsp; <strong>VCare Nursing</strong> &nbsp;·&nbsp; No: 293/17B, Hospital Rd, Sri Jayewardenepura

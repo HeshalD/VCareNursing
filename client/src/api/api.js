@@ -1428,9 +1428,24 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(url);
   }
 
-  // Work days behind the outstanding balance (oldest-first), for the payout date-range picker.
-  async getStaffUnpaidSalaryDays(staffProfileId) {
-    return this.request(`/staff/${staffProfileId}/payouts/unpaid-days`);
+  // The unpaid days (credited + waiting to be confirmed), balance and brought-forward amount the
+  // Record payout window works from.
+  async getStaffPayoutDays(staffProfileId) {
+    return this.request(`/staff/${staffProfileId}/payout-days`);
+  }
+
+  // Record a payout for the ticked days — rate edits, day confirmations, bonuses, deductions and
+  // rounding are committed together with it.
+  async createStaffPayoutByDays(staffProfileId, payload) {
+    return this.request(`/staff/${staffProfileId}/payouts/by-days`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // The days and extra lines a recorded payout covered.
+  async getStaffPayoutBreakdown(staffProfileId, staffPaymentId) {
+    return this.request(`/staff/${staffProfileId}/payouts/${staffPaymentId}/breakdown`);
   }
 
   async createStaffPayout(staffProfileId, payoutData) {

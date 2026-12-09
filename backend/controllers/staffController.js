@@ -5,12 +5,13 @@ const { userHasPermission } = require('../middleware/authMiddleware');
 const { sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendStaffAccountCreated } = require('../utils/metaWhatsapp');
 const { sendSms } = require('../utils/sms');
 const { logActivity } = require('../utils/activityLogger');
-const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal, getUnpaidSalaryDays } = require('../services/salaryLedger');
+const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal } = require('../services/salaryLedger');
 const { transactionEditColumns } = require('../utils/editedAmount');
 const { generateAndUploadSalarySheet } = require('../utils/salaryPdf');
 const { creditRecruiterForStaff } = require('../services/recruiterService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
+const payoutDays = require('../services/staffPayoutDays');
 const { toE164, toE164ListWithNames, isValidPhone } = require('../utils/phone');
 const { isValidNic, normalizeNic, NIC_FORMAT_MESSAGE } = require('../utils/nic');
 const { resolveCity } = require('../utils/cityHelper');
@@ -148,7 +149,18 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     const _netPayable        = _monthNet + previous_leftover;
     const formattedNetPayable = lkrFmt.format(_netPayable);
 
+    // A payout recorded against specific days lists those days (and its bonus / deduction /
+    // rounding lines) on the sheet instead of the month breakdown.
+    let paidDays = null;
+    let payoutLines = [];
+    if (staffPaymentId) {
+        const bd = await payoutDays.getPayoutBreakdown(db, staffPaymentId);
+        if (bd.days.length) { paidDays = bd.days; payoutLines = bd.lines; }
+    }
+
     const pdfUrl = await generateAndUploadSalarySheet({
+        paid_days: paidDays,
+        payout_lines: payoutLines,
         staff_name: staff.full_name,
         designation: staff.designation,
         payment_amount: payoutAmount,
@@ -1025,7 +1037,8 @@ exports.getPayouts = async (req, res) => {
                          spt.staff_bank_account_id, spt.paid_at, spt.status, spt.created_at,
                          spt.voided_at, spt.voided_by_name, spt.void_reason,
                          spt.original_amount, spt.edited_at, spt.edited_by_name, spt.edit_reason, spt.edit_count,
-                         spt.period_from::text AS period_from, spt.period_to::text AS period_to
+                         spt.period_from::text AS period_from, spt.period_to::text AS period_to,
+                         (SELECT COUNT(*)::int FROM staff_daily_attendance sda WHERE sda.paid_out_payout_id = spt.staff_payment_id) AS day_count
             FROM staff_payments_tracking spt
             LEFT JOIN users u ON spt.paid_by = u.user_id
             LEFT JOIN internal_staff ist ON ist.user_id = spt.paid_by
@@ -1058,19 +1071,6 @@ exports.getPayouts = async (req, res) => {
 };
 
 // Payouts summary: all-time paid, paid this month, outstanding
-// GET /staff/:staff_profile_id/payouts/unpaid-days — the work days behind the outstanding
-// balance, for the date-range picker in the Record payout drawer.
-exports.getUnpaidSalaryDays = async (req, res) => {
-    try {
-        const data = await getUnpaidSalaryDays(db, req.params.staff_profile_id);
-        if (!data) return res.status(404).json({ status: 'error', message: 'Staff not found' });
-        return res.status(200).json({ status: 'success', data });
-    } catch (error) {
-        console.error('getUnpaidSalaryDays Error:', error);
-        return res.status(500).json({ status: 'error', message: 'Server error while fetching unpaid days' });
-    }
-};
-
 exports.getPayoutsSummary = async (req, res) => {
     const { staff_profile_id } = req.params;
 
@@ -2131,6 +2131,8 @@ exports.createStaffPayout = async (req, res) => {
                 [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null]
             );
             const staffPaymentId = insertPayment.rows[0].staff_payment_id;
+            // Keep the unsettled-days list in step: this payout covers the oldest days it can.
+            await payoutDays.settleDaysOldestFirst(client, staff_profile_id, payoutAmount, staffPaymentId);
 
             await client.query('COMMIT');
 
@@ -2278,6 +2280,15 @@ exports.voidStaffPayout = async (req, res) => {
             );
         }
 
+        // Day-based payout: the days become payable again, and its bonus / deduction /
+        // rounding lines are reversed so re-entering the payout does not double them.
+        await payoutDays.releasePayoutDaysAndLines(client, staff_profile_id, payout.staff_payment_id);
+        const earningsAfterRes = await client.query(
+            `SELECT COALESCE(current_earnings, 0) AS e FROM staff_profiles WHERE staff_profile_id = $1`,
+            [staff_profile_id]
+        );
+        const earningsAfterVoid = parseFloat(earningsAfterRes.rows[0].e);
+
         await client.query('COMMIT');
 
         try {
@@ -2299,7 +2310,7 @@ exports.voidStaffPayout = async (req, res) => {
                     removed_transaction_id: payout.transaction_id,
                     reason: trimmedReason,
                     earnings_before: earningsBefore,
-                    earnings_after: earningsBefore + amount,
+                    earnings_after: earningsAfterVoid,
                 },
             });
         } catch (logErr) {
@@ -2309,7 +2320,7 @@ exports.voidStaffPayout = async (req, res) => {
         return res.status(200).json({
             status: 'success',
             message: 'Payout voided',
-            data: { staff_payment_id: payout.staff_payment_id, amount, earnings_after: earningsBefore + amount },
+            data: { staff_payment_id: payout.staff_payment_id, amount, earnings_after: earningsAfterVoid },
         });
     } catch (error) {
         try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
@@ -2318,6 +2329,141 @@ exports.voidStaffPayout = async (req, res) => {
     } finally {
         client.release();
     }
+};
+
+// ── Day-based payouts ────────────────────────────────────────────────────────
+
+// GET /staff/:id/payout-days — the unsettled days, balance and brought-forward amount that
+// the Record payout drawer works from.
+exports.getPayoutDays = async (req, res) => {
+    try {
+        const data = await payoutDays.getPayoutDays(db, req.params.staff_profile_id);
+        return res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        if (error.httpStatus) return res.status(error.httpStatus).json({ status: 'error', message: error.message });
+        console.error('getPayoutDays Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while loading the days' });
+    }
+};
+
+// GET /staff/:id/payouts/:staff_payment_id/breakdown — the days and extra lines a payout covered.
+exports.getPayoutBreakdown = async (req, res) => {
+    try {
+        const owner = await db.query(
+            `SELECT 1 FROM staff_payments_tracking WHERE staff_payment_id = $1 AND staff_profile_id = $2`,
+            [req.params.staff_payment_id, req.params.staff_profile_id]
+        );
+        if (!owner.rows.length) return res.status(404).json({ status: 'error', message: 'Payout not found for this staff member' });
+        const data = await payoutDays.getPayoutBreakdown(db, req.params.staff_payment_id);
+        return res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        console.error('getPayoutBreakdown Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while loading the payout days' });
+    }
+};
+
+// POST /staff/:id/payouts/by-days — record a payout for the ticked days (see
+// services/staffPayoutDays.js). Rate edits, day confirmations, bonuses, deductions,
+// rounding and the payout all commit together or not at all.
+exports.createStaffPayoutByDays = async (req, res) => {
+    const { staff_profile_id } = req.params;
+    const b = req.body || {};
+
+    const method = b.payment_method || 'BANK_TRANSFER';
+    if (!_VALID_PAYOUT_METHODS.includes(method)) {
+        return res.status(400).json({ status: 'error', message: `payment_method must be one of: ${_VALID_PAYOUT_METHODS.join(', ')}` });
+    }
+    if (method === 'BANK_TRANSFER' && !b.company_bank_account_id) {
+        return res.status(400).json({ status: 'error', message: 'Choose the company account the bank transfer is paid from.' });
+    }
+    const parsedDate = parsePaymentDate(b.payment_date);
+    if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error });
+
+    const can = {
+        correct: await userHasPermission(req.user, 'BOOKING_CORRECT_AMOUNT'),
+        bonus: await userHasPermission(req.user, 'STAFF_APPLY_BONUS'),
+        deduct: await userHasPermission(req.user, 'STAFF_APPLY_DEDUCTION'),
+        confirm: await userHasPermission(req.user, 'ATTENDANCE_CONFIRM_SALARY'),
+    };
+
+    const nameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+    let actorName = nameRes.rows[0]?.full_name;
+    if (!actorName) {
+        const ist = await db.query('SELECT full_name FROM internal_staff WHERE user_id = $1', [req.user.user_id]).catch(() => ({ rows: [] }));
+        actorName = ist.rows[0]?.full_name || 'Admin';
+    }
+
+    const companyAccountId = await resolveBankAccountId(method, b.company_bank_account_id);
+    const client = await db.pool.connect();
+    let result;
+    try {
+        await client.query('BEGIN');
+        result = await payoutDays.recordPayoutByDays(client, {
+            staffProfileId: staff_profile_id,
+            actor: { userId: req.user.user_id, name: actorName },
+            can,
+            days: Array.isArray(b.days) ? b.days : [],
+            rateReason: b.rate_reason,
+            assignmentRates: Array.isArray(b.assignment_rates) ? b.assignment_rates : [],
+            includeCarry: !!b.include_carry,
+            bonuses: Array.isArray(b.bonuses) ? b.bonuses : [],
+            deductions: Array.isArray(b.deductions) ? b.deductions : [],
+            rounding: Number(b.rounding) || 0,
+            expectedAmount: b.expected_amount,
+            payment: {
+                method, companyAccountId, staffAccountId: b.staff_bank_account_id || null,
+                reference: b.reference_number ? String(b.reference_number).trim() : null,
+                notes: b.notes ? String(b.notes).trim() : null,
+                ledgerTimestamp: parsedDate.ledgerTimestamp,
+            },
+        });
+        await client.query('COMMIT');
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+        const code = error.httpStatus || error.statusCode;
+        if (code) return res.status(code).json({ status: 'error', message: error.message });
+        console.error('createStaffPayoutByDays Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while recording payout' });
+    } finally {
+        client.release();
+    }
+
+    try {
+        await logActivity({
+            actorUserId: req.user.user_id,
+            actorName,
+            actorRole: _extractActorRole(req.user?.role),
+            actionType: 'STAFF_PAYOUT_CREATED',
+            entityType: 'STAFF_PAYOUT',
+            entityId: String(result.transactionId),
+            details: {
+                staff_profile_id, staff_name: result.staffName, amount: result.payAmount, payment_method: method,
+                by_days: true, days: result.daysCount, days_total: result.daysTotal,
+                brought_forward_included: result.carryIncluded, bonuses: result.bonusTotal,
+                deductions: result.deductionTotal, rounding: result.rounding,
+                rate_edits: result.rateEdits, assignment_rate_updates: result.rateUpdates,
+                days_confirmed: result.confirmed,
+            },
+        });
+    } catch (logErr) {
+        console.error('Activity log failed (createStaffPayoutByDays):', logErr.message);
+    }
+
+    // Salary sheet: generated for the payout month, NOT sent (use Resend).
+    const sheetDay = _colomboDay(parsedDate.ledgerTimestamp || new Date());
+    _sendSalaryPayoutNotifications(
+        staff_profile_id, result.payAmount, method, b.reference_number, b.notes, result.staffPaymentId,
+        { year: sheetDay.year, month: sheetDay.month }, false, parsedDate.ledgerTimestamp
+    ).catch(err => console.error('[Salary Notification] createStaffPayoutByDays:', err.message));
+
+    return res.status(201).json({
+        status: 'success',
+        message: 'Payout recorded',
+        data: {
+            transaction_id: result.transactionId, staff_payment_id: result.staffPaymentId, amount: result.payAmount,
+            days: result.daysCount, rate_edits: result.rateEdits.length, days_confirmed: result.confirmed.length,
+        },
+    });
 };
 
 // 'YYYY-MM-DD' (and year/month) of a timestamp in Sri Lanka time, the business day.
@@ -2409,6 +2555,18 @@ exports.editStaffPayout = async (req, res) => {
         // ── work out the new values ──
         const oldAmount = parseFloat(p.amount_paid);
         const newAmount = body.amount !== undefined ? Math.round(parseFloat(body.amount) * 100) / 100 : oldAmount;
+
+        // A payout recorded against specific days is made of those days (and its lines), so
+        // its total cannot be retyped. Void it and record it again with the right days/rates.
+        if (newAmount !== oldAmount) {
+            const linked = await client.query(
+                `SELECT 1 FROM staff_daily_attendance WHERE paid_out_payout_id = $1 LIMIT 1`,
+                [p.staff_payment_id]
+            );
+            if (linked.rows.length) {
+                throw fail(400, 'This payout covers specific days, so its amount cannot be edited. Void it and record it again with the right days and rates. Date, method, accounts, reference and notes can still be edited.');
+            }
+        }
         const newMethod = body.payment_method !== undefined ? body.payment_method : (p.payment_method || 'BANK_TRANSFER');
 
         let newCompanyAccount;
@@ -5054,6 +5212,7 @@ exports.bulkStaffPayouts = async (req, res) => {
                 [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, bulkPaymentMethod, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp]
             );
             const bulkStaffPaymentId = insertBulkPayment.rows[0].staff_payment_id;
+            await payoutDays.settleDaysOldestFirst(client, staff_profile_id, payoutAmount, bulkStaffPaymentId);
 
             await client.query('COMMIT');
 

@@ -1,11 +1,12 @@
 // Payouts tab of the admin staff profile: summary strip, searchable payout history grouped by
-// month, a payout-details drawer and a two-step "Record payout" drawer (form → review).
+// month, a payout-details drawer and the day-by-day "Record payout" window (RecordPayoutModal).
 // Presentational — all data, form state and handlers come from props, so it can be restyled or
 // previewed on its own.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, Landmark, Loader2, Pencil, Plus, Search, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Loader2, Pencil, Plus, Search, X } from 'lucide-react';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import EditedAmountBadge from '../components/EditedAmountBadge';
+import RecordPayoutModal from './RecordPayoutModal';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const num = (v) => Number(v || 0);
@@ -16,7 +17,6 @@ const fmtDate = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('e
 const fmtShort = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'; };
 const fmtTime = (v) => { const d = toDate(v); return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''; };
 const isoDay = (v) => { const d = toDate(v); if (!d) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const fmtDay = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }) : '—'; };
 const monthKey = (v) => isoDay(v).slice(0, 7);
 const monthLabel = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 const humanize = (v) => { const s = String(v || '').replace(/_/g, ' ').toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : '—'; };
@@ -109,13 +109,8 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
  * @param currentEarnings       number — fallback for "Outstanding"
  * @param payouts               payout rows (staff_payments_tracking + company_account_name)
  * @param sectionErrors         { payouts?: string }
- * @param payoutForm            { amount, payment_date, company_bank_account_id, staff_bank_account_id, reference_number, notes }
  * @param companyBankAccounts   [{ account_id, account_nickname, account_holder_name, bank_name, account_number }]
  * @param bankAccounts          [{ staff_bank_account_id, account_holder_name, bank_name, account_number }]
- * @param onFieldChange         (field) => (event) => void
- * @param onSubmit              (event) => void
- * @param onReset               () => void
- * @param submitting, submitError, submitSuccess
  * Optional extras: loading, staffName, staffCode, onAddBankAccount (() => void),
  * advanceThreshold (number) and onSaveAdvanceThreshold (amount) => Promise — the minimum accrued
  * balance before this staff member may request an advance; editable only when the handler is given.
@@ -123,20 +118,19 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
  * when given (STAFF_PAYOUT_VOID); returns the amount to the staff member's earnings.
  * onEditPayout (staffPaymentId, changes) => Promise — shown in the details drawer only when given
  * (STAFF_PAYOUT_EDIT). `changes` holds only the changed fields plus reason and password.
- * onLoadUnpaidDays () => Promise<{ outstanding, days: [{ date, booking_codes, amount, full_amount,
- * partly_paid }], other_amount }> — when given, the Record payout drawer opens with a work-day
- * range picker that fills the amount and sets payoutForm.period_from / period_to.
+ * onLoadPayoutDays () => Promise<{ current_earnings, carry, awaiting_time_count, days }> — the unpaid days the
+ * Record payout window works from. onRecordPayout (payload) => Promise — records the payout for the ticked
+ * days (throws with a message on failure). canRates / canBonus / canDeduction — what the admin may do
+ * inside that window. onLoadPayoutBreakdown (staffPaymentId) => Promise<{ days, lines }> — the days a payout covered.
  */
 export default function StaffPayoutsTab({
   payoutsSummary = null, overviewPayoutSummary = {}, currentEarnings = 0,
-  payouts = [], sectionErrors = {}, payoutForm = {}, companyBankAccounts = [], bankAccounts = [],
-  onFieldChange = () => () => {}, onSubmit = (e) => e?.preventDefault?.(), onReset = () => {},
-  submitting = false, submitError = '', submitSuccess = '',
+  payouts = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
-  onLoadUnpaidDays = null,
+  onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onLoadPayoutBreakdown = null,
+  canRates = false, canBonus = false, canDeduction = false,
 }) {
-  const [unpaid, setUnpaid] = useState({ loading: false, data: null, error: '' });
   const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
   const [voidForm, setVoidForm] = useState(emptyVoid);
   const emptyEdit = { open: false, initial: null, values: {}, reason: '', password: '', submitting: false, error: '' };
@@ -146,10 +140,6 @@ export default function StaffPayoutsTab({
   const [showAll, setShowAll] = useState(false);
   const [detailId, setDetailId] = useState(null);
   const [recOpen, setRecOpen] = useState(false);
-  const [step, setStep] = useState('form');
-  const [amountError, setAmountError] = useState('');
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [needPrefill, setNeedPrefill] = useState(false);
   const [highlightId, setHighlightId] = useState(null);
   const [toast, setToast] = useState('');
   const [thrEditing, setThrEditing] = useState(false);
@@ -158,7 +148,6 @@ export default function StaffPayoutsTab({
   const [thrError, setThrError] = useState('');
   const timers = useRef([]);
   const topIdAtSubmit = useRef(undefined);
-  const prevSuccess = useRef(submitSuccess);
   const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const flash = (m) => { setToast(m); later(() => setToast(''), 2600); };
@@ -201,87 +190,16 @@ export default function StaffPayoutsTab({
     flash(`Exported ${list.length} payout${list.length !== 1 ? 's' : ''} to CSV`);
   };
 
-  // ── record payout drawer ──
-  const set = (field, value) => onFieldChange(field)({ target: { value } });
-  // ── work-day range picker ──
-  const unpaidDays = unpaid.data?.days || [];
-  const otherAmount = num(unpaid.data?.other_amount);
-  const pFrom = payoutForm.period_from || '';
-  const pTo = payoutForm.period_to || '';
-  const hasRange = !!(pFrom && pTo);
-  const inRange = (d) => hasRange && d >= pFrom && d <= pTo;
-  const rangeDays = unpaidDays.filter(d => inRange(d.date));
-  const rangeTotal = Math.round(rangeDays.reduce((n, d) => n + num(d.amount), 0) * 100) / 100;
-  const skippedBefore = hasRange ? unpaidDays.filter(d => d.date < pFrom) : [];
-  const skippedBeforeTotal = skippedBefore.reduce((n, d) => n + num(d.amount), 0);
-  const applyRange = (from, to) => {
-    if (!from || !to) { set('period_from', ''); set('period_to', ''); return; }
-    const [a, b] = from <= to ? [from, to] : [to, from];
-    const total = unpaidDays.filter(d => d.date >= a && d.date <= b).reduce((n, d) => n + num(d.amount), 0);
-    set('period_from', a); set('period_to', b);
-    set('amount', String(Math.round(total * 100) / 100));
-    setAmountError('');
-  };
-  // Clicking a day extends the range to it (or moves the start back to it).
-  const clickDay = (date) => {
-    if (!hasRange) applyRange(date, date);
-    else if (date < pFrom) applyRange(date, pTo);
-    else applyRange(pFrom, date);
-  };
-  const lastMonthEnd = (() => { const d = new Date(); d.setDate(0); return isoDay(d); })();
-  const loadUnpaid = async () => {
-    if (!onLoadUnpaidDays) return;
-    setUnpaid({ loading: true, data: null, error: '' });
-    try {
-      const data = await onLoadUnpaidDays();
-      setUnpaid({ loading: false, data, error: '' });
-      const days = data?.days || [];
-      if (days.length) {
-        const from = days[0].date, to = days[days.length - 1].date;
-        set('period_from', from); set('period_to', to);
-        set('amount', String(Math.round(days.reduce((n, d) => n + num(d.amount), 0) * 100) / 100));
-      }
-    } catch (e) { setUnpaid({ loading: false, data: null, error: e?.message || 'Could not load the unpaid days.' }); }
-  };
-
-  const openRecord = () => { setDetailId(null); setStep('form'); setAmountError(''); setMoreOpen(false); setNeedPrefill(true); setRecOpen(true); loadUnpaid(); };
-  const closeRecord = () => { setRecOpen(false); setStep('form'); setAmountError(''); };
-  const resetForm = () => { onReset(); setAmountError(''); setNeedPrefill(true); loadUnpaid(); };
-
-  // Prefill (on open and after Reset): outstanding amount, single accounts preselected.
-  useEffect(() => {
-    if (!needPrefill || !recOpen) return;
-    setNeedPrefill(false);
-    if (!payoutForm.amount && outstanding > 0) set('amount', String(outstanding));
-    if (!payoutForm.company_bank_account_id && companyBankAccounts.length === 1) set('company_bank_account_id', companyBankAccounts[0].account_id);
-    if (!payoutForm.staff_bank_account_id && bankAccounts.length === 1) set('staff_bank_account_id', bankAccounts[0].staff_bank_account_id);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needPrefill, recOpen, payoutForm.amount]);
-
-  const amount = parseFloat(payoutForm.amount) || 0;
-  const after = Math.max(outstanding - amount, 0);
-  const dup = amount > 0 && payouts.some(p => !['Failed', 'Voided'].includes(statusKey(p.status)) &&isoDay(p.paid_at) === payoutForm.payment_date && num(p.amount_paid) === amount);
-  const comp = companyBankAccounts.find(a => String(a.account_id) === String(payoutForm.company_bank_account_id));
-  const stf = bankAccounts.find(a => String(a.staff_bank_account_id) === String(payoutForm.staff_bank_account_id));
-
-  const review = () => {
-    if (!(amount > 0)) { setAmountError('Enter an amount greater than zero.'); return; }
-    setAmountError(''); setStep('review');
-  };
-  const confirm = () => {
+  // ── record payout (the day-by-day window lives in RecordPayoutModal) ──
+  const openRecord = () => { setDetailId(null); setRecOpen(true); };
+  const closeRecord = () => setRecOpen(false);
+  const submitRecord = async (payload) => {
     topIdAtSubmit.current = sorted[0]?.staff_payment_id ?? null;
-    onSubmit({ preventDefault() {} });
+    const res = await onRecordPayout(payload);
+    flash('Payout recorded');
+    return res; // the window stays open to show its "paid" screen and closes itself
   };
 
-  // Success → close drawer, toast, then highlight the new top row once the list refetches.
-  useEffect(() => {
-    if (submitSuccess && !prevSuccess.current) {
-      closeRecord();
-      flash('Payout recorded');
-    }
-    prevSuccess.current = submitSuccess;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submitSuccess]);
   const topId = sorted[0]?.staff_payment_id;
   useEffect(() => {
     if (topIdAtSubmit.current !== undefined && topId && topId !== topIdAtSubmit.current) {
@@ -292,6 +210,21 @@ export default function StaffPayoutsTab({
   }, [topId]);
 
   const detail = sorted.find(p => p.staff_payment_id === detailId) || null;
+  const editDayLinked = editForm.open && !!detail && num(detail.day_count) > 0;
+
+  // The days (and bonus / deduction / rounding lines) a day-based payout covered.
+  const [bd, setBd] = useState({ id: null, loading: false, data: null });
+  useEffect(() => {
+    const row = payouts.find(x => x.staff_payment_id === detailId);
+    if (!detailId || !onLoadPayoutBreakdown || !row || !num(row.day_count)) return undefined;
+    let alive = true;
+    setBd({ id: detailId, loading: true, data: null });
+    onLoadPayoutBreakdown(detailId)
+      .then(d => { if (alive) setBd({ id: detailId, loading: false, data: d }); })
+      .catch(() => { if (alive) setBd({ id: detailId, loading: false, data: null }); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailId]);
   const closeDetail = () => { if (voidForm.submitting || editForm.submitting) return; setDetailId(null); setVoidForm(emptyVoid); setEditForm(emptyEdit); };
 
   // ── edit payout ──
@@ -510,9 +443,10 @@ export default function StaffPayoutsTab({
             <div>
               <label htmlFor="edit-amount" className="text-[13px] font-semibold text-slate-600">Amount (LKR)</label>
               <input id="edit-amount" data-autofocus type="number" min="0" step="0.01" value={ev.amount ?? ''} onWheel={(e) => e.target.blur()}
-                onChange={(e) => setEdit('amount', e.target.value)} disabled={editForm.submitting}
+                onChange={(e) => setEdit('amount', e.target.value)} disabled={editForm.submitting || editDayLinked}
                 className={`${FIELD} mt-1.5 text-lg font-semibold`} />
-              <div className="mt-1.5 text-[13px] text-slate-500">
+              {editDayLinked && <div className="mt-1.5 rounded-md bg-slate-50 px-3 py-2 text-[13px] text-slate-600">This payout covers {num(detail.day_count)} specific day{num(detail.day_count) !== 1 ? 's' : ''}, so its amount can't be edited. To change the days or rates, void it and record it again.</div>}
+              <div className={`mt-1.5 text-[13px] text-slate-500 ${editDayLinked ? 'hidden' : ''}`}>
                 Recorded as {rs(editForm.initial.amount)}.
                 {editDelta !== 0 && <> {editDelta > 0 ? `${rs(editDelta)} more is paid out` : `${rs(-editDelta)} goes back to the staff member's balance`}; outstanding becomes {rs(Math.max(editOutstandingAfter, 0))}.</>}
               </div>
@@ -595,6 +529,34 @@ export default function StaffPayoutsTab({
                 <div className="px-3.5 py-3"><Cap>To (staff)</Cap><b className="text-slate-900">{sAcc ? [staffLabel(sAcc).main, staffLabel(sAcc).line].filter(Boolean).join(' · ') : '—'}</b></div>
               </div>
               <div><Cap>Notes</Cap><div className="leading-relaxed">{detail.notes || 'No notes.'}</div></div>
+              {num(detail.day_count) > 0 && (
+                <div>
+                  <Cap>Days in this payout ({num(detail.day_count)})</Cap>
+                  {bd.id === detail.staff_payment_id && bd.loading && <div className="mt-1.5 text-[13px] text-slate-500">Loading…</div>}
+                  {bd.id === detail.staff_payment_id && bd.data && (
+                    <div className="mt-1.5 overflow-hidden rounded-lg border border-slate-200">
+                      <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+                        {bd.data.days.map(d => (
+                          <div key={d.attendance_id} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
+                            <span className="min-w-0 truncate"><b className="text-slate-900">{fmtShort(d.date)}</b> · {d.booking_code}{d.client_name ? ` · ${d.client_name}` : ''}</span>
+                            <span className="whitespace-nowrap tabular-nums">{d.original_amount !== null && d.original_amount !== undefined && d.original_amount !== d.amount && <span className="mr-1.5 text-slate-400 line-through">{fmtNum(d.original_amount)}</span>}{fmtNum(d.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {bd.data.lines.length > 0 && (
+                        <div className="divide-y divide-slate-100 border-t border-slate-200 bg-slate-50">
+                          {bd.data.lines.map((l, i) => (
+                            <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
+                              <span>{{ BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance' }[l.kind] || l.kind}{l.reason ? ` — ${l.reason}` : ''}</span>
+                              <span className={`whitespace-nowrap tabular-nums ${l.amount < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{l.amount < 0 ? '−' : '+'} {fmtNum(Math.abs(l.amount))}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               {st === 'Voided' && (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3">
                   <Cap>Voided</Cap>
@@ -632,179 +594,15 @@ export default function StaffPayoutsTab({
         })()}
       </Drawer>
 
-      {/* ── record payout drawer ────────────────────────────────────────── */}
-      <Drawer
-        open={recOpen} onClose={closeRecord} label="Record payout"
-        title={step === 'form' ? 'Record payout' : 'Review payout'}
-        subtitle={step === 'form' ? `${staffName ? `${staffName} · ` : ''}writes to the payroll ledger` : 'Check the details before it is recorded'}
-        footer={step === 'form' ? (
-          <>
-            <Btn onClick={resetForm}>Reset</Btn>
-            <Btn tone="primary" className="flex-1" onClick={review}>Review payout</Btn>
-          </>
-        ) : (
-          <>
-            <Btn onClick={() => setStep('form')} disabled={submitting}>Back</Btn>
-            <Btn tone="primary" className="flex-1" onClick={confirm} disabled={submitting}>
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Confirm payout
-            </Btn>
-          </>
-        )}
-      >
-        {submitError && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />{submitError}</div>
-        )}
-        {step === 'form' ? (
-          <>
-            {onLoadUnpaidDays && (
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-slate-600">Paying for work days</span>
-                  {hasRange && <Btn tone="ghost" className="h-7 px-2" onClick={() => applyRange('', '')}>Clear</Btn>}
-                </div>
-                {unpaid.loading ? <Skeleton className="mt-1.5 h-32" /> : unpaid.error ? (
-                  <div className="mt-1.5 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{unpaid.error} <button type="button" className="font-semibold underline" onClick={loadUnpaid}>Retry</button></div>
-                ) : unpaidDays.length === 0 ? (
-                  <div className="mt-1.5 rounded-md bg-slate-50 px-3 py-2 text-[13px] text-slate-500">No unpaid work days.</div>
-                ) : (
-                  <>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label htmlFor="period-from" className="text-xs text-slate-500">From</label>
-                        <select id="period-from" value={pFrom} onChange={(e) => applyRange(e.target.value, pTo || e.target.value)} className={`${FIELD} mt-1`}>
-                          {!pFrom && <option value="">Select…</option>}
-                          {unpaidDays.map(d => <option key={d.date} value={d.date}>{fmtDay(d.date)} · {fmtNum(d.amount)}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="period-to" className="text-xs text-slate-500">To</label>
-                        <select id="period-to" value={pTo} onChange={(e) => applyRange(pFrom || e.target.value, e.target.value)} className={`${FIELD} mt-1`}>
-                          {!pTo && <option value="">Select…</option>}
-                          {unpaidDays.map(d => <option key={d.date} value={d.date}>{fmtDay(d.date)} · {fmtNum(d.amount)}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <Chip on={hasRange && pFrom === unpaidDays[0].date && pTo === unpaidDays[unpaidDays.length - 1].date}
-                        onClick={() => applyRange(unpaidDays[0].date, unpaidDays[unpaidDays.length - 1].date)}>All unpaid</Chip>
-                      {unpaidDays[0].date <= lastMonthEnd && unpaidDays[unpaidDays.length - 1].date > lastMonthEnd && (() => {
-                        const lastIn = [...unpaidDays].reverse().find(d => d.date <= lastMonthEnd).date;
-                        return (
-                          <Chip on={hasRange && pFrom === unpaidDays[0].date && pTo === lastIn} onClick={() => applyRange(unpaidDays[0].date, lastIn)}>
-                            Up to end of {monthLabel(lastMonthEnd.slice(0, 7)).split(' ')[0]}
-                          </Chip>
-                        );
-                      })()}
-                    </div>
-                    <div className="mt-2.5 max-h-60 overflow-y-auto rounded-lg border border-slate-200" role="list" aria-label="Unpaid work days">
-                      {unpaidDays.map(d => {
-                        const on = inRange(d.date);
-                        return (
-                          <button key={d.date} type="button" role="listitem" onClick={() => clickDay(d.date)} aria-pressed={on}
-                            className={`flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${on ? 'bg-blue-50' : 'bg-white hover:bg-slate-50'}`}>
-                            <span className="flex items-center gap-2">
-                              <span className={`flex h-4 w-4 flex-none items-center justify-center rounded border ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'}`}>{on && <Check className="h-3 w-3" aria-hidden="true" />}</span>
-                              <span>
-                                <span className={`text-sm ${on ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{fmtDay(d.date)}</span>
-                                {d.booking_codes && <span className="ml-2 text-xs text-slate-400">{d.booking_codes}</span>}
-                                {d.partly_paid && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">rest of {fmtNum(d.full_amount)}</span>}
-                              </span>
-                            </span>
-                            <span className="tabular-nums text-sm font-semibold">{fmtNum(d.amount)}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[13px]">
-                      <span className="text-slate-500">{hasRange ? `${rangeDays.length} day${rangeDays.length !== 1 ? 's' : ''} selected · click a day to extend the range` : 'Pick a range, or click days in the list'}</span>
-                      {hasRange && <b className="tabular-nums text-slate-900">{rs(rangeTotal)}</b>}
-                    </div>
-                    {skippedBefore.length > 0 && (
-                      <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">
-                        {skippedBefore.length} earlier unpaid day{skippedBefore.length !== 1 ? 's' : ''} ({rs(skippedBeforeTotal)}, from {fmtShort(skippedBefore[0].date)}) are not in this range. The balance is paid oldest-first, so this money will settle those days first.
-                      </div>
-                    )}
-                    {otherAmount > 0 && (
-                      <div className="mt-2 text-[13px] text-slate-500">Also outstanding, not tied to a work day (bonus / adjustments): {rs(otherAmount)}.</div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            <div>
-              <label htmlFor="payout-amount" className="text-[13px] font-semibold text-slate-600">Amount (LKR)</label>
-              <input id="payout-amount" data-autofocus type="number" min="0" step="0.01" value={payoutForm.amount ?? ''} onWheel={(e) => e.target.blur()}
-                onChange={(e) => { onFieldChange('amount')(e); setAmountError(''); }} placeholder="0.00"
-                aria-invalid={!!amountError} className={`${FIELD} mt-1.5 text-lg font-semibold ${amountError ? 'border-red-600' : ''}`} />
-              <div className="mt-1.5 flex items-center justify-between gap-2">
-                <span className="text-[13px] text-slate-500">{amount > 0 ? `Outstanding after this payout: ${rs(after)}` : `Outstanding now: ${rs(outstanding)}`}</span>
-                <Btn tone="ghost" className="h-7 px-2" onClick={() => { set('amount', String(outstanding)); setAmountError(''); }}>Pay full outstanding</Btn>
-              </div>
-              {amountError && <div className="mt-1 text-[13px] text-red-700">{amountError}</div>}
-              {amount > outstanding && amount > 0 && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">This is {rs(amount - outstanding)} more than the outstanding balance.</div>}
-              {dup && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">A payout of this amount is already recorded for this date.</div>}
-              {hasRange && amount > 0 && Math.abs(amount - rangeTotal) >= 0.005 && (
-                <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">
-                  This doesn't match the selected days ({rs(rangeTotal)}). <button type="button" className="font-semibold underline" onClick={() => { set('amount', String(rangeTotal)); setAmountError(''); }}>Use {rs(rangeTotal)}</button>
-                </div>
-              )}
-            </div>
-            <div>
-              <label htmlFor="payout-date" className="text-[13px] font-semibold text-slate-600">Payment date</label>
-              <div className="mt-1.5"><DateInput id="payout-date" value={payoutForm.payment_date ?? ''} max={todayISO()} onChange={onFieldChange('payment_date')} className={FIELD} required /></div>
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Pay from (company account)</div>
-              {companyBankAccounts.length === 0 ? <Empty title="No company bank accounts" /> : (
-                <AccountCards items={companyBankAccounts} selected={payoutForm.company_bank_account_id} idKey="account_id" labelFn={companyLabel} onSelect={(id) => set('company_bank_account_id', id)} />
-              )}
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Pay to (staff account)</div>
-              {noStaffBank ? (
-                <Empty title="This staff member has no bank account" subtitle="Add one before recording a bank transfer.">
-                  {onAddBankAccount && <Btn className="mt-3" onClick={() => { closeRecord(); onAddBankAccount(); }}><Landmark className="mr-1.5 h-4 w-4" aria-hidden="true" />Add bank account</Btn>}
-                </Empty>
-              ) : (
-                <AccountCards items={bankAccounts} selected={payoutForm.staff_bank_account_id} idKey="staff_bank_account_id" labelFn={staffLabel} onSelect={(id) => set('staff_bank_account_id', id)} />
-              )}
-            </div>
-            <div>
-              <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen(o => !o)} className="text-sm font-semibold text-blue-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-                {moreOpen ? 'Hide reference and notes' : 'Add reference or notes'}
-              </button>
-              {moreOpen && (
-                <div className="mt-2.5 flex flex-col gap-3.5">
-                  <div><label htmlFor="payout-ref" className="text-[13px] font-semibold text-slate-600">Reference</label>
-                    <input id="payout-ref" type="text" value={payoutForm.reference_number ?? ''} onChange={onFieldChange('reference_number')} placeholder="TRF / receipt no." className={`${FIELD} mt-1.5`} /></div>
-                  <div><label htmlFor="payout-notes" className="text-[13px] font-semibold text-slate-600">Notes</label>
-                    <input id="payout-notes" type="text" value={payoutForm.notes ?? ''} onChange={onFieldChange('notes')} placeholder="Anything worth remembering" className={`${FIELD} mt-1.5`} /></div>
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <Cap>You are recording</Cap>
-              <div className="mt-0.5 text-[28px] font-bold tabular-nums">{rs(amount)}</div>
-              <div className="text-[13px] text-slate-500">on {fmtDate(payoutForm.payment_date)}</div>
-              {hasRange && (
-                <div className="mt-2 text-[13px] text-slate-700">
-                  For work days <b>{fmtDate(pFrom)}</b>{pTo !== pFrom && <> – <b>{fmtDate(pTo)}</b></>} · {rangeDays.length} day{rangeDays.length !== 1 ? 's' : ''}
-                </div>
-              )}
-            </div>
-            <div className="overflow-hidden rounded-lg border border-slate-200">
-              <div className="border-b border-slate-100 px-3.5 py-3"><Cap>From</Cap><b className="text-slate-900">{comp ? [companyLabel(comp).main, companyLabel(comp).line].filter(Boolean).join(' · ') : '—'}</b></div>
-              <div className="px-3.5 py-3"><Cap>To</Cap><b className="text-slate-900">{stf ? [staffLabel(stf).main, staffLabel(stf).line].filter(Boolean).join(' · ') : '—'}</b></div>
-            </div>
-            {payoutForm.reference_number && <div><Cap>Reference</Cap>{payoutForm.reference_number}</div>}
-            {payoutForm.notes && <div><Cap>Notes</Cap>{payoutForm.notes}</div>}
-            <div className="text-[13px] text-slate-500">Outstanding after this payout: {rs(after)}. This writes to the payroll ledger.</div>
-          </>
-        )}
-      </Drawer>
+      {onRecordPayout && onLoadPayoutDays && (
+        <RecordPayoutModal
+          open={recOpen} onClose={closeRecord}
+          staffName={staffName} staffCode={staffCode}
+          loadDays={onLoadPayoutDays} onSubmit={submitRecord} onSendSheet={onSendPayoutSheet}
+          companyBankAccounts={companyBankAccounts} bankAccounts={bankAccounts} onAddBankAccount={onAddBankAccount}
+          can={{ rates: canRates, bonus: canBonus, deduction: canDeduction }}
+        />
+      )}
 
       {toast && <div role="status" className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm text-slate-50">{toast}</div>}
     </div>

@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Record Payout (reference)</title>
+<style>
+body{margin:0;background:#f1f5f9;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 16px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}.btn.redf{background:#dc2626;border-color:#dc2626;color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.dg{border-color:transparent;background:transparent;color:#b91c1c;padding:0 8px}.btn.dg:hover{background:#fef2f2}.btn.sm{height:30px;padding:0 12px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}.field.r{text-align:right;font-variant-numeric:tabular-nums}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;white-space:nowrap}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}
+.tile{position:relative;height:58px;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;font-family:inherit}.tile:hover{filter:brightness(.97)}
+.grid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.fi{animation:fi .18s ease-out}@media (prefers-reduced-motion:reduce){.fi{animation:none}}
+
+*{animation:none!important}</style></head>
+<body>
+<!-- Visual + behaviour reference only. Re-implement in React/Tailwind; do not copy this runtime. All data is sample data. -->
+<div id="app"></div>
+<script type="text/html" id="tpl">
+
+<div style="max-width:1100px;margin:0 auto;padding:20px 24px 24px">
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div style="position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none"><div class="fi" role="status" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.25)">{{ toastMsg }}</div></div></sc-if>
+
+  <div class="card" style="height:890px;display:flex;flex-direction:column;overflow:hidden;background:#f8fafc;box-shadow:0 20px 50px rgba(15,23,42,.12)">
+    <!-- header + stepper -->
+    <div style="background:#fff;border-bottom:1px solid #e2e8f0;padding:16px 24px 14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div><div style="font-size:18px;font-weight:600">Record payout</div><div class="sub" style="margin-top:2px">Dilani Rathnayake · ST-0031</div></div>
+        <button type="button" class="btn" onClick="{{ close }}">Close</button>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:14px">
+        <sc-for list="{{ steps }}" as="p" hint-placeholder-count="3">
+          <button type="button" aria-current="{{ p.cur }}" style="{{ p.st }}" onClick="{{ p.go }}"><span style="{{ p.dot }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if><sc-if value="{{ p.notDone }}" hint-placeholder-val="{{ true }}">{{ p.n }}</sc-if></span><span style="font-size:14px;font-weight:600">{{ p.label }}</span></button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="flex:1;min-height:0;overflow-y:auto;padding:20px 24px;display:flex;flex-direction:column;gap:16px">
+
+      <!-- ===== STEP 1: DAYS ===== -->
+      <sc-if value="{{ isDays }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <div><div style="font-size:16px;font-weight:600">Which days are you paying?</div><div class="sub" style="margin-top:2px">Tick the days. Days you leave unticked stay owed.</div></div>
+          <div style="display:flex;gap:8px"><button type="button" class="chip" onClick="{{ allCred }}">All credited</button><button type="button" class="chip" onClick="{{ none }}">None</button></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:#475569;align-items:center">
+          <sc-for list="{{ books }}" as="b" hint-placeholder-count="2"><span><span style="display:inline-block;width:8px;height:8px;border-radius:99px;background:{{ b.dot }}"></span> {{ b.code }} · {{ b.client }}</span></sc-for>
+          <span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #fcd34d;background:#fffbeb;vertical-align:-2px"></span> Needs confirming (ticking confirms and pays it)</span>
+          <span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px dashed #94a3b8;background:#f8fafc;vertical-align:-2px"></span> No time logged yet</span>
+        </div>
+        <div class="card" style="padding:18px;display:flex;flex-wrap:wrap;gap:24px">
+          <sc-for list="{{ months }}" as="m" hint-placeholder-count="2">
+            <div style="flex:1 1 380px;min-width:0">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px"><div><span style="font-size:15px;font-weight:600">{{ m.label }}</span><span class="sub" style="margin-left:8px">{{ m.tickText }}</span></div><button type="button" class="btn ghost sm" onClick="{{ m.go }}">{{ m.goLabel }}</button></div>
+              <div class="grid7" style="margin-bottom:4px"><span class="cap" style="text-align:center;font-size:11px">Mon</span><span class="cap" style="text-align:center;font-size:11px">Tue</span><span class="cap" style="text-align:center;font-size:11px">Wed</span><span class="cap" style="text-align:center;font-size:11px">Thu</span><span class="cap" style="text-align:center;font-size:11px">Fri</span><span class="cap" style="text-align:center;font-size:11px">Sat</span><span class="cap" style="text-align:center;font-size:11px">Sun</span></div>
+              <div class="grid7">
+                <sc-for list="{{ m.cells }}" as="c" hint-placeholder-count="35">
+                  <div style="min-width:0">
+                    <sc-if value="{{ c.isBlank }}" hint-placeholder-val="{{ false }}"><div style="height:58px"></div></sc-if>
+                    <sc-if value="{{ c.isPlain }}" hint-placeholder-val="{{ false }}"><div style="height:58px;padding:6px 8px;font-size:13px;color:#94a3b8">{{ c.n }}</div></sc-if>
+                    <sc-if value="{{ c.isTile }}" hint-placeholder-val="{{ true }}">
+                      <button type="button" class="tile" style="{{ c.st }}" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" disabled="{{ c.off }}" onClick="{{ c.go }}">
+                        <span style="display:flex;justify-content:space-between;align-items:center;width:100%"><span style="display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700"><span style="width:7px;height:7px;border-radius:99px;background:{{ c.dot }}"></span>{{ c.n }}</span>
+                          <sc-if value="{{ c.on }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if></span>
+                        <span style="font-size:12px;font-variant-numeric:tabular-nums;color:{{ c.ac }};font-weight:{{ c.aw }}">{{ c.amt }}</span>
+                      </button>
+                    </sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <sc-if value="{{ CY.on }}" hint-placeholder-val="{{ true }}">
+          <div style="border:1px solid #ddd6fe;background:#f5f3ff;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+            <div><div style="font-size:14px;font-weight:600;color:#4c1d95">{{ CY.title }}</div><div class="sub" style="color:#6d28d9">{{ CY.note }}</div></div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="font-size:15px;font-weight:600;color:#4c1d95;font-variant-numeric:tabular-nums">{{ CY.amt }}</span><button type="button" class="chip {{ CY.cls }}" onClick="{{ CY.toggle }}">{{ CY.label }}</button></div>
+          </div>
+        </sc-if>
+      </sc-if>
+
+      <!-- ===== STEP 2: ADJUST ===== -->
+      <sc-if value="{{ isAdjust }}" hint-placeholder-val="{{ false }}">
+        <div><div style="font-size:16px;font-weight:600">Anything to change?</div><div class="sub" style="margin-top:2px">All optional. Most payouts need none of these, so you can press Next.</div></div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Change the daily rate</div><div class="sub">{{ AJ.rateSub }}</div></div><button type="button" class="btn sm" onClick="{{ AJ.rateToggle }}">{{ AJ.rateBtn }}</button></div>
+          <sc-if value="{{ AJ.rateOpen }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:13px;font-weight:600;color:#334155">1. Tick the days that share a rate <span class="sub" style="font-weight:400">(Shift-click picks a range)</span></div><div style="display:flex;gap:8px"><button type="button" class="btn ghost sm" onClick="{{ AJ.pickAll }}">All days</button><button type="button" class="btn ghost sm" onClick="{{ AJ.pickNone }}">Clear</button></div></div>
+              <sc-for list="{{ AJ.groups }}" as="g" hint-placeholder-count="2">
+                <div>
+                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px"><span style="width:8px;height:8px;border-radius:99px;background:{{ g.dot }}"></span><b>{{ g.bk }}</b><span class="sub">{{ g.client }}</span><button type="button" class="btn ghost sm" onClick="{{ g.go }}">{{ g.goLabel }}</button></div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px">
+                    <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="8">
+                      <button type="button" style="{{ c.st }}" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" onClick="{{ c.go }}"><span style="font-size:13px;font-weight:700">{{ c.d }}</span><span style="font-size:12px;font-variant-numeric:tabular-nums;color:{{ c.ac }};font-weight:{{ c.aw }}">{{ c.r }}</span></button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+              <div style="border-top:1px solid #e2e8f0;padding-top:14px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+                <div style="width:190px"><span class="lbl">2. New rate per day (Rs.)</span><input class="field r" type="text" aria-label="New rate per day" placeholder="e.g. 9000" value="{{ AJ.rin }}" onChange="{{ AJ.onRin }}"></div>
+                <button type="button" class="chip {{ AJ.futCls }}" aria-pressed="{{ AJ.futOn }}" onClick="{{ AJ.toggleFut }}">Also use for future days</button>
+                <button type="button" class="btn pri" disabled="{{ AJ.applyOff }}" onClick="{{ AJ.apply }}">{{ AJ.applyLabel }}</button>
+              </div>
+              <sc-if value="{{ AJ.hasMsg }}" hint-placeholder-val="{{ false }}"><div class="sub" style="color:#b91c1c">{{ AJ.msg }}</div></sc-if>
+              <sc-if value="{{ AJ.hasApplied }}" hint-placeholder-val="{{ false }}">
+                <div><div class="cap" style="margin-bottom:6px">Rate changes so far</div>
+                  <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+                    <sc-for list="{{ AJ.applied }}" as="a" hint-placeholder-count="2"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px"><div><b style="font-variant-numeric:tabular-nums">{{ a.rate }}</b> <span class="sub">per day · {{ a.count }}</span><div class="sub" style="margin-top:2px">{{ a.ranges }}</div></div><button type="button" class="btn dg sm" onClick="{{ a.undo }}">Undo</button></div></sc-for>
+                    <sc-for list="{{ AJ.futs }}" as="a" hint-placeholder-count="1"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px;background:#fffbeb"><span>Future days for <b>{{ a.bk }}</b> will use <b style="font-variant-numeric:tabular-nums">{{ a.rate }}</b></span><button type="button" class="btn dg sm" onClick="{{ a.undo }}">Undo</button></div></sc-for>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ AJ.needReason }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Reason for the rate changes (required)</span><input class="field" type="text" aria-label="Reason for the rate change" placeholder="e.g. Agreed a higher rate for night care this month" value="{{ AJ.reason }}" onChange="{{ AJ.onReason }}"></div></sc-if>
+            </div>
+          </sc-if>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Add a bonus</div><div class="sub">{{ BN.sub }}</div></div><button type="button" class="btn sm" onClick="{{ BN.add }}">+ Add bonus</button></div>
+          <sc-for list="{{ BN.lines }}" as="l" hint-placeholder-count="1"><div style="display:flex;gap:8px;margin-top:12px"><input class="field r" style="width:130px" type="text" aria-label="Bonus amount" placeholder="Rs." value="{{ l.amt }}" onChange="{{ l.onAmt }}"><input class="field" type="text" aria-label="Bonus reason" placeholder="Reason" value="{{ l.reason }}" onChange="{{ l.onReason }}"><button type="button" class="btn dg" aria-label="Remove bonus" onClick="{{ l.rm }}">Remove</button></div></sc-for>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Add a deduction</div><div class="sub">{{ DD.sub }}</div></div><button type="button" class="btn sm" onClick="{{ DD.add }}">+ Add deduction</button></div>
+          <sc-for list="{{ DD.lines }}" as="l" hint-placeholder-count="1"><div style="display:flex;gap:8px;margin-top:12px"><input class="field r" style="width:130px" type="text" aria-label="Deduction amount" placeholder="Rs." value="{{ l.amt }}" onChange="{{ l.onAmt }}"><input class="field" type="text" aria-label="Deduction reason" placeholder="Reason" value="{{ l.reason }}" onChange="{{ l.onReason }}"><button type="button" class="btn dg" aria-label="Remove deduction" onClick="{{ l.rm }}">Remove</button></div></sc-for>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Round the total</div><div class="sub">{{ RD.sub }}</div></div></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><sc-for list="{{ RD.kinds }}" as="k" hint-placeholder-count="5"><button type="button" class="chip {{ k.cls }}" onClick="{{ k.go }}">{{ k.label }}</button></sc-for></div>
+          <sc-if value="{{ RD.showStep }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="sub">to the nearest</span><sc-for list="{{ RD.steps }}" as="k" hint-placeholder-count="5"><button type="button" class="chip {{ k.cls }}" onClick="{{ k.go }}">{{ k.label }}</button></sc-for></div></sc-if>
+          <sc-if value="{{ RD.showExact }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;width:200px"><span class="lbl">Pay exactly (Rs.)</span><input class="field r" type="text" aria-label="Exact amount" value="{{ RD.exact }}" onChange="{{ RD.onExact }}"></div></sc-if>
+        </div>
+      </sc-if>
+
+      <!-- ===== STEP 3: PAY ===== -->
+      <sc-if value="{{ isPay }}" hint-placeholder-val="{{ false }}">
+        <div><div style="font-size:16px;font-weight:600">Payment details</div><div class="sub" style="margin-top:2px">Then check the summary and confirm.</div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+          <div class="card" style="flex:1 1 440px;min-width:0;padding:18px;display:flex;flex-direction:column;gap:16px">
+            <div style="display:flex;flex-wrap:wrap;gap:16px"><div style="width:170px"><span class="lbl">Payment date</span><input class="field" type="text" aria-label="Payment date" placeholder="YYYY-MM-DD" value="{{ PY.date }}" onChange="{{ PY.onDate }}"></div>
+              <div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ PY.methods }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div></div>
+            <sc-if value="{{ PY.needCo }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Pay from (company account) <span style="color:#b45309">{{ PY.coHint }}</span></span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ PY.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+            <div><span class="lbl">Pay to (staff account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ PY.sts }}" as="a" hint-placeholder-count="1"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div><span class="lbl">Reference (optional)</span><input class="field" type="text" aria-label="Reference" placeholder="TRF or receipt number" value="{{ PY.ref }}" onChange="{{ PY.onRef }}"></div><div><span class="lbl">Notes (optional)</span><input class="field" type="text" aria-label="Notes" placeholder="Anything worth remembering" value="{{ PY.notes }}" onChange="{{ PY.onNotes }}"></div></div>
+          </div>
+
+          <div class="card" style="flex:1 1 360px;max-width:420px;min-width:0;padding:18px;display:flex;flex-direction:column;gap:14px">
+            <div><div class="cap">You are paying</div><div style="font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px">{{ SM.total }}</div><div class="sub">to Dilani Rathnayake on {{ SM.date }}</div></div>
+            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+              <sc-for list="{{ SM.lines }}" as="l" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px;color:{{ l.col }}"><span>{{ l.k }}</span><span style="font-variant-numeric:tabular-nums;white-space:nowrap">{{ l.v }}</span></div></sc-for>
+            </div>
+            <div><div class="cap" style="margin-bottom:6px">Days being paid</div>
+              <sc-for list="{{ SM.paid }}" as="g" hint-placeholder-count="2"><div style="margin-bottom:8px"><div style="display:flex;gap:6px;align-items:center;font-size:13px"><span style="width:8px;height:8px;border-radius:99px;background:{{ g.dot }}"></span><b>{{ g.bk }}</b><span class="sub">{{ g.count }}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><sc-for list="{{ g.ranges }}" as="r" hint-placeholder-count="2"><span class="pill info">{{ r.label }}</span></sc-for></div></div></sc-for>
+            </div>
+            <div><div class="cap" style="margin-bottom:6px">Still owed after this</div>
+              <sc-if value="{{ SM.noLeft }}" hint-placeholder-val="{{ false }}"><div class="sub">Nothing. Every payable day is being paid.</div></sc-if>
+              <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ SM.left }}" as="r" hint-placeholder-count="2"><span class="pill warn">{{ r.label }}</span></sc-for></div>
+            </div>
+            <sc-if value="{{ SM.hasReason }}" hint-placeholder-val="{{ false }}"><div class="warn" style="border-radius:8px;padding:8px 10px;font-size:12px"><b>Rate change reason:</b> {{ SM.reason }}</div></sc-if>
+            <div class="sub">The salary sheet is generated but not sent. You can send it afterwards.</div>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ===== DONE ===== -->
+      <sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+        <div class="card" style="padding:56px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:30px">
+          <div style="width:52px;height:52px;border-radius:99px;background:#059669;display:flex;align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+          <div style="font-size:24px;font-weight:700">{{ DN.title }}</div>
+          <div class="sub" style="max-width:460px">{{ DN.text }}</div>
+          <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn" onClick="{{ DN.sheet }}">Send salary sheet</button><button type="button" class="btn pri" onClick="{{ DN.again }}">Record another payout</button></div>
+        </div>
+      </sc-if>
+    </div>
+
+    <!-- footer -->
+    <sc-if value="{{ hasFooter }}" hint-placeholder-val="{{ true }}">
+      <div style="background:#fff;border-top:1px solid #e2e8f0;padding:12px 24px">
+        <sc-if value="{{ hasErr }}" hint-placeholder-val="{{ false }}"><div class="bad" role="alert" style="border:1px solid #fecaca;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;margin-bottom:10px">{{ err }}</div></sc-if>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+          <div><span class="cap">Payout total</span><div style="display:flex;gap:12px;align-items:baseline"><span style="font-size:24px;font-weight:700;font-variant-numeric:tabular-nums">{{ total }}</span><span class="sub">{{ totalSub }}</span></div></div>
+          <div style="display:flex;gap:10px"><sc-if value="{{ hasBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" disabled="{{ busy }}" onClick="{{ back }}">Back</button></sc-if><button type="button" class="btn pri" style="min-width:150px" disabled="{{ nextOff }}" onClick="{{ next }}">{{ nextLabel }}</button></div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+</div>
+
+<sc-if value="{{ dgOpen }}" hint-placeholder-val="{{ false }}">
+  <div style="position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px"><div class="card fi" role="dialog" aria-modal="true" aria-label="Discard changes" style="width:min(440px,100%);padding:20px 22px;box-shadow:0 20px 50px rgba(15,23,42,.25)">
+    <div style="font-size:18px;font-weight:600">Discard changes?</div><div class="sub" style="margin-top:4px">Your ticked days, adjustments and payment details have not been saved.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button type="button" class="btn" onClick="{{ dgKeep }}">Keep editing</button><button type="button" class="btn redf" onClick="{{ dgDiscard }}">Discard</button></div>
+  </div></div>
+</sc-if>
+</script>
+<script>
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.bk = { 'BK-0412': { client: 'Mrs. Kamala Perera', rate: 7000, color: '#2563eb' }, 'BK-0420': { client: 'Mr. Ashan Silva', rate: 8500, color: '#7c3aed' } };
+    const days = [], add = (iso, b, status, amount) => days.push({ id: 'a' + iso.replace(/-/g, ''), date: iso, bk: b, status, amount });
+    for (let d = 16; d <= 29; d++) { if (d === 24) continue; add('2026-11-' + String(d).padStart(2, '0'), 'BK-0412', 'CREDITED', 7000); }
+    for (let d = 1; d <= 8; d++) { if (d === 4) continue; add('2026-12-0' + d, 'BK-0420', d >= 7 ? 'UNDECIDED' : 'CREDITED', 8500); }
+    this.days = days; this.carry = -2000; this.today = '2026-12-09';
+    this.earn = days.filter((d) => d.status === 'CREDITED').reduce((s, d) => s + d.amount, 0) + this.carry;
+    this.cos = [{ id: 'c1', main: 'Sampath Bank', line: 'Operations · •••• 4821' }, { id: 'c2', main: 'Bank of Ceylon', line: 'Payroll · •••• 7730' }];
+    this.sts = [{ id: 's1', main: 'Commercial Bank', line: 'D. Rathnayake · •••• 2208' }];
+    this.state = this.fresh();
+  }
+  fresh() {
+    const sel = {}; this.days.forEach((d) => { if (d.status === 'CREDITED') sel[d.id] = true; });
+    return { step: 'days', sel, last: null, ov: {}, futr: {}, ropen: false, rsel: {}, rlast: null, rin: '', rfut: false, rmsg: '', reason: '', carry: true, bon: [], ded: [], round: { kind: 'none', step: 100, exact: '' },
+      pay: { date: '2026-12-09', method: 'BANK_TRANSFER', co: '', st: 's1', ref: '', notes: '' }, err: '', busy: false, toast: '', dg: false, doneInfo: null };
+  }
+  r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  rs(n) { const x = Number(n || 0); return 'Rs. ' + x.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 }); }
+  sg(n) { return (n < 0 ? '−' : '+') + ' ' + this.rs(Math.abs(n)); }
+  P(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
+  MON() { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
+  dShort(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1]; }
+  dLong(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1] + ' ' + p.y; }
+  wd(iso) { const p = this.P(iso); return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7]; }
+  mLabel(key) { const [y, m] = key.split('-').map(Number); return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1] + ' ' + y; }
+  nextDay(iso) { const p = this.P(iso); return new Date(Date.UTC(p.y, p.m - 1, p.d + 1)).toISOString().slice(0, 10); }
+  rangeLabel(a, b) { if (a === b) return this.dShort(a); const p = this.P(a), q = this.P(b); return p.m === q.m ? p.d + '–' + q.d + ' ' + this.MON()[p.m - 1] : this.dShort(a) + ' – ' + this.dShort(b); }
+  runs(list) {
+    const out = []; let cur = null;
+    list.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((d) => {
+      if (cur && cur.bk === d.bk && this.nextDay(cur.to) === d.date) { cur.to = d.date; cur.days.push(d); } else { cur = { bk: d.bk, from: d.date, to: d.date, days: [d] }; out.push(cur); }
+    });
+    return out;
+  }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  calc() {
+    const s = this.state, days = this.days, BK = this.bk, r2 = (n) => this.r2(n), rs = (n) => this.rs(n);
+    const amountOf = (d) => (s.sel[d.id] && s.ov[d.id] !== undefined ? s.ov[d.id] : d.amount);
+    const isCh = (d) => amountOf(d) !== d.amount;
+    const selDays = days.filter((d) => s.sel[d.id]);
+    const changedCredited = selDays.filter((d) => d.status === 'CREDITED' && isCh(d));
+    const assignChanges = Object.keys(s.futr).filter((b) => r2(s.futr[b]) !== BK[b].rate && selDays.some((d) => d.bk === b));
+    const needsReason = changedCredited.length > 0 || assignChanges.length > 0;
+    const baseTotal = r2(selDays.reduce((a, d) => a + d.amount, 0)), daysTotal = r2(selDays.reduce((a, d) => a + amountOf(d), 0));
+    const carryIncl = s.carry ? this.carry : 0;
+    const bon = s.bon.filter((l) => Number(l.amt || 0) > 0 || String(l.reason || '').trim()), ded = s.ded.filter((l) => Number(l.amt || 0) > 0 || String(l.reason || '').trim());
+    const bonusTotal = r2(bon.reduce((a, l) => a + Number(l.amt || 0), 0)), dedTotal = r2(ded.reduce((a, l) => a + Number(l.amt || 0), 0));
+    const computed = r2(daysTotal + carryIncl + bonusTotal - dedTotal);
+    let rounding = 0; const R = s.round, st = Number(R.step) || 1;
+    if (R.kind !== 'none') { let t = computed; if (R.kind === 'down') t = Math.floor(computed / st) * st; else if (R.kind === 'up') t = Math.ceil(computed / st) * st; else if (R.kind === 'nearest') t = Math.round(computed / st) * st; else if (R.kind === 'exact') t = R.exact === '' ? computed : Number(R.exact) || 0; rounding = r2(t - computed); }
+    const total = r2(computed + rounding);
+    const creditAdj = r2(selDays.reduce((a, d) => a + (d.status === 'CREDITED' ? amountOf(d) - d.amount : amountOf(d)), 0));
+    const earningsAfterDays = r2(this.earn + creditAdj);
+    const overBalance = r2(daysTotal + carryIncl) > earningsAfterDays + 0.009;
+    const validate = (stage) => {
+      if (!selDays.length) return 'Tick at least one day to pay.';
+      if (overBalance) return 'The ticked days come to more than the outstanding balance (' + rs(earningsAfterDays) + '). Include the “already paid” line, or pay fewer days.';
+      if (stage < 2) return '';
+      if (needsReason && !String(s.reason).trim()) return 'Enter a reason for the rate change.';
+      if ([...bon, ...ded].some((l) => !(Number(l.amt || 0) > 0) || !String(l.reason || '').trim())) return 'Each bonus or deduction needs an amount and a reason.';
+      if (!(total > 0)) return 'The payout total must be more than zero.';
+      if (stage < 3) return '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s.pay.date) || s.pay.date > this.today) return 'Enter a payment date (YYYY-MM-DD) that is not in the future.';
+      if (s.pay.method === 'BANK_TRANSFER' && !s.pay.co) return 'Choose the company account the transfer is paid from.';
+      return '';
+    };
+    return { s, amountOf, isCh, selDays, changedCredited, assignChanges, needsReason, baseTotal, daysTotal, carryIncl, bon, ded, bonusTotal, dedTotal, computed, rounding, total, earningsAfterDays, overBalance, validate };
+  }
+  renderVals() {
+    const C = this.calc(), s = C.s, set = (p) => this.setState(p), rs = (n) => this.rs(n), sg = (n) => this.sg(n), BK = this.bk, days = this.days;
+    const ORDER = ['days', 'adjust', 'pay'], idx = ORDER.indexOf(s.step), stage = idx + 1;
+    const goStep = (to) => { const st = this.state, ti = ORDER.indexOf(to), ci = ORDER.indexOf(st.step); if (ti > ci) { const m = this.calc().validate(ci + 1); if (m) { set({ err: m }); return; } } set({ step: to, err: '' }); };
+
+    // ----- stepper -----
+    const steps = [['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']].map((p, i) => { const cur = s.step === p[0], done = s.step === 'done' || i < idx;
+      return { n: i + 1, label: p[1], done, notDone: !done, cur: cur ? 'step' : 'false', go: () => goStep(p[0]),
+        st: 'flex:1;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;font-family:inherit;text-align:left;' + (cur ? 'border:1.5px solid #2563eb;background:#eff6ff;color:#1e3a8a' : done ? 'border:1px solid #bbf7d0;background:#f0fdf4;color:#166534' : 'border:1px solid #e2e8f0;background:#fff;color:#64748b'),
+        dot: 'width:24px;height:24px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none;' + (done ? 'background:#059669;color:#fff' : cur ? 'background:#2563eb;color:#fff' : 'background:#e2e8f0;color:#64748b') }; });
+
+    // ----- step 1: calendar -----
+    const setSel = (ids, on) => { const sel = { ...this.state.sel }; ids.forEach((id) => { if (on) sel[id] = true; else delete sel[id]; }); set({ sel, err: '' }); };
+    const sorted = days.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const clickDay = (d, e) => { const st = this.state;
+      if (e && e.shiftKey && st.last) { const i = sorted.findIndex((x) => x.id === st.last), j = sorted.findIndex((x) => x.id === d.id); if (i >= 0 && j >= 0) { const sel = { ...st.sel }; sorted.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => { sel[x.id] = true; }); set({ sel, last: d.id, err: '' }); return; } }
+      const sel = { ...st.sel }; if (sel[d.id]) delete sel[d.id]; else sel[d.id] = true; set({ sel, last: d.id, err: '' }); };
+    const mkeys = [...new Set(days.map((d) => d.date.slice(0, 7)))], byDate = {}; days.forEach((d) => { byDate[d.date] = d; });
+    const months = mkeys.map((key) => {
+      const md = days.filter((d) => d.date.slice(0, 7) === key), n = md.filter((d) => s.sel[d.id]).length, sum = md.filter((d) => s.sel[d.id]).reduce((a, d) => a + C.amountOf(d), 0), all = n === md.length;
+      const [y, m] = key.split('-').map(Number), first = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, dim = new Date(Date.UTC(y, m, 0)).getUTCDate(), cells = [];
+      for (let i = 0; i < first; i++) cells.push({ isBlank: true, isPlain: false, isTile: false });
+      for (let nn = 1; nn <= dim; nn++) {
+        const iso = key + '-' + String(nn).padStart(2, '0'), d = byDate[iso];
+        if (!d && iso === this.today) { cells.push({ isBlank: false, isPlain: false, isTile: true, n: nn, on: false, off: true, aria: nn + ' ' + this.mLabel(key) + ', no time logged yet', dot: '#cbd5e1', st: 'background:#f8fafc;border:1px dashed #94a3b8;color:#64748b;cursor:not-allowed', amt: 'today', ac: '#64748b', aw: 500, go: () => {} }); continue; }
+        if (!d) { cells.push({ isBlank: false, isPlain: true, isTile: false, n: nn }); continue; }
+        const on = !!s.sel[d.id], u = d.status === 'UNDECIDED', ch = C.isCh(d) && on;
+        const st = on ? (u ? 'background:#fef3c7;border:2px solid #d97706;color:#78350f' : 'background:#eff6ff;border:2px solid #2563eb;color:#1e3a8a') : (u ? 'background:#fffbeb;border:1px solid #fcd34d;color:#92400e' : 'background:#fff;border:1px solid #cbd5e1;color:#0f172a');
+        cells.push({ isBlank: false, isPlain: false, isTile: true, n: nn, on, off: false, dot: BK[d.bk].color, aria: this.wd(iso) + ' ' + this.dLong(iso) + ', ' + d.bk + ', ' + (u ? 'needs confirming, ' : '') + rs(C.amountOf(d)), st, amt: rs(C.amountOf(d)).replace('Rs. ', ''), ac: ch ? '#b45309' : (u ? '#92400e' : '#475569'), aw: ch ? 700 : 500, go: (e) => clickDay(d, e) });
+      }
+      return { label: this.mLabel(key), tickText: n + ' of ' + md.length + ' ticked' + (n ? ' · ' + rs(sum) : ''), goLabel: all ? 'Clear month' : 'Select month', go: () => setSel(md.map((d) => d.id), !all), cells };
+    });
+    const books = Object.keys(BK).map((k) => ({ code: k, client: BK[k].client, dot: BK[k].color }));
+    const CY = { on: this.carry !== 0, title: this.carry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', note: this.carry < 0 ? 'Part of an earlier day was already paid. This takes it off the payout.' : 'Owed but not part of any day above.', amt: s.carry ? sg(this.carry) : '—', cls: s.carry ? 'on' : '', label: s.carry ? 'Included' : 'Excluded', toggle: () => set({ carry: !this.state.carry, err: '' }) };
+
+    // ----- step 2: adjust -----
+    const lineVm = (key, sub) => ({ add: () => set({ [key]: this.state[key].concat([{ amt: '', reason: '' }]) }), sub: s[key].length ? s[key].length + ' added' : sub,
+      lines: s[key].map((l, i) => ({ amt: l.amt, reason: l.reason, onAmt: (e) => set({ [key]: this.state[key].map((x, j) => (j === i ? { ...x, amt: e.target.value.replace(/[^0-9.]/g, '') } : x)), err: '' }), onReason: (e) => set({ [key]: this.state[key].map((x, j) => (j === i ? { ...x, reason: e.target.value } : x)), err: '' }), rm: () => set({ [key]: this.state[key].filter((x, j) => j !== i) }) })) });
+    const BN = lineVm('bon', 'Added to this payout and to earnings'), DD = lineVm('ded', 'Taken off this payout and off earnings');
+    const rates = [...new Set(C.selDays.map((d) => d.amount))].sort((a, b) => a - b);
+    const rsel = {}; C.selDays.forEach((d) => { if (s.rsel[d.id]) rsel[d.id] = true; });
+    const nPick = Object.keys(rsel).length, chg = C.selDays.filter(C.isCh);
+    const setRsel = (ids, on) => { const m = { ...this.state.rsel }; ids.forEach((id) => { if (on) m[id] = true; else delete m[id]; }); set({ rsel: m, rmsg: '' }); };
+    const pickDay = (d, e) => { const st = this.state, list = this.days.filter((x) => st.sel[x.id]).sort((a, b) => (a.date < b.date ? -1 : 1));
+      if (e && e.shiftKey && st.rlast) { const i = list.findIndex((x) => x.id === st.rlast), j = list.findIndex((x) => x.id === d.id); if (i >= 0 && j >= 0) { const m = { ...st.rsel }; list.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => { m[x.id] = true; }); set({ rsel: m, rlast: d.id, rmsg: '' }); return; } }
+      const m = { ...st.rsel }; if (m[d.id]) delete m[d.id]; else m[d.id] = true; set({ rsel: m, rlast: d.id, rmsg: '' }); };
+    const groups = Object.keys(BK).map((k) => { const g = C.selDays.filter((d) => d.bk === k); if (!g.length) return null; const allOn = g.every((d) => rsel[d.id]);
+      return { bk: k, client: BK[k].client, dot: BK[k].color, goLabel: allOn ? 'Clear' : 'Select all', go: () => setRsel(g.map((d) => d.id), !allOn),
+        chips: g.map((d) => { const on = !!rsel[d.id], ch = C.isCh(d), u = d.status === 'UNDECIDED';
+          return { d: this.dShort(d.date), r: rs(C.amountOf(d)).replace('Rs. ', ''), on, aria: this.wd(d.date) + ' ' + this.dLong(d.date) + ', ' + rs(C.amountOf(d)), ac: ch ? '#b45309' : '#475569', aw: ch ? 700 : 500, go: (e) => pickDay(d, e),
+            st: 'display:flex;flex-direction:column;align-items:flex-start;min-width:76px;padding:5px 9px;border-radius:8px;font-family:inherit;cursor:pointer;color:#0f172a;' + (on ? 'border:2px solid #2563eb;background:#eff6ff' : ch ? 'border:1px solid #fcd34d;background:#fffbeb' : u ? 'border:1px dashed #d97706;background:#fff' : 'border:1px solid #cbd5e1;background:#fff') }; }) }; }).filter(Boolean);
+    const byRate = {}; chg.forEach((d) => { const r = C.amountOf(d); (byRate[r] = byRate[r] || []).push(d); });
+    const applied = Object.keys(byRate).map(Number).sort((a, b) => a - b).map((r) => { const g = byRate[r];
+      return { rate: rs(r), count: g.length + ' day' + (g.length === 1 ? '' : 's'), ranges: this.runs(g).map((x) => this.rangeLabel(x.from, x.to) + (Object.keys(BK).length > 1 ? ' (' + x.bk + ')' : '')).join(', '),
+        undo: () => { const ov = { ...this.state.ov }; g.forEach((d) => { delete ov[d.id]; }); set({ ov, rmsg: '' }); } }; });
+    const futs = C.assignChanges.map((b) => ({ bk: b, rate: rs(s.futr[b]), undo: () => { const f = { ...this.state.futr }; delete f[b]; set({ futr: f }); } }));
+    const apply = () => { const st = this.state, v = parseFloat(st.rin), K = this.calc(), ids = K.selDays.filter((d) => st.rsel[d.id]);
+      if (!ids.length) { set({ rmsg: 'Tick the days that should get this rate first.' }); return; }
+      if (!Number.isFinite(v) || v < 0) { set({ rmsg: 'Enter the new rate per day.' }); return; }
+      const ov = { ...st.ov }, futr = { ...st.futr }, r = this.r2(v); ids.forEach((d) => { if (r === d.amount) delete ov[d.id]; else ov[d.id] = r; });
+      if (st.rfut) ids.forEach((d) => { futr[d.bk] = r; });
+      set({ ov, futr, rsel: {}, rlast: null, rin: '', rmsg: '', err: '' }); };
+    const nChanged = chg.length;
+    const AJ = { rateOpen: s.ropen, rateBtn: s.ropen ? 'Close' : (nChanged ? 'Edit rates' : 'Change rates'), rateToggle: () => set({ ropen: !this.state.ropen, rmsg: '' }),
+      rateSub: nChanged ? nChanged + ' day' + (nChanged === 1 ? '' : 's') + ' changed, in ' + applied.length + ' rate' + (applied.length === 1 ? '' : 's') : 'Ticked days use ' + (rates.length ? rates.map((r) => rs(r)).join(' and ') : 'their current rates') + ' per day. Give different days different rates if you need to.',
+      groups, pickAll: () => setRsel(C.selDays.map((d) => d.id), true), pickNone: () => set({ rsel: {}, rlast: null, rmsg: '' }),
+      rin: s.rin, onRin: (e) => set({ rin: e.target.value.replace(/[^0-9.]/g, ''), rmsg: '' }), futOn: s.rfut, futCls: s.rfut ? 'on' : '', toggleFut: () => set({ rfut: !this.state.rfut }),
+      applyOff: nPick === 0, applyLabel: nPick ? 'Apply to ' + nPick + ' day' + (nPick === 1 ? '' : 's') : 'Apply rate', apply, hasMsg: !!s.rmsg, msg: s.rmsg,
+      hasApplied: applied.length + futs.length > 0, applied, futs, needReason: C.needsReason, reason: s.reason, onReason: (e) => set({ reason: e.target.value, err: '' }) };
+    const setR = (p) => set({ round: { ...this.state.round, ...p } });
+    const RD = { sub: C.rounding ? 'Rounding line ' + sg(C.rounding) + ', recorded as a ' + (C.rounding < 0 ? 'deduction' : 'bonus') + ' “Rounding adjustment”' : 'Before rounding ' + rs(C.computed),
+      kinds: [['none', 'No rounding'], ['down', 'Round down'], ['nearest', 'Nearest'], ['up', 'Round up'], ['exact', 'Pay exactly…']].map((k) => ({ label: k[1], cls: s.round.kind === k[0] ? 'on' : '', go: () => setR(k[0] === 'exact' ? { kind: 'exact', exact: this.state.round.exact === '' ? String(this.calc().computed) : this.state.round.exact } : { kind: k[0] }) })),
+      showStep: ['down', 'nearest', 'up'].includes(s.round.kind), steps: [10, 50, 100, 500, 1000].map((n) => ({ label: 'Rs. ' + n.toLocaleString('en-US'), cls: Number(s.round.step) === n ? 'on' : '', go: () => setR({ step: n }) })),
+      showExact: s.round.kind === 'exact', exact: s.round.exact, onExact: (e) => setR({ exact: e.target.value.replace(/[^0-9.]/g, '') }) };
+
+    // ----- step 3: pay -----
+    const setP = (p) => set({ pay: { ...this.state.pay, ...p }, err: '' });
+    const accSt = (on) => 'display:block;width:100%;text-align:left;border-radius:10px;padding:10px 14px;font-family:inherit;' + (on ? 'border:1.5px solid #2563eb;background:#eff6ff' : 'border:1px solid #cbd5e1;background:#fff');
+    const PY = { date: s.pay.date, onDate: (e) => setP({ date: e.target.value }), ref: s.pay.ref, onRef: (e) => setP({ ref: e.target.value }), notes: s.pay.notes, onNotes: (e) => setP({ notes: e.target.value }),
+      methods: [['BANK_TRANSFER', 'Bank transfer'], ['CHEQUE', 'Cheque'], ['CASH', 'Cash (petty cash)']].map((m) => ({ label: m[1], cls: s.pay.method === m[0] ? 'on' : '', go: () => setP({ method: m[0] }) })),
+      needCo: s.pay.method !== 'CASH', coHint: s.pay.co ? '' : '· choose one', cos: this.cos.map((a) => ({ main: a.main, line: a.line, on: s.pay.co === a.id, st: accSt(s.pay.co === a.id), go: () => setP({ co: a.id }) })), sts: this.sts.map((a) => ({ main: a.main, line: a.line, on: s.pay.st === a.id, st: accSt(s.pay.st === a.id), go: () => setP({ st: a.id }) })) };
+    const nSel = C.selDays.length, changedN = C.selDays.filter(C.isCh).length, unticked = days.filter((d) => !s.sel[d.id]);
+    const lines = [{ k: 'Days (' + nSel + ') at the original rates', v: rs(C.baseTotal), col: '#334155' }];
+    if (C.daysTotal !== C.baseTotal) lines.push({ k: 'Rate change on ' + changedN + ' day' + (changedN === 1 ? '' : 's'), v: sg(this.r2(C.daysTotal - C.baseTotal)), col: '#92400e' });
+    if (C.assignChanges.length) lines.push({ k: 'Future rate updated on ' + C.assignChanges.length + ' booking' + (C.assignChanges.length === 1 ? '' : 's'), v: '', col: '#92400e' });
+    if (C.carryIncl !== 0) lines.push({ k: C.carryIncl < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', v: sg(C.carryIncl), col: '#334155' });
+    if (C.bonusTotal) lines.push({ k: 'Bonuses (' + C.bon.length + ')', v: sg(C.bonusTotal), col: '#047857' });
+    if (C.dedTotal) lines.push({ k: 'Deductions (' + C.ded.length + ')', v: sg(-C.dedTotal), col: '#b91c1c' });
+    if (C.rounding) lines.push({ k: 'Rounding', v: sg(C.rounding), col: '#334155' });
+    const paid = Object.keys(BK).map((k) => { const g = C.selDays.filter((d) => d.bk === k); return g.length ? { bk: k, dot: BK[k].color, count: g.length + ' day' + (g.length === 1 ? '' : 's') + ' · ' + rs(g.reduce((a, d) => a + C.amountOf(d), 0)), ranges: this.runs(g).map((r) => ({ label: this.rangeLabel(r.from, r.to) })) } : null; }).filter(Boolean);
+    const SM = { total: rs(C.total), date: this.dLong(s.pay.date || this.today), lines, paid, left: this.runs(unticked).map((r) => ({ label: this.rangeLabel(r.from, r.to) + ' · ' + r.bk })), noLeft: unticked.length === 0, hasReason: C.needsReason, reason: s.reason };
+
+    // ----- done -----
+    const di = s.doneInfo || { total: 0, n: 0, date: this.today };
+    const DN = { title: rs(di.total) + ' paid', text: di.n + ' day' + (di.n === 1 ? '' : 's') + ' paid to Dilani Rathnayake on ' + this.dLong(di.date) + '. The salary sheet is generated but not sent.', sheet: () => this.tst('Salary sheet sent on WhatsApp'), again: () => set(this.fresh()) };
+
+    // ----- footer / navigation -----
+    const after = Math.max(this.r2(C.earningsAfterDays + C.bonusTotal - C.dedTotal + C.rounding - C.total), 0);
+    const totalSub = nSel + ' day' + (nSel === 1 ? '' : 's') + (unticked.length ? ' · ' + unticked.length + ' left owed' : ' · nothing left owed') + ' · outstanding ' + rs(after) + ' after';
+    const dirty = (() => { const f = this.fresh(); return JSON.stringify(Object.keys(s.sel).sort()) !== JSON.stringify(Object.keys(f.sel).sort()) || Object.keys(s.ov).length > 0 || Object.keys(s.futr).length > 0 || s.bon.length > 0 || s.ded.length > 0 || s.round.kind !== 'none' || !!s.pay.co || !!s.pay.ref || !s.carry; })();
+    const next = () => { const st = this.state, ci = ORDER.indexOf(st.step), K = this.calc(), m = K.validate(ci + 1); if (m) { set({ err: m }); return; }
+      if (ci < 2) { set({ step: ORDER[ci + 1], err: '' }); return; }
+      set({ busy: true, err: '' }); setTimeout(() => this.setState({ busy: false, step: 'done', doneInfo: { total: K.total, n: K.selDays.length, date: this.state.pay.date } }), 700); };
+    return { hasToast: !!s.toast, toastMsg: s.toast, steps, isDays: s.step === 'days', isAdjust: s.step === 'adjust', isPay: s.step === 'pay', isDone: s.step === 'done', months, books, allCred: () => { const sel = {}; days.forEach((d) => { if (d.status === 'CREDITED') sel[d.id] = true; }); set({ sel, err: '' }); }, none: () => set({ sel: {}, err: '' }), CY, AJ, BN, DD, RD, PY, SM, DN,
+      hasFooter: s.step !== 'done', hasErr: !!s.err, err: s.err, total: rs(C.total), totalSub, hasBack: idx > 0, busy: s.busy, nextOff: s.busy || nSel === 0,
+      nextLabel: s.busy ? 'Recording…' : s.step === 'days' ? 'Next: Adjust' : s.step === 'adjust' ? 'Next: Pay' : 'Confirm payout', next, back: () => set({ step: ORDER[Math.max(0, ORDER.indexOf(this.state.step) - 1)], err: '' }),
+      close: () => { if (this.state.step !== 'done' && dirty) set({ dg: true }); else this.tst('Closed. The staff page is behind this dialog.'); }, dgOpen: s.dg, dgKeep: () => set({ dg: false }),
+      dgDiscard: () => { set({ ...this.fresh(), toast: 'Changes discarded' }); clearTimeout(this._t); this._t = setTimeout(() => this.setState({ toast: '' }), 2000); } };
+  }
+}
+
+
+const comp=new Component(),app=document.getElementById('app'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+render();
+
+</script></body></html>

@@ -3821,6 +3821,57 @@ async function runMigration() {
   await db.query(`ALTER TABLE booking_daily_invoices ADD COLUMN IF NOT EXISTS corrected_at TIMESTAMP WITH TIME ZONE`);
   await db.query(`ALTER TABLE staff_daily_attendance ADD COLUMN IF NOT EXISTS corrected_at TIMESTAMP WITH TIME ZONE`);
 
+  // ── Day-based staff payouts ─────────────────────────────────────────────────
+  // A credited day (salary_status PAID) is "unsettled" until a payout covers it.
+  //   paid_out_at          — when the day was settled (NULL = still owed)
+  //   paid_out_payout_id   — the payout that settled it (NULL for legacy days)
+  //   paid_out_legacy      — settled by the one-time backfill of payouts made before
+  //                          payouts were tied to days (see services/staffPayoutDays.js)
+  // staff_payout_lines holds the extra lines of a payout (bonus / deduction /
+  // rounding / balance brought forward); amount is signed (+ adds to the payout).
+  {
+    // staff_payout_lines is created LAST, after the backfill succeeds, so it doubles as the
+    // "already done" marker: a failed or timed-out backfill is retried on the next run.
+    const backfillDone = (await db.query(`SELECT to_regclass('staff_payout_lines') AS t`)).rows[0].t !== null;
+
+    await db.query(`
+      ALTER TABLE staff_daily_attendance
+      ADD COLUMN IF NOT EXISTS paid_out_payout_id UUID REFERENCES staff_payments_tracking(staff_payment_id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS paid_out_at TIMESTAMP WITH TIME ZONE,
+      ADD COLUMN IF NOT EXISTS paid_out_legacy BOOLEAN NOT NULL DEFAULT false
+    `);
+    await db.query(`
+      CREATE INDEX IF NOT EXISTS idx_staff_attendance_unsettled
+      ON staff_daily_attendance (staff_profile_id, service_date) WHERE paid_out_at IS NULL
+    `);
+    await db.query(`
+      CREATE INDEX IF NOT EXISTS idx_staff_attendance_paid_out_payout
+      ON staff_daily_attendance (paid_out_payout_id) WHERE paid_out_payout_id IS NOT NULL
+    `);
+    // First run only: mark each staff member's oldest credited days as settled, up to
+    // what has already been taken off their balance. Any remainder shows up live as
+    // the "balance brought forward" line in the payout drawer.
+    if (!backfillDone) {
+      const { backfillSettledDays } = require('./services/staffPayoutDays');
+      const settled = await backfillSettledDays(db);
+      console.log(`Day-based payouts: marked ${settled} credited days as already paid (legacy backfill)`);
+    }
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS staff_payout_lines (
+        line_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+        staff_payment_id UUID NOT NULL REFERENCES staff_payments_tracking(staff_payment_id) ON DELETE CASCADE,
+        kind VARCHAR(12) NOT NULL,
+        amount NUMERIC(12,2) NOT NULL,
+        reason TEXT,
+        transaction_id UUID,
+        voided_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_staff_payout_lines_payment ON staff_payout_lines (staff_payment_id)`);
+  }
+
   // ── In-place amount edits on the ledger ──────────────────────────────────────
   // Amount corrections now restate the day's ORIGINAL transaction instead of
   // appending a separate adjustment row, so the ledger shows one line per day at
