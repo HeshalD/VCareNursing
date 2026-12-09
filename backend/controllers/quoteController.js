@@ -234,14 +234,17 @@ exports.listQuotations = async (req, res) => {
         const search = (req.query.search || '').trim();
         const from = /^\d{4}-\d{2}-\d{2}/.test(req.query.from || '') ? req.query.from : null;
         const to = /^\d{4}-\d{2}-\d{2}/.test(req.query.to || '') ? req.query.to : null;
+        // One client's quotations only (client_profile_id), e.g. the WhatsApp inbox contact panel.
+        const clientId = req.query.client_id ? String(req.query.client_id) : null;
 
         // Everything except the payment/invoice filters: those two are also faceted (counted) below.
-        const baseParams = [from, to, quoteStatus, search ? `%${search}%` : null];
+        const baseParams = [from, to, quoteStatus, search ? `%${search}%` : null, clientId];
         const baseWhere = `
             ($1::timestamptz IS NULL OR created_at >= $1::timestamptz)
             AND ($2::timestamptz IS NULL OR created_at < $2::timestamptz)
             AND ($3::text IS NULL OR effective_status = $3)
-            AND ($4::text IS NULL OR search_text ILIKE $4)`;
+            AND ($4::text IS NULL OR search_text ILIKE $4)
+            AND ($5::text IS NULL OR client_id::text = $5)`;
 
         const cte = `
             WITH q AS (
@@ -306,10 +309,10 @@ exports.listQuotations = async (req, res) => {
                        ) AS line_items
                 FROM c
                 WHERE ${baseWhere}
-                  AND ($5::text IS NULL OR pay_status = $5)
-                  AND ($6::text IS NULL OR (CASE WHEN $6 = 'INV' THEN has_invoice ELSE NOT has_invoice END))
+                  AND ($6::text IS NULL OR pay_status = $6)
+                  AND ($7::text IS NULL OR (CASE WHEN $7 = 'INV' THEN has_invoice ELSE NOT has_invoice END))
                 ORDER BY ${sortCol} ${dir}, quote_id ${dir}
-                LIMIT $7 OFFSET $8`, [...baseParams, payment, invoice, pageSize, (page - 1) * pageSize]),
+                LIMIT $8 OFFSET $9`, [...baseParams, payment, invoice, pageSize, (page - 1) * pageSize]),
         ]);
 
         const facets = facetRes.rows.map((r) => ({

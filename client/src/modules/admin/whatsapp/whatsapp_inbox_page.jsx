@@ -4,9 +4,21 @@ import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import ChatThread from './ChatThread';
+import ContactPanel from './ContactPanel';
 import TemplateDialog from './TemplateDialog';
 import { subscribeWhatsApp, onWhatsAppConnect } from './waSocket';
-import { CONTACT_LABEL, conversationTitle, initialsOf, listTime } from './waUtils';
+import {
+  CONTACT_LABEL, PILL, avatarColour, conversationTitle, initialsOf, listTime, needsReply, noteServerTime, previewText, serverNow, windowInfo,
+} from './waUtils';
+
+const PAGE = 30;
+
+const FILTERS = [
+  ['ALL', 'All'],
+  ['UNREAD', 'Unread'],
+  ['NEEDS', 'Needs reply'],
+  ['CLOSED', 'Window closed'],
+];
 
 const byNewest = (a, b) => new Date(b.last_message_at || 0) - new Date(a.last_message_at || 0);
 
@@ -23,36 +35,68 @@ const mergeMessages = (existing, incoming) => {
   return [...map.values()].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 };
 
+const mediaKind = (file) => {
+  const t = file?.type || '';
+  if (t.startsWith('image/')) return 'image';
+  if (t.startsWith('video/')) return 'video';
+  if (t.startsWith('audio/')) return 'audio';
+  return 'document';
+};
+
+const matchesFilter = (c, f) => {
+  if (f === 'UNREAD') return c.unread_count > 0;
+  if (f === 'NEEDS') return needsReply(c);
+  if (f === 'CLOSED') return !windowInfo(c).open;
+  return true;
+};
+
 const ConversationRow = ({ conv, active, onClick }) => {
-  const outLast = conv.last_message_direction === 'OUT';
+  const unread = conv.unread_count > 0;
+  const open = windowInfo(conv).open;
+  const needs = needsReply(conv);
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`w-full text-left px-4 py-3 flex items-center gap-3 border-b border-slate-100 transition-colors ${active ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
+      className={`w-full text-left px-4 py-3 flex gap-3 border-b border-slate-100 transition-colors ${active ? 'bg-blue-50' : 'bg-white hover:bg-slate-50'}`}
     >
-      <div className="w-10 h-10 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-sm font-semibold flex-shrink-0">
+      <span className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-sm font-bold flex-shrink-0 ${avatarColour(conv)}`}>
         {initialsOf(conv)}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <p className={`truncate text-sm ${conv.unread_count ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'}`}>{conversationTitle(conv)}</p>
-          <span className={`text-[11px] flex-shrink-0 ${conv.unread_count ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}>{listTime(conv.last_message_at)}</span>
-        </div>
-        <div className="flex items-center justify-between gap-2 mt-0.5">
-          <p className="text-xs text-slate-500 truncate flex items-center gap-1">
-            {outLast && <CheckCheck className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />}
-            {conv.last_message_preview || '—'}
-          </p>
-          {conv.unread_count > 0 && (
-            <span className="bg-emerald-500 text-white text-[10px] font-bold min-w-5 h-5 px-1.5 rounded-full flex items-center justify-center flex-shrink-0">{conv.unread_count}</span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center justify-between gap-2">
+          <span className={`truncate text-sm text-slate-900 ${unread ? 'font-bold' : 'font-semibold'}`}>{conversationTitle(conv)}</span>
+          <span className={`text-xs flex-shrink-0 ${unread ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>{listTime(conv.last_message_at)}</span>
+        </span>
+        <span className="flex items-center justify-between gap-2 mt-0.5">
+          <span className="text-[13px] text-slate-500 truncate flex items-center gap-1">
+            {conv.last_message_direction === 'OUT' && <CheckCheck className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" aria-hidden />}
+            <span className="truncate">{previewText(conv)}</span>
+          </span>
+          {unread && (
+            <span className="bg-emerald-600 text-white text-[11px] font-bold min-w-5 h-5 px-1.5 rounded-full flex items-center justify-center flex-shrink-0">{conv.unread_count}</span>
           )}
-        </div>
-        {conv.contact_type !== 'UNKNOWN' && <p className="text-[10px] uppercase tracking-wide text-slate-400 mt-0.5">{CONTACT_LABEL[conv.contact_type]}</p>}
-      </div>
+        </span>
+        <span className="flex items-center gap-1.5 mt-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{CONTACT_LABEL[conv.contact_type] || 'Unknown'}</span>
+          {needs && <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${PILL.warn}`}>Needs reply</span>}
+          {!open && <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${PILL.mute}`}>Window closed</span>}
+        </span>
+      </span>
     </button>
   );
 };
+
+const FilterChip = ({ on, onClick, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={on}
+    className={`px-3 py-1 rounded-full text-[13px] font-semibold border ${on ? 'bg-blue-50 border-blue-300 text-blue-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100'}`}
+  >
+    {children}
+  </button>
+);
 
 const WhatsAppInboxPage = () => {
   const { adminToken, hasPermission } = useAdminAuth();
@@ -61,9 +105,11 @@ const WhatsAppInboxPage = () => {
   const [conversations, setConversations] = useState([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
-  const [search, setSearch] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [searchText, setSearchText] = useState(''); // what's typed
+  const [search, setSearch] = useState(''); // what's applied (Enter, or after a short pause)
+  const [filter, setFilter] = useState('ALL');
   const [canLoadMore, setCanLoadMore] = useState(false);
+  const [, setTick] = useState(0);
 
   const [selectedId, setSelectedId] = useState(null);
   const [extraConv, setExtraConv] = useState(null); // selected chat that isn't in the loaded list yet
@@ -71,22 +117,32 @@ const WhatsAppInboxPage = () => {
   const [hasMore, setHasMore] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [openedUnread, setOpenedUnread] = useState(0); // unread count when the chat was opened (for the divider)
+  const [panelOpen, setPanelOpen] = useState(true);
 
   const [templateData, setTemplateData] = useState({ configured: true, templates: null, loading: true });
   const [dialog, setDialog] = useState(null); // { conversationId } | { newChat: true }
 
-  const PAGE = 30;
   const selectedRef = useRef(null);
-  const filtersRef = useRef({ search: '', unreadOnly: false });
+  const searchRef = useRef('');
   selectedRef.current = selectedId;
-  filtersRef.current = { search, unreadOnly };
+  searchRef.current = search;
 
   const selected = conversations.find((c) => c.conversation_id === selectedId) || (extraConv?.conversation_id === selectedId ? extraConv : null);
 
+  // Window pills and the "Needs reply" / "Window closed" filters depend on the clock.
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
+
+  // The list is fetched with the search term only. The Unread / Needs reply / Window closed chips
+  // filter the loaded page in the browser (the API has no such filters), so their counts cover the
+  // conversations loaded so far; "Load more" brings in older ones.
   const loadList = useCallback(async () => {
     try {
-      const { search: q, unreadOnly: u } = filtersRef.current;
-      const res = await apiClient.getWaConversations({ search: q.trim(), unreadOnly: u, limit: PAGE });
+      const res = await apiClient.getWaConversations({ search: searchRef.current.trim(), limit: PAGE });
+      noteServerTime(res.conversations?.[0]?.server_now);
       setConversations(res.conversations || []);
       setCanLoadMore((res.conversations || []).length >= PAGE);
       setListError('');
@@ -101,7 +157,7 @@ const WhatsAppInboxPage = () => {
     const last = conversations[conversations.length - 1];
     if (!last) return;
     try {
-      const res = await apiClient.getWaConversations({ search: search.trim(), unreadOnly, limit: PAGE, before: last.last_message_at });
+      const res = await apiClient.getWaConversations({ search: search.trim(), limit: PAGE, before: last.last_message_at });
       setConversations((prev) => [...prev, ...(res.conversations || []).filter((c) => !prev.some((p) => p.conversation_id === c.conversation_id))]);
       setCanLoadMore((res.conversations || []).length >= PAGE);
     } catch (err) {
@@ -114,12 +170,17 @@ const WhatsAppInboxPage = () => {
     if (adminToken) apiClient.setToken(adminToken);
   }, [adminToken]);
 
-  // Initial load, then reload (debounced) whenever the search/filter changes.
+  // Typing applies after a short pause; Enter applies at once.
   useEffect(() => {
-    if (!adminToken) return undefined;
-    const t = setTimeout(loadList, search ? 300 : 0);
+    const t = setTimeout(() => setSearch(searchText), 400);
     return () => clearTimeout(t);
-  }, [adminToken, search, unreadOnly, loadList]);
+  }, [searchText]);
+
+  // Initial load, then reload whenever the applied search changes.
+  useEffect(() => {
+    if (!adminToken) return;
+    loadList();
+  }, [adminToken, search, loadList]);
 
   // Templates: needed up-front to show readable text for automated template messages in history.
   const loadTemplates = useCallback(async (refresh = false) => {
@@ -140,6 +201,7 @@ const WhatsAppInboxPage = () => {
     setExtraConv(knownConv || null);
     setMessages([]);
     setHasMore(false);
+    setOpenedUnread(knownConv?.unread_count || 0); // captured before the count is reset below
     setThreadLoading(true);
     try {
       const [msgRes, conv] = await Promise.all([
@@ -147,12 +209,17 @@ const WhatsAppInboxPage = () => {
         knownConv ? Promise.resolve(knownConv) : apiClient.getWaConversation(id),
       ]);
       if (selectedRef.current !== id) return; // admin already moved to another chat
+      noteServerTime(conv.server_now);
       setMessages(msgRes.messages || []);
       setHasMore(!!msgRes.has_more);
-      if (!knownConv) setExtraConv(conv);
+      if (!knownConv) {
+        setExtraConv(conv);
+        setOpenedUnread(conv.unread_count || 0);
+      }
       if ((conv.unread_count || 0) > 0) {
         apiClient.markWaConversationRead(id).catch(() => {});
         setConversations((prev) => prev.map((c) => (c.conversation_id === id ? { ...c, unread_count: 0 } : c)));
+        setExtraConv((c) => (c?.conversation_id === id ? { ...c, unread_count: 0 } : c));
       }
     } catch (err) {
       setListError(err?.message || 'Failed to open the conversation.');
@@ -178,17 +245,25 @@ const WhatsAppInboxPage = () => {
     if (!adminToken) return undefined;
 
     const onMessage = ({ conversation, message }) => {
+      noteServerTime(conversation.server_now);
       const isOpen = selectedRef.current === conversation.conversation_id;
-      const { search: q, unreadOnly: u } = filtersRef.current;
       if (isOpen) {
-        setMessages((prev) => mergeMessages(prev, [message]));
+        setMessages((prev) => {
+          // The server copy of a message we're still showing as "Sending…" replaces it.
+          let rest = prev;
+          if (message.direction === 'OUT') {
+            const i = prev.findIndex((m) => m.local && m.status === 'sending' && (m.body || '') === (message.body || ''));
+            if (i >= 0) rest = prev.filter((_, idx) => idx !== i);
+          }
+          return mergeMessages(rest, [message]);
+        });
         if (message.direction === 'IN' && !document.hidden) {
           apiClient.markWaConversationRead(conversation.conversation_id).catch(() => {});
           conversation = { ...conversation, unread_count: 0 };
         }
         setExtraConv((c) => (c?.conversation_id === conversation.conversation_id ? conversation : c));
       }
-      if (q.trim() || u) loadList(); // a filtered list can't be patched locally with confidence
+      if (searchRef.current.trim()) loadList(); // a searched list can't be patched locally with confidence
       else setConversations((prev) => upsertConversation(prev, conversation));
     };
     const onStatus = ({ conversation_id: cid, message_id: mid, status, error_code: code, error_message: msg }) => {
@@ -207,11 +282,44 @@ const WhatsAppInboxPage = () => {
     return () => { unsubscribe(); offConnect(); };
   }, [adminToken, loadList]);
 
-  // Refetch the newest page after sending, so the message shows even if the live connection is down.
+  // Optimistic send: the message appears at once as "Sending…", is swapped for the server's copy
+  // when the request succeeds (newest page refetched, merged by id) and is marked failed, keeping
+  // its payload for Retry, when it doesn't. Never rejects, so the composer clears immediately.
   const handleSend = async ({ text, file }) => {
-    await apiClient.sendWaMessage(selectedId, { text, file });
-    const res = await apiClient.getWaMessages(selectedId);
-    setMessages((prev) => mergeMessages(prev, res.messages || []));
+    const convId = selectedRef.current;
+    if (!convId) return;
+    const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const temp = {
+      message_id: tempId,
+      direction: 'OUT',
+      msg_type: file ? mediaKind(file) : 'text',
+      body: text || null,
+      media_filename: file?.name || null,
+      media_mime: file?.type || null,
+      status: 'sending',
+      created_at: new Date(serverNow()).toISOString(),
+      sent_by_user_id: 'me',
+      sent_by_name: 'You',
+      local: true,
+      payload: { text, file },
+    };
+    setMessages((prev) => mergeMessages(prev, [temp]));
+    try {
+      await apiClient.sendWaMessage(convId, { text, file });
+      const res = await apiClient.getWaMessages(convId);
+      if (selectedRef.current === convId) setMessages((prev) => mergeMessages(prev.filter((m) => m.message_id !== tempId), res.messages || []));
+    } catch (err) {
+      if (selectedRef.current === convId) {
+        setMessages((prev) => prev.map((m) => (m.message_id === tempId ? { ...m, status: 'failed', error_message: err?.message || 'Failed to send.' } : m)));
+      }
+    }
+  };
+
+  // Retry re-sends the same payload as a new message and clears the failed one if it was ours.
+  const handleRetry = (msg) => {
+    const payload = msg.local ? msg.payload : { text: msg.body, file: null };
+    if (msg.local) setMessages((prev) => prev.filter((m) => m.message_id !== msg.message_id));
+    handleSend(payload);
   };
 
   const handleTemplateSent = async (conversationId) => {
@@ -222,63 +330,74 @@ const WhatsAppInboxPage = () => {
 
   const backToList = () => { setSelectedId(null); setExtraConv(null); };
 
+  const applySearch = () => setSearch(searchText);
+  const clearFilters = () => { setSearchText(''); setSearch(''); setFilter('ALL'); };
+
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, conversations.filter((c) => matchesFilter(c, k)).length]));
+  const shown = conversations.filter((c) => matchesFilter(c, filter));
+  const filtered = !!search.trim() || filter !== 'ALL';
+
   return (
     <AdminLayout
+      fill
       title="WhatsApp Inbox"
-      subtitle="Every message sent to or received from your clients and staff. Reply live while the 24-hour window is open, or send an approved template."
+      subtitle="Messages with clients and staff. Reply while the 24-hour window is open, or send an approved template."
       actions={canReply && (
         <button
           type="button"
           onClick={() => setDialog({ newChat: true })}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
         >
           <Plus className="w-4 h-4" /> New chat
         </button>
       )}
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex h-[calc(100vh-14rem)] min-h-[480px]">
+      <div className="flex-1 min-h-[480px] bg-white rounded-xl border border-slate-200 overflow-hidden flex">
         {/* Conversation list */}
-        <div className={`${selectedId ? 'hidden md:flex' : 'flex'} flex-col w-full md:w-80 lg:w-96 border-r border-slate-200 flex-shrink-0`}>
-          <div className="p-3 space-y-2 border-b border-slate-200">
+        <div className={`${selectedId ? 'hidden md:flex' : 'flex'} flex-col w-full md:w-80 lg:w-[340px] border-r border-slate-200 flex-shrink-0 min-h-0`}>
+          <div className="px-3.5 py-3 space-y-2.5 border-b border-slate-200">
             <div className="relative">
-              <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+              <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" aria-hidden />
               <input
                 type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name or number…"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-100 rounded-lg outline-none focus:ring-2 focus:ring-blue-100"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }}
+                aria-label="Search conversations"
+                placeholder="Search name, number or message"
+                className="w-full h-[38px] pl-9 pr-3 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-600 focus:ring-[3px] focus:ring-blue-100"
               />
             </div>
-            <div className="flex gap-1.5">
-              {[['All', false], ['Unread', true]].map(([label, val]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setUnreadOnly(val)}
-                  className={`px-3 py-1 text-xs font-semibold rounded-full ${unreadOnly === val ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-                >
-                  {label}
-                </button>
+            <div className="flex gap-1.5 flex-wrap">
+              {FILTERS.map(([key, label]) => (
+                <FilterChip key={key} on={filter === key} onClick={() => setFilter(key)}>{label} · {counts[key]}</FilterChip>
               ))}
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
-            {listError && <div className="m-3 bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{listError}</div>}
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            {listError && <div role="alert" className="m-3 bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{listError}</div>}
             {listLoading ? (
               <div className="py-16 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-blue-600" /></div>
-            ) : conversations.length === 0 ? (
-              <div className="py-16 px-6 text-center text-sm text-slate-400">
+            ) : shown.length === 0 ? (
+              <div className="py-12 px-6 text-center text-sm text-slate-500">
                 <MessageCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                {search || unreadOnly ? 'No conversations match.' : 'No WhatsApp messages yet. They appear here as soon as one is sent or received.'}
+                {filtered ? 'No conversations match.' : 'No WhatsApp messages yet. They appear here as soon as one is sent or received.'}
+                {filtered && (
+                  <div className="mt-2.5">
+                    <button type="button" onClick={clearFilters} className="h-[30px] px-2.5 text-[13px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100">Clear filters</button>
+                  </div>
+                )}
+                {filtered && canLoadMore && (
+                  <div className="mt-2"><button type="button" onClick={loadMoreList} className="text-xs font-semibold text-blue-700 hover:underline">Search older conversations</button></div>
+                )}
               </div>
             ) : (
               <>
-                {conversations.map((c) => (
+                {shown.map((c) => (
                   <ConversationRow key={c.conversation_id} conv={c} active={c.conversation_id === selectedId} onClick={() => openConversation(c.conversation_id, c)} />
                 ))}
                 {canLoadMore && (
-                  <button type="button" onClick={loadMoreList} className="w-full py-3 text-xs font-medium text-blue-700 hover:bg-blue-50">Load more</button>
+                  <button type="button" onClick={loadMoreList} className="w-full py-3 text-xs font-semibold text-blue-700 hover:bg-blue-50">Load more</button>
                 )}
               </>
             )}
@@ -286,7 +405,7 @@ const WhatsAppInboxPage = () => {
         </div>
 
         {/* Thread */}
-        <div className={`${selectedId ? 'flex' : 'hidden md:flex'} flex-col flex-1 min-w-0`}>
+        <div className={`${selectedId ? 'flex' : 'hidden md:flex'} flex-col flex-1 min-w-0 min-h-0`}>
           {selected ? (
             <ChatThread
               key={selected.conversation_id}
@@ -297,24 +416,35 @@ const WhatsAppInboxPage = () => {
               loadingOlder={loadingOlder}
               templates={templateData.templates}
               canReply={canReply}
+              initialUnread={openedUnread}
+              panelOpen={panelOpen}
+              onTogglePanel={() => setPanelOpen((v) => !v)}
               onLoadOlder={loadOlder}
               onSend={handleSend}
+              onRetry={handleRetry}
               onOpenTemplate={() => setDialog({ conversationId: selected.conversation_id })}
               onBack={backToList}
             />
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center text-slate-400 p-6">
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
               <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mb-3"><MessageCircle className="w-7 h-7 text-slate-300" /></div>
-              <p className="font-semibold text-slate-600">Select a conversation</p>
-              <p className="text-sm mt-1 max-w-xs">Pick a chat on the left to read the history and reply.</p>
+              <p className="text-base font-semibold text-slate-700">Select a conversation</p>
+              <p className="text-[13px] text-slate-500 mt-1 max-w-[300px]">Pick a chat on the left to read the history and reply.</p>
               {canReply && (
-                <button type="button" onClick={() => setDialog({ newChat: true })} className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg">
+                <button type="button" onClick={() => setDialog({ newChat: true })} className="mt-4 inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg">
                   <LayoutTemplate className="w-4 h-4" /> Start a chat with a template
                 </button>
               )}
             </div>
           )}
         </div>
+
+        {/* Contact panel: desktop only, collapsible */}
+        {selected && panelOpen && (
+          <div className="hidden lg:flex min-h-0">
+            <ContactPanel key={selected.conversation_id} conversation={selected} />
+          </div>
+        )}
       </div>
 
       {dialog && (
@@ -323,6 +453,7 @@ const WhatsAppInboxPage = () => {
           templates={templateData.templates}
           configured={templateData.configured}
           loading={templateData.loading}
+          contact={dialog.conversationId && selected?.conversation_id === dialog.conversationId ? selected : null}
           onReload={() => loadTemplates(true)}
           onClose={() => setDialog(null)}
           onSent={handleTemplateSent}

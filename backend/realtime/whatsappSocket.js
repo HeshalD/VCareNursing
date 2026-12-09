@@ -31,6 +31,7 @@ const withWindow = (c) => {
     unread_count: c.unread_count,
     window_open: !!lastInbound && Date.now() - lastInbound < WINDOW_MS,
     window_expires_at: lastInbound ? new Date(lastInbound + WINDOW_MS).toISOString() : null,
+    server_now: new Date().toISOString(), // lets the client correct for a skewed local clock
   };
 };
 
@@ -75,7 +76,10 @@ const initWhatsappSocket = (httpServer, isAllowedOrigin) => {
   waEvents.on('message', async ({ conversation, message }) => {
     try {
       const sent_by_name = message.sent_by_user_id ? await resolveActorName(message.sent_by_user_id) : null;
-      io.to(ROOM).emit('wa:message', { conversation: withWindow(conversation), message: { ...message, sent_by_name } });
+      io.to(ROOM).emit('wa:message', {
+        conversation: { ...withWindow(conversation), last_message_type: message.msg_type },
+        message: { ...message, sent_by_name },
+      });
     } catch (err) {
       console.error('[WA socket] emit message failed:', err.message);
     }

@@ -26,7 +26,10 @@ const CONVERSATION_COLUMNS = `
   c.conversation_id, c.phone_e164, c.contact_type, c.contact_id, c.display_name, c.wa_profile_name,
   c.last_message_at, c.last_message_preview, c.last_message_direction, c.last_inbound_at, c.unread_count,
   (c.last_inbound_at IS NOT NULL AND c.last_inbound_at > NOW() - INTERVAL '24 hours') AS window_open,
-  (c.last_inbound_at + INTERVAL '24 hours') AS window_expires_at`;
+  (c.last_inbound_at + INTERVAL '24 hours') AS window_expires_at,
+  (SELECT lm.msg_type FROM wa_messages lm WHERE lm.conversation_id = c.conversation_id
+   ORDER BY lm.created_at DESC LIMIT 1) AS last_message_type,
+  NOW() AS server_now`;
 
 exports.listConversations = async (req, res) => {
   try {
@@ -36,7 +39,7 @@ exports.listConversations = async (req, res) => {
 
     if (req.query.search) {
       params.push(`%${String(req.query.search).trim()}%`);
-      where.push(`(c.phone_e164 ILIKE $${params.length} OR c.display_name ILIKE $${params.length} OR c.wa_profile_name ILIKE $${params.length})`);
+      where.push(`(c.phone_e164 ILIKE $${params.length} OR c.display_name ILIKE $${params.length} OR c.wa_profile_name ILIKE $${params.length} OR c.last_message_preview ILIKE $${params.length})`);
     }
     if (req.query.unread === 'true') where.push('c.unread_count > 0');
     if (req.query.before) {

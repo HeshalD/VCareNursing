@@ -209,9 +209,15 @@ const TabPanel = ({ isBookings, allRows, credited, creditedTotal, range }) => {
 
   const current = allRows.filter((r) => r.is_current);
   const shownCurrent = showAll ? current : current.slice(0, 3);
+  // Registrations belong to the day the reg fee was paid, not the day the pointer was set (assigned_at),
+  // so a registration paid before the selected period never shows up in it. Unpaid ones have no day.
+  const historyDay = (r) => (isBookings ? dayOf(r.assigned_at) : r.reg_fee_date || '');
+  const openRange = !range[0] && !range[1];
   const history = allRows
-    .filter((r) => inRange(dayOf(r.assigned_at), range))
-    .sort((a, b) => new Date(b.assigned_at) - new Date(a.assigned_at));
+    .filter((r) => (openRange ? true : historyDay(r) && inRange(historyDay(r), range)))
+    .sort((a, b) => (isBookings
+      ? new Date(b.assigned_at) - new Date(a.assigned_at)
+      : (historyDay(b) || '').localeCompare(historyDay(a) || '') || new Date(b.assigned_at) - new Date(a.assigned_at)));
 
   const expiringIn = (c) => {
     if (!c.reg_fee_expires_at) return null;
@@ -352,7 +358,7 @@ const TabPanel = ({ isBookings, allRows, credited, creditedTotal, range }) => {
                     {a.is_current ? <Pill tone="ok">Current</Pill> : <Pill>SWITCHED OUT</Pill>}
                   </div>
                   <div className="text-[13px] text-slate-500">
-                    {formatDay(dayOf(a.assigned_at))}{a.switch_reason ? ` · ${a.switch_reason}` : ''}
+                    {historyDay(a) ? formatDay(historyDay(a)) : 'Fee not paid'}{a.switch_reason ? ` · ${a.switch_reason}` : ''}
                   </div>
                 </div>
                 <div className="shrink-0 text-sm font-semibold tabular-nums text-slate-900">

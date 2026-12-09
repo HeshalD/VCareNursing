@@ -166,7 +166,7 @@ const parseToken = (token) => {
   }
 };
 
-const AdminLayout = ({ children, title, subtitle, actions }) => {
+const AdminLayout = ({ children, title, subtitle, actions, fill = false }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { adminToken, isSuperAdmin, hasPermission, permissionsLoaded } = useAdminAuth();
@@ -439,8 +439,9 @@ const AdminLayout = ({ children, title, subtitle, actions }) => {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 bg-slate-50">
-          <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
+        {/* `fill`: the page's last child stretches to the space left under the header instead of scrolling. */}
+        <main className={`flex-1 min-h-0 overflow-y-auto p-4 md:p-8 bg-slate-50 ${fill ? 'flex flex-col' : ''}`}>
+          <div className={`max-w-7xl mx-auto ${fill ? 'w-full flex-1 min-h-0 flex flex-col gap-4 md:gap-5' : 'space-y-6 md:space-y-8'}`}>
             {!permissionsLoaded ? (
               <div className="flex items-center justify-center h-64 text-slate-400 text-sm">Loading…</div>
             ) : !routeAllowed ? (

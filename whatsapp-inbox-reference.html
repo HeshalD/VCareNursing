@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WhatsApp Inbox (reference)</title>
+<style>
+body{margin:0;background:#f8fafc;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}.btn.grn{background:#059669;border-color:#059669;color:#fff}.btn.grn:hover{background:#047857}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;border:0;background:transparent;color:#64748b}.ib:hover{background:#f1f5f9;color:#0f172a}.ib.on{background:#eff6ff;color:#1d4ed8}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:38px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}.vio{background:#f5f3ff;color:#6d28d9}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.pill.sm{padding:2px 8px;font-size:11px}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}
+.cv{display:flex;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid #f1f5f9;background:#fff;padding:12px 16px}.cv:hover{background:#f8fafc}.cv.on{background:#eff6ff}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}
+@keyframes ti{from{transform:translate(-50%,-10px);opacity:0}to{opacity:1}}@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.ti{animation:fi .18s ease-out}.fi{animation:fi .2s ease-out}@media (prefers-reduced-motion:reduce){.ti,.fi{animation:none}}
+
+*{animation:none!important}</style></head>
+<body>
+<!-- Visual + behaviour reference only. Re-implement in React/Tailwind; do not copy this runtime. All data is sample data. -->
+<div id="app"></div>
+<script type="text/html" id="tpl">
+
+<div style="max-width:1280px;margin:0 auto;padding:20px 28px 40px;display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">WhatsApp Inbox</h1><div class="sub" style="margin-top:2px">Messages with clients and staff. Reply while the 24-hour window is open, or send an approved template.</div></div>
+    <button type="button" class="btn pri" onClick="{{ newChat }}">+ New chat</button>
+  </div>
+
+  <div class="card" style="display:flex;height:740px;overflow:hidden">
+    <!-- ===== conversation list ===== -->
+    <div style="width:340px;flex:none;display:flex;flex-direction:column;border-right:1px solid #e2e8f0">
+      <div style="padding:12px 14px;border-bottom:1px solid #e2e8f0;display:flex;flex-direction:column;gap:10px">
+        <input class="field" type="text" aria-label="Search conversations" placeholder="Search name, number or message, then Enter" value="{{ L.q }}" onChange="{{ L.onQ }}">
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ L.flt }}" as="f" hint-placeholder-count="4"><button type="button" class="chip {{ f.cls }}" onClick="{{ f.go }}">{{ f.label }}</button></sc-for></div>
+      </div>
+      <div style="flex:1;overflow-y:auto">
+        <sc-for list="{{ L.rows }}" as="r" hint-placeholder-count="6">
+          <button type="button" class="cv {{ r.cls }}" onClick="{{ r.open }}">
+            <span style="{{ r.av }}">{{ r.ini }}</span>
+            <span style="min-width:0;flex:1">
+              <span style="display:flex;justify-content:space-between;gap:8px"><span style="font-size:14px;color:#0f172a;font-weight:{{ r.fw }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.title }}</span><span style="font-size:12px;flex:none;color:{{ r.tc }};font-weight:{{ r.tw }}">{{ r.time }}</span></span>
+              <span style="display:flex;justify-content:space-between;gap:8px;margin-top:2px;align-items:center"><span style="font-size:13px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.prev }}</span><sc-if value="{{ r.unread }}" hint-placeholder-val="{{ false }}"><span style="flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:#059669;color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">{{ r.unreadN }}</span></sc-if></span>
+              <span style="display:flex;gap:6px;align-items:center;margin-top:6px"><span style="font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#94a3b8">{{ r.type }}</span><sc-if value="{{ r.needs }}" hint-placeholder-val="{{ false }}"><span class="pill sm warn">Needs reply</span></sc-if><sc-if value="{{ r.closed }}" hint-placeholder-val="{{ false }}"><span class="pill sm mute">Window closed</span></sc-if></span>
+            </span>
+          </button>
+        </sc-for>
+        <sc-if value="{{ L.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:48px 24px;text-align:center" class="sub">No conversations match.<div style="margin-top:10px"><button type="button" class="btn sm" onClick="{{ L.clear }}">Clear filters</button></div></div></sc-if>
+      </div>
+    </div>
+
+    <!-- ===== thread ===== -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <sc-if value="{{ T.none }}" hint-placeholder-val="{{ false }}"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px"><div style="font-size:16px;font-weight:600;color:#334155">Select a conversation</div><div class="sub" style="margin-top:4px;max-width:300px">Pick a chat on the left to read the history and reply.</div></div></sc-if>
+      <sc-if value="{{ T.has }}" hint-placeholder-val="{{ true }}">
+        <div style="padding:10px 16px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span style="{{ T.av }}">{{ T.ini }}</span>
+          <div style="min-width:0;flex:1"><div style="font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ T.title }}</div><div class="sub" style="font-size:12px">{{ T.phone }}</div></div>
+          <span class="pill {{ T.wcls }}" title="{{ T.wtip }}"><span style="{{ T.wdot }}"></span>{{ T.wlabel }}</span>
+          <button type="button" class="ib {{ T.pcls }}" aria-label="Contact details" title="Contact details" onClick="{{ T.togglePanel }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+        </div>
+        <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column-reverse;background:#f1f5f9">
+          <div style="padding:16px 22px;display:flex;flex-direction:column">
+            <sc-for list="{{ T.items }}" as="m" hint-placeholder-count="6">
+              <sc-if value="{{ m.isDay }}" hint-placeholder-val="{{ false }}"><div style="display:flex;justify-content:center;margin:12px 0 8px;position:sticky;top:0"><span style="background:#fff;border:1px solid #e2e8f0;border-radius:99px;padding:2px 12px;font-size:12px;font-weight:600;color:#64748b">{{ m.label }}</span></div></sc-if>
+              <sc-if value="{{ m.isUnread }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:10px;margin:12px 0 6px"><div style="flex:1;height:1px;background:#fca5a5"></div><span style="font-size:12px;font-weight:700;color:#b91c1c">{{ m.label }}</span><div style="flex:1;height:1px;background:#fca5a5"></div></div></sc-if>
+              <sc-if value="{{ m.isMsg }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex;justify-content:{{ m.just }};margin-top:{{ m.gap }}px">
+                  <div style="{{ m.box }}">
+                    <sc-if value="{{ m.showSender }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:3px">{{ m.sender }}</div></sc-if>
+                    <sc-if value="{{ m.isTpl }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#047857;margin-bottom:4px">Template · {{ m.tplName }}</div></sc-if>
+                    <sc-if value="{{ m.isImg }}" hint-placeholder-val="{{ false }}"><div style="width:230px;height:150px;border-radius:8px;background:#cbd5e1;display:flex;align-items:center;justify-content:center;margin-bottom:6px;font-size:12px;font-weight:600;color:#475569" data-picture-slot>{{ m.fileName }}</div></sc-if>
+                    <sc-if value="{{ m.isDoc }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,.06);margin-bottom:6px;font-size:13px;color:#334155;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>{{ m.fileName }}</div></sc-if>
+                    <sc-if value="{{ m.isLoc }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,.06);margin-bottom:6px;font-size:13px;color:#1d4ed8;font-weight:600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Open in Maps</div></sc-if>
+                    <sc-if value="{{ m.isReact }}" hint-placeholder-val="{{ false }}"><div style="font-size:14px;color:#334155"><span style="font-size:22px;vertical-align:middle">{{ m.emoji }}</span> reacted to a message</div></sc-if>
+                    <sc-if value="{{ m.hasText }}" hint-placeholder-val="{{ true }}"><div style="font-size:14px;line-height:1.45;color:#0f172a;white-space:pre-wrap;word-break:break-word">{{ m.text }}</div></sc-if>
+                    <sc-if value="{{ m.failed }}" hint-placeholder-val="{{ false }}"><div style="margin-top:6px;font-size:12px;color:#b91c1c">Not delivered. {{ m.err }}</div><div style="margin-top:6px"><button type="button" class="btn sm" onClick="{{ m.retry }}">Retry</button> <button type="button" class="btn sm ghost" onClick="{{ m.useTpl }}">Send a template instead</button></div></sc-if>
+                    <div style="display:flex;justify-content:flex-end;align-items:center;gap:5px;margin-top:4px;font-size:11px;color:#64748b"><span>{{ m.time }}</span>
+                      <sc-if value="{{ m.tSending }}" hint-placeholder-val="{{ false }}"><span>Sending…</span></sc-if>
+                      <sc-if value="{{ m.tSent }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Sent"><path d="M5 12l5 5 9-10"/></svg></sc-if>
+                      <sc-if value="{{ m.tDel }}" hint-placeholder-val="{{ false }}"><svg width="16" height="14" viewBox="0 0 28 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Delivered"><path d="M2 12l5 5 9-10M12 16l2 1 9-10"/></svg></sc-if>
+                      <sc-if value="{{ m.tRead }}" hint-placeholder-val="{{ false }}"><svg width="16" height="14" viewBox="0 0 28 24" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Read"><path d="M2 12l5 5 9-10M12 16l2 1 9-10"/></svg></sc-if>
+                    </div>
+                  </div>
+                </div>
+              </sc-if>
+            </sc-for>
+          </div>
+        </div>
+
+        <div style="border-top:1px solid #e2e8f0;background:#fff;padding:12px 16px">
+          <sc-if value="{{ T.closed }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:10px 14px"><div style="font-size:13px;color:#78350f;max-width:560px"><b>The 24-hour reply window is closed.</b> {{ T.closedWhy }}</div><button type="button" class="btn grn" onClick="{{ T.openTpl }}">Send template</button></div></sc-if>
+          <sc-if value="{{ T.open }}" hint-placeholder-val="{{ true }}">
+            <sc-if value="{{ T.hasFile }}" hint-placeholder-val="{{ false }}"><div style="display:inline-flex;align-items:center;gap:8px;background:#f1f5f9;border-radius:8px;padding:4px 10px;margin-bottom:8px;font-size:13px;color:#334155">{{ T.file }}<button type="button" class="ib" style="width:24px;height:24px" aria-label="Remove attachment" onClick="{{ T.rmFile }}">✕</button></div></sc-if>
+            <div style="display:flex;align-items:center;gap:8px">
+              <button type="button" class="ib" aria-label="Attach a file" title="Attach a file" onClick="{{ T.attach }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11l-9 9a6 6 0 0 1-9-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8"/></svg></button>
+              <button type="button" class="ib" aria-label="Send a template" title="Send a template" onClick="{{ T.openTpl }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg></button>
+              <input class="field" style="flex:1;height:42px;border-radius:10px" type="text" aria-label="Message" placeholder="{{ T.ph }}" value="{{ T.draft }}" onChange="{{ T.onDraft }}" onKeyDown="{{ T.onKey }}">
+              <button type="button" class="btn pri" style="height:42px;padding:0 18px" onClick="{{ T.send }}">Send</button>
+            </div>
+            <div class="sub" style="font-size:12px;margin-top:6px">Enter to send. Messages are limited to 4,096 characters.</div>
+          </sc-if>
+        </div>
+      </sc-if>
+    </div>
+
+    <!-- ===== contact panel ===== -->
+    <sc-if value="{{ P.on }}" hint-placeholder-val="{{ true }}">
+      <div style="width:290px;flex:none;border-left:1px solid #e2e8f0;overflow-y:auto;padding:18px 18px 24px;display:flex;flex-direction:column;gap:18px">
+        <div style="text-align:center"><span style="{{ P.av }}">{{ P.ini }}</span><div style="font-size:16px;font-weight:600;margin-top:10px">{{ P.title }}</div><div class="sub">{{ P.phone }}</div><div style="margin-top:8px"><span class="pill {{ P.tcls }}">{{ P.type }}</span></div></div>
+        <sc-if value="{{ P.linked }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" style="width:100%" onClick="{{ P.openProfile }}">{{ P.profileLabel }}</button></sc-if>
+        <sc-if value="{{ P.unlinked }}" hint-placeholder-val="{{ false }}"><div style="border:1px dashed #cbd5e1;border-radius:10px;padding:12px;font-size:13px;color:#64748b">Not linked to a client or staff member yet.<div style="margin-top:8px"><button type="button" class="btn sm" onClick="{{ P.link }}">Link contact</button></div></div></sc-if>
+        <div><div class="cap" style="margin-bottom:6px">Reply window</div><div style="font-size:13px;color:#334155;line-height:1.6">Last message from them: <b>{{ P.lastIn }}</b><br>{{ P.closes }}</div></div>
+        <sc-if value="{{ P.hasQ }}" hint-placeholder-val="{{ false }}"><div><div class="cap" style="margin-bottom:6px">Open quotations</div>
+          <sc-for list="{{ P.quotes }}" as="q" hint-placeholder-count="1"><button type="button" style="display:block;width:100%;text-align:left;border:1px solid #e2e8f0;border-radius:10px;background:#fff;padding:10px 12px;margin-bottom:8px" onClick="{{ q.go }}"><span style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:13px;color:#1d4ed8">{{ q.est }}</b><span class="pill sm {{ q.cls }}">{{ q.label }}</span></span><span class="sub" style="font-size:12px;display:block;margin-top:4px">Remaining {{ q.rem }}</span></button></sc-for></div></sc-if>
+        <sc-if value="{{ P.hasRole }}" hint-placeholder-val="{{ false }}"><div><div class="cap" style="margin-bottom:6px">Role</div><div style="font-size:13px;color:#334155">{{ P.role }}</div></div></sc-if>
+      </div>
+    </sc-if>
+  </div>
+</div>
+
+<!-- ================= TEMPLATE DIALOG ================= -->
+<sc-if value="{{ TD.on }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto">
+  <div class="card ti" style="width:100%;max-width:880px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.3)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 22px;border-bottom:1px solid #e2e8f0">
+      <div style="display:flex;gap:8px;align-items:flex-start;min-width:0"><sc-if value="{{ TD.picked }}" hint-placeholder-val="{{ false }}"><button type="button" class="ib" style="margin-top:-4px" aria-label="Back to templates" onClick="{{ TD.back }}">←</button></sc-if><div><h3 style="margin:0;font-size:16px">{{ TD.title }}</h3><div class="sub" style="margin-top:2px">Approved templates can be sent at any time, even after the 24-hour window.</div></div></div>
+      <button type="button" class="ib" aria-label="Close" onClick="{{ TD.close }}">✕</button>
+    </div>
+    <div style="overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:16px">
+      <sc-if value="{{ TD.err }}" hint-placeholder-val="{{ false }}"><div role="alert" style="border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:10px;padding:10px 12px;font-size:13px">{{ TD.errText }}</div></sc-if>
+      <sc-if value="{{ TD.isNew }}" hint-placeholder-val="{{ false }}"><div><label class="lbl" for="td-p">Phone number</label><input id="td-p" class="field" type="tel" placeholder="077 123 4567" value="{{ TD.phone }}" onChange="{{ TD.onPhone }}"><div class="sub" style="font-size:12px;margin-top:4px">{{ TD.phoneHint }}</div></div></sc-if>
+
+      <sc-if value="{{ TD.list }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input class="field" style="flex:1;min-width:220px" type="text" aria-label="Search templates" placeholder="Search templates, then Enter" value="{{ TD.q }}" onChange="{{ TD.onQ }}"><div style="display:flex;gap:6px"><sc-for list="{{ TD.cats }}" as="c" hint-placeholder-count="3"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div><button type="button" class="btn" onClick="{{ TD.reload }}">Reload</button></div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <sc-for list="{{ TD.tpls }}" as="t" hint-placeholder-count="4"><button type="button" style="text-align:left;border:1px solid #e2e8f0;border-radius:12px;background:{{ t.bg }};padding:12px 14px;opacity:{{ t.op }}" disabled="{{ t.dis }}" onClick="{{ t.pick }}"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:14px;color:#0f172a">{{ t.name }}</b><span class="pill sm mute">{{ t.cat }}</span><span style="font-size:12px;color:#94a3b8">{{ t.lang }}</span></span><span style="display:block;font-size:13px;color:#64748b;margin-top:4px;line-height:1.45">{{ t.body }}</span><sc-if value="{{ t.bad }}" hint-placeholder-val="{{ false }}"><span style="display:block;font-size:12px;color:#b45309;margin-top:4px">{{ t.why }}</span></sc-if></button></sc-for>
+          <sc-if value="{{ TD.none }}" hint-placeholder-val="{{ false }}"><div class="sub" style="text-align:center;padding:24px">No approved templates match.</div></sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ TD.picked }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+          <div style="flex:1 1 340px;display:flex;flex-direction:column;gap:12px;min-width:0">
+            <sc-for list="{{ TD.fields }}" as="f" hint-placeholder-count="3"><div><label class="lbl" for="{{ f.id }}">{{ f.label }}</label><input id="{{ f.id }}" class="field" type="text" placeholder="{{ f.ph }}" value="{{ f.val }}" onChange="{{ f.on }}"></div></sc-for>
+            <sc-if value="{{ TD.needFile }}" hint-placeholder-val="{{ false }}"><div><div class="lbl">Header image</div><button type="button" class="btn" onClick="{{ TD.pickFile }}">{{ TD.fileBtn }}</button><div class="sub" style="font-size:12px;margin-top:4px">This template needs an image in its header (JPG or PNG).</div></div></sc-if>
+            <sc-if value="{{ TD.noVars }}" hint-placeholder-val="{{ false }}"><div class="sub">This template has no variables. It is ready to send.</div></sc-if>
+            <div class="sub" style="font-size:12px">The preview updates when you leave a field or press Enter.</div>
+          </div>
+          <div style="flex:1 1 320px;position:sticky;top:0;min-width:0"><div class="cap" style="margin-bottom:8px">Preview</div>
+            <div style="background:#f1f5f9;border-radius:12px;padding:16px"><div style="background:#d1fae5;border-radius:14px 14px 4px 14px;padding:10px 12px;max-width:340px;margin-left:auto">
+              <sc-if value="{{ TD.hdrText }}" hint-placeholder-val="{{ false }}"><div style="font-size:14px;font-weight:700;margin-bottom:4px">{{ TD.hdr }}</div></sc-if>
+              <sc-if value="{{ TD.hdrImg }}" hint-placeholder-val="{{ false }}"><div style="height:120px;border-radius:8px;background:#a7f3d0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#065f46;margin-bottom:6px">{{ TD.imgLabel }}</div></sc-if>
+              <div style="font-size:14px;line-height:1.45;white-space:pre-wrap"><sc-for list="{{ TD.segs }}" as="s" hint-placeholder-count="3"><span style="{{ s.st }}">{{ s.t }}</span></sc-for></div>
+              <sc-if value="{{ TD.hasBtn }}" hint-placeholder-val="{{ false }}"><div style="margin-top:8px;border-top:1px solid #a7f3d0;padding-top:6px;text-align:center;font-size:13px;font-weight:600;color:#0369a1">{{ TD.btnText }}</div></sc-if>
+            </div></div>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+    <sc-if value="{{ TD.picked }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:10px;justify-content:flex-end;padding:14px 22px;border-top:1px solid #e2e8f0"><button type="button" class="btn" onClick="{{ TD.close }}">Cancel</button><button type="button" class="btn pri" disabled="{{ TD.cant }}" onClick="{{ TD.send }}">Send template</button></div></sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div role="status" class="ti" style="position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:90;background:#0f172a;color:#f8fafc;border-radius:10px;padding:10px 16px">{{ toastMsg }}</div></sc-if>
+</script>
+<script>
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'||k==='onkeydown'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':k==='onchange'?'c':'k')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { cs: this.seed(), sel: 'c1', flt: 'ALL', q: '', panel: true, dv: null, draft: '', file: '', dlg: false, tm: this.tmInit('conv'), toast: '' };
+    this.state.dv = this.dvFor(this.state.cs[0]);
+    this.state.cs = this.state.cs.map((c) => (c.id === 'c1' ? { ...c, unread: 0 } : c));
+  }
+  seed() {
+    const M = (id, dir, type, body, ago, x) => ({ id, dir, type, body, ago, status: dir === 'OUT' ? 'read' : '', by: dir === 'OUT' ? 'Nuwan' : '', ...(x || {}) });
+    const TP = (id, name, body, ago, st) => M(id, 'OUT', 'template', body, ago, { tpl: name, by: '', status: st || 'delivered' });
+    return [
+      { id: 'c1', name: 'Mrs. Kamala Perera', short: 'Mrs. Perera', phone: '+94 77 410 2201', type: 'CLIENT', hue: '#2563eb', unread: 2, quotes: [{ est: 'EST-2026-0148', label: 'Partially paid', cls: 'warn', rem: 'LKR 27,500.00' }], msgs: [
+        TP('m1', 'quotation_ready', 'Hello Mrs. Perera, your quotation EST-2026-0148 is ready. Total: LKR 114,000.00. Please review and reply to confirm.', 1560, 'read'),
+        M('m2', 'IN', 'text', 'Thank you. I will transfer the first payment today.', 1500), M('m3', 'OUT', 'text', 'Great, please send the slip here once it is done.', 1490),
+        M('m4', 'IN', 'image', '', 14, { file: 'payment-slip.jpg' }), M('m5', 'IN', 'text', 'Sent the slip. Please confirm.', 12)] },
+      { id: 'c2', name: 'Mr. Ashan Silva', short: 'Mr. Silva', phone: '+94 71 220 4417', type: 'CLIENT', hue: '#7c3aed', unread: 0, quotes: [{ est: 'EST-2026-0147', label: 'Unpaid', cls: 'mute', rem: 'LKR 66,300.00' }], msgs: [
+        M('m1', 'IN', 'text', 'Can you send the care plan summary?', 200), M('m2', 'OUT', 'text', 'Sending it now.', 190), M('m3', 'OUT', 'document', '', 188, { file: 'Care-plan-summary.pdf' }),
+        M('m4', 'IN', 'text', 'Thanks!', 180), M('m5', 'OUT', 'text', 'You are welcome. Let us know if anything changes.', 170, { status: 'delivered' })] },
+      { id: 'c3', name: 'Dilani Rathnayake', short: 'Dilani', phone: '+94 76 330 9120', type: 'STAFF', hue: '#0891b2', unread: 1, role: 'Registered nurse, night shifts', msgs: [M('m1', 'IN', 'text', 'Good morning. I cannot make the 2 PM shift today. Can someone cover?', 1370)] },
+      { id: 'c4', name: '', short: 'there', phone: '+94 77 998 1204', type: 'UNKNOWN', hue: '#64748b', unread: 0, msgs: [M('m1', 'IN', 'text', 'Hi, do you have night nurses?', 2900), TP('m2', 'welcome_enquiry', 'Thanks for contacting VCare Nursing. A coordinator will reply shortly.', 2899)] },
+      { id: 'c5', name: 'Ms. Sachini Wickramasinghe', short: 'Ms. Wickramasinghe', phone: '+94 75 118 7762', type: 'CLIENT', hue: '#db2777', unread: 0, quotes: [{ est: 'EST-2026-0144', label: 'Partially paid', cls: 'warn', rem: 'LKR 60,700.00' }], msgs: [
+        M('m1', 'IN', 'text', 'Please send the invoice for the bed rental.', 1800), M('m2', 'OUT', 'text', 'Sure, sending it now.', 5, { status: 'failed', err: 'The 24-hour window has closed, so WhatsApp refused a free-form message (131047).' })] },
+      { id: 'c6', name: 'Mr. Ruwan Jayasinghe', short: 'Mr. Jayasinghe', phone: '+94 70 622 4015', type: 'CLIENT', hue: '#ea580c', unread: 0, quotes: [], msgs: [M('m1', 'IN', 'location', 'Home address', 1600)] },
+      { id: 'c7', name: 'Mrs. Madhavi Gunasekara', short: 'Mrs. Gunasekara', phone: '+94 77 301 1100', type: 'CLIENT', hue: '#059669', unread: 0, quotes: [], msgs: [M('m1', 'OUT', 'text', 'Your physio session is confirmed for Friday at 10 AM.', 400), M('m2', 'IN', 'reaction', '', 360, { emoji: '👍' })] },
+      { id: 'c8', name: 'Nimal Fernando', short: 'Nimal', phone: '+94 71 553 6609', type: 'STAFF', hue: '#4f46e5', unread: 2, role: 'Caregiver, day shifts', msgs: [M('m1', 'IN', 'document', '', 481, { file: 'Leave-request.pdf' }), M('m2', 'IN', 'text', 'Leave request for 15 to 17 Dec attached.', 480)] }
+    ];
+  }
+  tmInit(mode) { return { mode, q: '', cat: 'ALL', sel: null, vars: [], hv: [], bv: '', file: false, phone: '', err: '' }; }
+  dvFor(c) { const ins = c.msgs.filter((m) => m.dir === 'IN'); if (!c.unread || !ins.length) return null; const m = ins[Math.max(ins.length - c.unread, 0)]; return { cid: c.id, mid: m.id, n: c.unread }; }
+  tpls() {
+    return [
+      { name: 'quotation_ready', cat: 'UTILITY', lang: 'en', body: 'Hello {{1}}, your quotation {{2}} is ready. Total: {{3}}. Please review and reply to confirm.', vars: ['Client name', 'Quotation number', 'Total amount'], pre: ['name'], ph: ['Mrs. Perera', 'EST-2026-0148', 'LKR 114,000.00'] },
+      { name: 'payment_receipt', cat: 'UTILITY', lang: 'en', hdr: { k: 'TEXT', t: 'Payment received' }, body: 'Hi {{1}}, we received {{2}} on {{3}}. Thank you.', vars: ['Client name', 'Amount', 'Date'], pre: ['name'], ph: ['Mrs. Perera', 'LKR 50,000.00', '04 Dec 2026'], btn: { text: 'View receipt', base: 'vcarenursing.lk/r/', label: 'Receipt link ending' } },
+      { name: 'booking_confirmed', cat: 'UTILITY', lang: 'en', hdr: { k: 'IMAGE' }, body: 'Hi {{1}}, your care booking {{2}} starts on {{3}}. Your caregiver will arrive at {{4}}.', vars: ['Client name', 'Booking code', 'Start date', 'Arrival time'], pre: ['name'], ph: ['Mrs. Perera', 'BK-2026-0231', '12 Dec 2026', '8:00 AM'] },
+      { name: 'welcome_enquiry', cat: 'MARKETING', lang: 'en', body: 'Thanks for contacting VCare Nursing. A coordinator will reply shortly.', vars: [] },
+      { name: 'monthly_offer', cat: 'MARKETING', lang: 'en', body: 'Carousel offer with product cards.', vars: [], bad: true, why: 'Carousel templates cannot be sent from the inbox yet.' }
+    ];
+  }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), NOW = Date.parse('2026-12-09T04:32:00Z');
+    const tz = 'Asia/Colombo', clock = (ago) => new Date(NOW - ago * 60000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }), dkey = (ago) => new Date(NOW - ago * 60000).toLocaleDateString('en-CA', { timeZone: tz });
+    const dayLbl = (ago) => { const k = dkey(ago); return k === dkey(0) ? 'Today' : k === dkey(1440) ? 'Yesterday' : new Date(NOW - ago * 60000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: tz }); };
+    const listT = (ago) => { const k = dkey(ago); return k === dkey(0) ? clock(ago) : k === dkey(1440) ? 'Yesterday' : new Date(NOW - ago * 60000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: tz }); };
+    const dur = (m) => (m >= 60 ? Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm' : m + 'm');
+    const upd = (id, fn) => set({ cs: s.cs.map((c) => (c.id === id ? fn(c) : c)) });
+    const lastAgo = (c) => Math.min(...c.msgs.map((m) => m.ago)), lastIn = (c) => { const i = c.msgs.filter((m) => m.dir === 'IN').map((m) => m.ago); return i.length ? Math.min(...i) : null; };
+    const win = (c) => { const li = lastIn(c); if (li == null) return { open: false, rem: 0, li: null }; const rem = 1440 - li; return { open: rem > 0, rem, li }; };
+    const lastMsg = (c) => c.msgs.slice().sort((a, b) => a.ago - b.ago)[0];
+    const needs = (c) => { const m = lastMsg(c), w = win(c); return w.open && m.dir === 'IN' && m.type !== 'reaction'; };
+    const ttl = (c) => c.name || c.phone, ini = (c) => (c.name ? c.name.replace(/^(Mrs?\.|Ms\.)\s*/, '').split(' ').map((x) => x[0]).slice(0, 2).join('') : '#'), AV = (c, sz) => 'display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:99px;width:' + sz + 'px;height:' + sz + 'px;background:' + c.hue + ';color:#fff;font-size:' + Math.round(sz / 2.9) + 'px;font-weight:700';
+    const prevOf = (c) => { const m = lastMsg(c); const t = m.type === 'image' ? 'Photo' : m.type === 'document' ? m.file : m.type === 'location' ? 'Location' : m.type === 'reaction' ? 'Reacted ' + m.emoji : m.body; return (m.dir === 'OUT' ? 'You: ' : '') + t; };
+    const TYPE = { CLIENT: 'Client', STAFF: 'Staff', UNKNOWN: 'Unknown' };
+    const find = (id) => s.cs.find((c) => c.id === id);
+    const openConv = (c) => () => { const dv = this.dvFor(c); upd(c.id, (x) => ({ ...x, unread: 0 })); set({ sel: c.id, dv, draft: '', file: '' }); };
+
+    // ----- list -----
+    const term = s.q.trim().toLowerCase();
+    const base = s.cs.filter((c) => !term || [ttl(c), c.phone, prevOf(c)].join(' ').toLowerCase().includes(term));
+    const cnt = { ALL: base.length, UNREAD: base.filter((c) => c.unread > 0).length, NEEDS: base.filter(needs).length, CLOSED: base.filter((c) => !win(c).open).length };
+    const shown = base.filter((c) => (s.flt === 'ALL' ? true : s.flt === 'UNREAD' ? c.unread > 0 : s.flt === 'NEEDS' ? needs(c) : !win(c).open)).sort((a, b) => lastAgo(a) - lastAgo(b));
+    const L = { q: s.q, onQ: (e) => set({ q: e.target.value }), clear: () => set({ q: '', flt: 'ALL' }), empty: shown.length === 0,
+      flt: [['ALL', 'All'], ['UNREAD', 'Unread'], ['NEEDS', 'Needs reply'], ['CLOSED', 'Window closed']].map((f) => ({ label: f[1] + ' · ' + cnt[f[0]], cls: s.flt === f[0] ? 'on' : '', go: () => set({ flt: f[0] }) })),
+      rows: shown.map((c) => ({ cls: c.id === s.sel ? 'on' : '', open: openConv(c), av: AV(c, 40), ini: ini(c), title: ttl(c), fw: c.unread ? 700 : 600, time: listT(lastAgo(c)), tc: c.unread ? '#047857' : '#94a3b8', tw: c.unread ? 700 : 400, prev: prevOf(c), unread: c.unread > 0, unreadN: String(c.unread), type: TYPE[c.type], needs: needs(c), closed: !win(c).open })) };
+
+    // ----- thread -----
+    const sc = s.sel ? find(s.sel) : null;
+    let T = { has: false, none: true, items: [] };
+    if (sc) {
+      const w = win(sc), wc = !w.open ? ['mute', 'Window closed', '#94a3b8'] : w.rem > 360 ? ['ok', 'Window open · ' + dur(w.rem) + ' left', '#059669'] : w.rem > 60 ? ['warn', 'Closes in ' + dur(w.rem), '#d97706'] : ['bad', 'Closes in ' + dur(w.rem), '#dc2626'];
+      const msgs = sc.msgs.slice().sort((a, b) => b.ago - a.ago), items = [];
+      msgs.forEach((m, i) => {
+        const p = msgs[i - 1], newDay = !p || dkey(p.ago) !== dkey(m.ago); if (newDay) items.push({ isDay: true, label: dayLbl(m.ago) });
+        if (s.dv && s.dv.cid === sc.id && s.dv.mid === m.id) items.push({ isUnread: true, label: s.dv.n + (s.dv.n > 1 ? ' unread messages' : ' unread message') });
+        const out = m.dir === 'OUT', auto = out && !m.by, who = auto ? 'Automated' : m.by, same = p && !newDay && p.dir === m.dir && (p.by || '') === (m.by || '') && Math.abs(p.ago - m.ago) <= 5 && !(s.dv && s.dv.mid === m.id);
+        const fail = m.status === 'failed', hasMedia = m.type === 'image' || m.type === 'document' || m.type === 'location' || m.type === 'reaction';
+        items.push({ isMsg: true, just: out ? 'flex-end' : 'flex-start', gap: same ? 2 : 10, showSender: out && !same, sender: who,
+          box: 'max-width:70%;padding:8px 12px 6px;border-radius:14px;' + (out ? 'background:#d1fae5;border-bottom-right-radius:4px;' : 'background:#fff;border:1px solid #e2e8f0;border-bottom-left-radius:4px;') + (fail ? 'box-shadow:inset 3px 0 0 #dc2626;background:#fff5f5;' : ''),
+          isTpl: m.type === 'template', tplName: m.tpl || '', isImg: m.type === 'image', isDoc: m.type === 'document', isLoc: m.type === 'location', isReact: m.type === 'reaction', emoji: m.emoji || '', fileName: m.file || '',
+          hasText: !!m.body && m.type !== 'reaction', text: m.body, failed: fail, err: m.err || '', time: clock(m.ago), tSending: m.status === 'sending', tSent: m.status === 'sent', tDel: m.status === 'delivered', tRead: m.status === 'read',
+          retry: () => { upd(sc.id, (c) => ({ ...c, msgs: c.msgs.map((x) => (x.id === m.id ? { ...x, status: 'sending' } : x)) })); setTimeout(() => { const ok = win(find(sc.id)).open; this.setState({ cs: this.state.cs.map((c) => (c.id === sc.id ? { ...c, msgs: c.msgs.map((x) => (x.id === m.id ? { ...x, status: ok ? 'sent' : 'failed' } : x)) } : c)) }); if (!ok) this.tst('Still outside the 24-hour window. Send a template instead.'); }, 700); },
+          useTpl: () => set({ dlg: true, tm: this.tmInit('conv') }) });
+      });
+      T = { has: true, none: false, items, av: AV(sc, 38), ini: ini(sc), title: ttl(sc), phone: sc.phone + (sc.type === 'CLIENT' ? ' · Client' : sc.type === 'STAFF' ? ' · Staff' : ' · Unknown contact'), wcls: wc[0], wlabel: wc[1], wdot: 'width:8px;height:8px;border-radius:99px;background:' + wc[2], wtip: w.li == null ? 'This person has not messaged us yet.' : 'WhatsApp allows free-form replies for 24 hours after their last message.',
+        pcls: s.panel ? 'on' : '', togglePanel: () => set({ panel: !s.panel }), closed: !w.open, open: w.open, closedWhy: w.li == null ? 'This person has not messaged us yet, so only an approved template can start the chat.' : 'WhatsApp only allows an approved template message now.',
+        openTpl: () => set({ dlg: true, tm: this.tmInit('conv') }), draft: s.draft, ph: s.file ? 'Add a caption (optional)' : 'Type a message', onDraft: (e) => set({ draft: e.target.value }), hasFile: !!s.file, file: s.file, rmFile: () => set({ file: '' }), attach: () => set({ file: s.file ? '' : 'visit-photo.jpg' }),
+        onKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); doSend(e.target.value); } }, send: () => doSend(this.state.draft) };
+    }
+    const doSend = (val) => {
+      const st = this.state, c = st.cs.find((x) => x.id === st.sel); if (!c) return; const text = (val || '').trim(); if (!text && !st.file) return; const id = 'n' + Date.now();
+      const m = { id, dir: 'OUT', type: st.file ? 'image' : 'text', body: text, ago: 0, status: 'sent', by: 'Nuwan', file: st.file || '' };
+      this.setState({ cs: st.cs.map((x) => (x.id === c.id ? { ...x, msgs: x.msgs.concat([m]) } : x)), draft: '', file: '' });
+      const step = (status, ms) => setTimeout(() => this.setState({ cs: this.state.cs.map((x) => (x.id === c.id ? { ...x, msgs: x.msgs.map((y) => (y.id === id ? { ...y, status } : y)) } : x)) }), ms); step('delivered', 1100); step('read', 2600);
+    };
+
+    // ----- contact panel -----
+    let P = { on: false, quotes: [] };
+    if (sc && s.panel) {
+      const w = win(sc);
+      P = { on: true, av: AV(sc, 64), ini: ini(sc), title: ttl(sc), phone: sc.phone, type: TYPE[sc.type], tcls: sc.type === 'CLIENT' ? 'info' : sc.type === 'STAFF' ? 'vio' : 'mute', linked: sc.type !== 'UNKNOWN', unlinked: sc.type === 'UNKNOWN', profileLabel: sc.type === 'CLIENT' ? 'Open client profile' : 'Open staff profile', openProfile: () => this.tst('Opens the ' + (sc.type === 'CLIENT' ? 'client' : 'staff') + ' profile'), link: () => this.tst('Opens the contact picker'),
+        lastIn: w.li == null ? 'Never' : dayLbl(w.li) + ', ' + clock(w.li), closes: w.open ? 'Window closes ' + (new Date(NOW + w.rem * 60000).toLocaleDateString('en-CA', { timeZone: tz }) === dkey(0) ? 'today' : 'tomorrow') + ' at ' + new Date(NOW + w.rem * 60000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }) + ', in ' + dur(w.rem) + '.' : 'Window closed. Use a template to reach them.',
+        hasQ: !!(sc.quotes && sc.quotes.length), quotes: (sc.quotes || []).map((q) => ({ ...q, go: () => this.tst('Opens ' + q.est) })), hasRole: !!sc.role, role: sc.role || '' };
+    }
+
+    // ----- template dialog -----
+    const tm = s.tm, TL = this.tpls(), tc = tm.sel ? TL.find((t) => t.name === tm.sel) : null, ctx = sc && tm.mode === 'conv' ? sc : null;
+    const normPhone = (v) => { const d = (v || '').replace(/[\s-]/g, ''); const e = d.startsWith('0') && d.length === 10 ? '+94' + d.slice(1) : d; return /^\+\d{9,14}$/.test(e) ? e : ''; };
+    const fmtPhone = (e) => (e.startsWith('+94') && e.length === 12 ? '+94 ' + e.slice(3, 5) + ' ' + e.slice(5, 8) + ' ' + e.slice(8) : e);
+    const sm = (p) => set({ tm: { ...this.state.tm, ...p, err: '' } });
+    const pick = (t) => () => { const vars = t.vars.map((v, i) => (t.pre && t.pre[i] === 'name' && ctx && ctx.name ? ctx.short : '')); set({ tm: { ...tm, sel: t.name, vars, hv: [], bv: '', file: false, err: '' } }); };
+    let TD = { on: false, tpls: [], cats: [], fields: [], segs: [] };
+    if (s.dlg) {
+      const q = tm.q.trim().toLowerCase(), list = TL.filter((t) => (tm.cat === 'ALL' || t.cat === tm.cat) && (!q || t.name.includes(q) || t.body.toLowerCase().includes(q)));
+      TD = { on: true, picked: !!tc, list: !tc, title: tm.mode === 'new' ? 'Start a new chat' : 'Send a template message', close: () => set({ dlg: false }), back: () => sm({ sel: null }), isNew: tm.mode === 'new', phone: tm.phone, onPhone: (e) => sm({ phone: e.target.value }), phoneHint: normPhone(tm.phone) ? 'Will be sent to ' + fmtPhone(normPhone(tm.phone)) : 'Sri Lankan numbers can be typed as 077 123 4567. Other countries need the + code.',
+        err: !!tm.err, errText: tm.err, q: tm.q, onQ: (e) => sm({ q: e.target.value }), reload: () => this.tst('Templates reloaded from WhatsApp'), cats: [['ALL', 'All'], ['UTILITY', 'Utility'], ['MARKETING', 'Marketing']].map((c) => ({ label: c[1], cls: tm.cat === c[0] ? 'on' : '', go: () => sm({ cat: c[0] }) })),
+        tpls: list.map((t) => ({ name: t.name, cat: t.cat === 'UTILITY' ? 'Utility' : 'Marketing', lang: t.lang, body: t.body, bad: !!t.bad, why: t.why || '', dis: !!t.bad, op: t.bad ? 0.6 : 1, bg: '#fff', pick: pick(t) })), none: list.length === 0, fields: [], segs: [], hdrText: false, hdrImg: false, hasBtn: false, needFile: false, noVars: false, cant: true };
+      if (tc) {
+        const hv = tc.hdr && tc.hdr.k === 'TEXT' ? [tm.hv[0] || ''] : [], needFile = !!(tc.hdr && tc.hdr.k === 'IMAGE'), vars = tc.vars.map((_, i) => tm.vars[i] || '');
+        const fields = [].concat(tc.hdr && tc.hdr.k === 'TEXT' ? [] : []).concat(vars.map((v, i) => ({ id: 'tv' + i, label: tc.vars[i] + ' ({{' + (i + 1) + '}})', ph: tc.ph ? tc.ph[i] : '', val: v, on: (e) => { const nv = this.state.tm.vars.slice(); nv[i] = e.target.value; sm({ vars: nv }); } })))
+          .concat(tc.btn ? [{ id: 'tb', label: '"' + tc.btn.text + '" button: ' + tc.btn.label, ph: 'e.g. RC-0042', val: tm.bv, on: (e) => sm({ bv: e.target.value }) }] : []);
+        const filled = tc.body.replace(/\{\{(\d)\}\}/g, (m0, n) => vars[n - 1] || m0), segs = filled.split(/(\{\{\d\}\})/g).filter((x) => x !== '').map((t) => ({ t, st: /^\{\{\d\}\}$/.test(t) ? 'background:#fde68a;color:#78350f;border-radius:4px;padding:0 4px' : '' }));
+        const phoneOk = tm.mode === 'conv' || !!normPhone(tm.phone), done = vars.every((v) => v.trim()) && (!tc.btn || tm.bv.trim()) && (!needFile || tm.file) && phoneOk;
+        TD = { ...TD, fields, segs, hdrText: !!(tc.hdr && tc.hdr.k === 'TEXT'), hdr: tc.hdr && tc.hdr.t, hdrImg: needFile, imgLabel: tm.file ? 'booking-photo.jpg' : 'Header image', hasBtn: !!tc.btn, btnText: tc.btn ? tc.btn.text : '', needFile, fileBtn: tm.file ? 'Remove booking-photo.jpg' : 'Choose a file', pickFile: () => sm({ file: !tm.file }), noVars: fields.length === 0 && !needFile, cant: !done,
+          send: () => {
+            if (!phoneOk) { set({ tm: { ...tm, err: 'Enter a valid phone number.' } }); return; }
+            const m = { id: 'n' + Date.now(), dir: 'OUT', type: 'template', body: filled, ago: 0, status: 'sent', by: 'Nuwan', tpl: tc.name };
+            if (tm.mode === 'new') { const e = normPhone(tm.phone), f = fmtPhone(e), ex = s.cs.find((c) => c.phone === f); const id = ex ? ex.id : 'u' + Date.now(); set({ cs: ex ? s.cs.map((c) => (c.id === id ? { ...c, msgs: c.msgs.concat([m]) } : c)) : s.cs.concat([{ id, name: '', short: 'there', phone: f, type: 'UNKNOWN', hue: '#64748b', unread: 0, msgs: [m] }]), sel: id, dv: null, dlg: false, flt: 'ALL', q: '' }); }
+            else set({ cs: s.cs.map((c) => (c.id === sc.id ? { ...c, msgs: c.msgs.concat([m]) } : c)), dlg: false });
+            this.tst('Template "' + tc.name + '" sent');
+            const sid = m.id, cid = tm.mode === 'new' ? null : sc.id; setTimeout(() => this.setState({ cs: this.state.cs.map((c) => ({ ...c, msgs: c.msgs.map((y) => (y.id === sid ? { ...y, status: 'delivered' } : y)) })) }), 1200);
+          } };
+      }
+    }
+    return { newChat: () => set({ dlg: true, tm: this.tmInit('new') }), L, T, P, TD, hasToast: !!s.toast, toastMsg: s.toast };
+  }
+}
+
+
+const comp=new Component(),app=document.getElementById('app'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('keydown',(e)=>{const t=e.target.closest('[data-k]');if(t)H[+t.dataset.k](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+render();
+
+</script></body></html>
