@@ -77,6 +77,29 @@ const crossBackground = (color) =>
 const hatchedBar = (color) =>
   `repeating-linear-gradient(135deg, ${color} 0 3px, transparent 3px 6px)`;
 
+// Tooltip line for what the client is charged for this shift/day.
+const ClientBillLine = ({ bill, isFuture }) => {
+  const { row, unit, amount } = bill;
+  const status = row?.status;
+  const voided = status === 'SKIPPED' || status === 'REVOKED';
+  const note = status === 'INVOICED' ? (row.corrected_at ? 'Invoiced · edited' : 'Invoiced')
+    : status === 'PENDING' ? 'Not invoiced yet'
+    : status === 'SKIPPED' ? 'Skipped, client not charged'
+    : status === 'REVOKED' ? 'Invoice revoked'
+    : isFuture ? 'Current booking rate' : 'Not invoiced · current rate';
+  return (
+    <div className="mt-1">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-[#A8A299]">{unit === 'share' ? 'Client share' : `Client / ${unit}`}</span>
+        <span className={`text-xs font-bold ${voided ? 'line-through text-[#8E887E]' : ''}`} style={voided ? undefined : { color: '#A9C8E6' }}>
+          {amount == null ? '—' : moneyFmt(amount)}
+        </span>
+      </div>
+      <div className="text-[10px] text-right text-[#8E887E]">{note}</div>
+    </div>
+  );
+};
+
 // Props:
 //   assignments       — rows from GET /staff/:id/attendance-calendar (booking_staff_assignments + booking/client/patient joins,
 //                        including shift_slot_id/shift_number/shift_label/reschedule_id for SHIFT_BASED bookings)
@@ -89,7 +112,9 @@ const hatchedBar = (color) =>
 //                        the resume date read as available/off, and from the resume date onward this staff reads
 //                        as assigned back to that booking (open-ended unless scheduled_end_date caps it), even
 //                        though the real booking_staff_assignments row doesn't exist yet.
-const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords = [], reschedules = [], leaveDays = [], pendingResumptions = [], interactive = true, onDeleteSalaries, onCorrectSalaries }) => {
+//   clientInvoices     — booking_daily_invoices rows for this staff's bookings. null (the default, and what the server
+//                        sends to staff viewing their own calendar) hides every client billing figure.
+const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords = [], reschedules = [], leaveDays = [], pendingResumptions = [], clientInvoices = null, interactive = true, onDeleteSalaries, onCorrectSalaries }) => {
   const canSelect = Boolean(onDeleteSalaries || onCorrectSalaries);
   const [monthOffset, setMonthOffset] = useState(0);
   // Select mode (only when the parent passes a salary action): clicking a day with a
@@ -121,6 +146,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
       service_start_date: pr.resume_date,
       service_end_date: pr.scheduled_end_date || null,
       daily_rate: pr.daily_rate,
+      client_daily_rate: pr.client_daily_rate,
       assignment_status: 'ACTIVE',
       shift_slot_id: null,
       reschedule_id: null,
@@ -187,6 +213,41 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
     reschedules.forEach((r) => set.add(`${r.shift_slot_id}__${r.original_date?.slice(0, 10)}`));
     return set;
   }, [reschedules]);
+
+  // ── Client billing — what the client is charged, as opposed to staff pay ──
+  const showClient = Array.isArray(clientInvoices);
+
+  const invoiceByKey = useMemo(() => {
+    const map = new Map();
+    (clientInvoices || []).forEach((r) => {
+      const day = `${r.booking_id}|${r.service_date?.slice(0, 10)}`;
+      if (r.reschedule_id) map.set(`makeup|${r.reschedule_id}`, r);
+      else if (r.shift_slot_id) map.set(`${day}|shift|${r.shift_slot_id}`, r);
+      else if (r.assignment_id) map.set(`${day}|share|${r.assignment_id}`, r);
+      else map.set(`${day}|day`, r);
+    });
+    return map;
+  }, [clientInvoices]);
+
+  // The invoice behind one shift line. Without one, the amount is the booking's current client rate.
+  const clientBillFor = (s, dateISO) => {
+    const { assignment, record } = s;
+    const rescheduleId = s.rescheduleId || record?.reschedule_id;
+    const slotId = s.shiftSlotId || record?.shift_slot_id || assignment.shift_slot_id;
+    const day = `${assignment.booking_id}|${dateISO}`;
+
+    let row, unit;
+    if (rescheduleId) { row = invoiceByKey.get(`makeup|${rescheduleId}`); unit = 'shift'; }
+    else if (slotId) { row = invoiceByKey.get(`${day}|shift|${slotId}`); unit = 'shift'; }
+    else {
+      const share = invoiceByKey.get(`${day}|share|${assignment.assignment_id}`);
+      row = share || invoiceByKey.get(`${day}|day`);
+      unit = share ? 'share' : 'day';
+    }
+
+    const rate = slotId ? assignment.client_shift_rate ?? assignment.client_daily_rate : assignment.client_daily_rate;
+    return { row, unit, amount: row?.amount ?? rate ?? null };
+  };
 
   const assignmentById = useMemo(() => new Map(assignments.map((a) => [a.assignment_id, a])), [assignments]);
 
@@ -279,6 +340,8 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
       };
 
       if (kind === 'MOVED') return { ...base, status: 'moved' };
+      base.shiftSlotId = shiftSlotId;
+      base.rescheduleId = rescheduleId;
 
       const record = kind === 'MAKEUP'
         ? (attendanceByReschedule.get(rescheduleId)
@@ -317,6 +380,10 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
       return { date, dateISO, isToday, isWork: false, isLeave, status: isLeave ? 'leave' : 'off' };
     }
 
+    if (showClient) {
+      shifts.forEach((s) => { if (s.kind !== 'MOVED') s.clientBill = clientBillFor(s, dateISO); });
+    }
+
     shifts.sort((a, b) => (a.assignment.shift_number || 0) - (b.assignment.shift_number || 0));
 
     // Last day before a scheduled COMPLETION/TERMINATION takes effect on that booking.
@@ -347,7 +414,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
     }
     return weeks;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleMonth, assignments, attendanceByKey, attendanceByReschedule, attendanceByDate, assignmentById, bookingColorMap, leaveSet, movedOrigins, reschedules, today]);
+  }, [visibleMonth, assignments, attendanceByKey, attendanceByReschedule, attendanceByDate, assignmentById, bookingColorMap, leaveSet, movedOrigins, reschedules, invoiceByKey, showClient, today]);
 
   const monthAgg = useMemo(() => {
     let paid = 0, pending = 0, skipped = 0, revoked = 0, scheduled = 0, earned = 0, potential = 0, leave = 0;
@@ -365,6 +432,18 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
       });
     }));
     return { paid, pending, skipped, revoked, scheduled, earned, potential, leave, worked: paid + pending + skipped };
+  }, [monthGrid]);
+
+  // Deduped by invoice id: two shift lines can point at the same whole-day invoice.
+  const monthInvoiced = useMemo(() => {
+    const byId = new Map();
+    monthGrid.forEach((week) => week.days.forEach((c) => {
+      (c.shifts || []).forEach((s) => {
+        const row = s.clientBill?.row;
+        if (row?.status === 'INVOICED') byId.set(row.daily_invoice_id, Number(row.amount || 0));
+      });
+    }));
+    return [...byId.values()].reduce((sum, n) => sum + n, 0);
   }, [monthGrid]);
 
   const legend = useMemo(() => {
@@ -477,6 +556,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
               {monthAgg.worked} shift{monthAgg.worked !== 1 ? 's' : ''} worked · {moneyFmt(monthAgg.earned)} earned
               {monthAgg.scheduled > 0 && ` · ${monthAgg.scheduled} scheduled (${moneyFmt(monthAgg.potential)} forecast)`}
               {monthAgg.leave > 0 && ` · ${monthAgg.leave} leave day${monthAgg.leave !== 1 ? 's' : ''}`}
+              {showClient && ` · ${moneyFmt(monthInvoiced)} invoiced to clients`}
             </span>
           </div>
           <div className="flex gap-4 flex-wrap">
@@ -702,7 +782,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                                 ) : (
                                   <>
                                     <div className="flex items-center justify-between mt-1.5">
-                                      <span className="text-[11px] text-[#A8A299]">{s.status === 'scheduled' ? 'Will earn' : 'Rate'}</span>
+                                      <span className="text-[11px] text-[#A8A299]">{s.status === 'scheduled' ? 'Will earn' : showClient ? 'Staff pay' : 'Rate'}</span>
                                       {isUnpaidShift(s) ? (
                                         <span className="flex items-center gap-1.5">
                                           <span className="text-xs font-bold text-[#8E887E] line-through decoration-2" style={{ textDecorationColor: '#F0A3A9' }}>
@@ -716,6 +796,7 @@ const StaffCareTimeline = ({ assignments: rawAssignments = [], attendanceRecords
                                         </span>
                                       )}
                                     </div>
+                                    {s.clientBill && <ClientBillLine bill={s.clientBill} isFuture={cell.date > today} />}
                                     {s.record?.hours_served != null && (
                                       <div className="flex items-center justify-between mt-1">
                                         <span className="text-[11px] text-[#A8A299]">Hours served</span>

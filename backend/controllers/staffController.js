@@ -915,7 +915,11 @@ exports.getAttendanceCalendar = async (req, res) => {
             return res.status(403).json({ status: 'error', message: 'Not authorized to view this attendance calendar' });
         }
 
-        const [assignmentsRes, attendanceRes, reschedulesRes, pendingResumptionsRes] = await Promise.all([
+        // This endpoint also serves staff their own calendar, so client billing is only
+        // included for callers who may already see it on the booking pages.
+        const canSeeClientBilling = await userHasPermission(req.user, 'VIEW_BOOKINGS');
+
+        const [assignmentsRes, attendanceRes, reschedulesRes, pendingResumptionsRes, clientInvoicesRes] = await Promise.all([
             db.query(`
                 SELECT
                     bsa.assignment_id, bsa.booking_id, bsa.service_start_date, bsa.service_end_date,
@@ -923,7 +927,9 @@ exports.getAttendanceCalendar = async (req, res) => {
                     ss.shift_number, ss.label as shift_label, ss.start_time as shift_start_time,
                     b.booking_code, b.status as booking_status, b.service_type, b.service_model,
                     NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, b.client_id, b.patient_id, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
-                    pending_end.effective_date as pending_end_date, pending_end.action_type as pending_end_action_type
+                    pending_end.effective_date as pending_end_date, pending_end.action_type as pending_end_action_type,
+                    CASE WHEN $2::boolean THEN b.daily_rate END AS client_daily_rate,
+                    CASE WHEN $2::boolean THEN b.shift_rate END AS client_shift_rate
                 FROM booking_staff_assignments bsa
                 LEFT JOIN bookings b ON bsa.booking_id = b.booking_id
                 LEFT JOIN client_profiles c ON b.client_id = c.client_profile_id
@@ -940,7 +946,7 @@ exports.getAttendanceCalendar = async (req, res) => {
                 ) pending_end ON true
                 WHERE bsa.staff_profile_id = $1
                 ORDER BY bsa.service_start_date ASC
-            `, [staff_profile_id]),
+            `, [staff_profile_id, canSeeClientBilling]),
             db.query(`
                 SELECT
                     attendance_id, booking_id, assignment_id, service_date::text as service_date,
@@ -972,6 +978,9 @@ exports.getAttendanceCalendar = async (req, res) => {
                 SELECT
                     bp.booking_id, bp.resume_date::text as resume_date, bp.paused_date::text as paused_date,
                     b.booking_code, NULLIF(CONCAT_WS(' ', NULLIF(c.honorific, ''), c.full_name), '') AS client_name, NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') as patient_name,
+                    CASE WHEN $2::boolean THEN
+                        CASE WHEN b.service_model = 'SHIFT_BASED' THEN b.shift_rate ELSE b.daily_rate END
+                    END AS client_daily_rate,
                     -- Staff pay rate from the assignment that closed on the pause date —
                     -- NOT bookings.daily_rate, which is the client billing rate.
                     (SELECT bsa.daily_rate FROM booking_staff_assignments bsa
@@ -994,7 +1003,17 @@ exports.getAttendanceCalendar = async (req, res) => {
                       AND bsa.staff_profile_id = $1
                       AND bsa.service_end_date::date = bp.paused_date::date
                   )
-            `, [staff_profile_id])
+            `, [staff_profile_id, canSeeClientBilling]),
+            canSeeClientBilling
+                ? db.query(`
+                    SELECT daily_invoice_id, booking_id, service_date::text AS service_date, status, amount,
+                           shift_slot_id, assignment_id, reschedule_id, corrected_at
+                    FROM booking_daily_invoices
+                    WHERE booking_id IN (
+                        SELECT booking_id FROM booking_staff_assignments WHERE staff_profile_id = $1
+                    )
+                `, [staff_profile_id])
+                : null
         ]);
 
         return res.status(200).json({
@@ -1003,7 +1022,8 @@ exports.getAttendanceCalendar = async (req, res) => {
                 assignments: assignmentsRes.rows,
                 attendance: attendanceRes.rows,
                 reschedules: reschedulesRes.rows,
-                pending_resumptions: pendingResumptionsRes.rows
+                pending_resumptions: pendingResumptionsRes.rows,
+                ...(clientInvoicesRes && { client_invoices: clientInvoicesRes.rows })
             }
         });
     } catch (error) {

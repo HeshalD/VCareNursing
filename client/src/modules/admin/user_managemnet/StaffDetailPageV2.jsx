@@ -667,7 +667,7 @@ const StaffDetailPageV2 = () => {
   const [bonusSuccess, setBonusSuccess] = useState('');
   const [reviewToggles, setReviewToggles] = useState({});
   const [togglingReviewId, setTogglingReviewId] = useState(null);
-  const [attendanceCalendar, setAttendanceCalendar] = useState({ assignments: [], attendance: [], reschedules: [], pendingResumptions: [] });
+  const [attendanceCalendar, setAttendanceCalendar] = useState({ assignments: [], attendance: [], reschedules: [], pendingResumptions: [], clientInvoices: null });
   const [leaveSummary, setLeaveSummary] = useState({ total_leave_days: 0, month_leave_days: 0, approved_leaves: [] });
   const [adminNotes, setAdminNotes] = useState([]);
   const [adminNotesLoading, setAdminNotesLoading] = useState(true);
@@ -843,6 +843,8 @@ const StaffDetailPageV2 = () => {
         attendance: safeArray(cal.attendance),
         reschedules: safeArray(cal.reschedules),
         pendingResumptions: safeArray(cal.pending_resumptions),
+        // null = the server withheld client billing from this user
+        clientInvoices: Array.isArray(cal.client_invoices) ? cal.client_invoices : null,
       });
     } else nextErrors.attendanceCalendar = attendanceCalendarRes.reason?.message;
 
@@ -1439,6 +1441,7 @@ const StaffDetailPageV2 = () => {
       reschedules={attendanceCalendar.reschedules}
       leaveDays={leaveSummary.approved_leaves}
       pendingResumptions={attendanceCalendar.pendingResumptions}
+      clientInvoices={attendanceCalendar.clientInvoices}
       onDeleteSalaries={hasPermission('ATTENDANCE_REVOKE') ? openSalaryDeleteForDates : undefined}
       onCorrectSalaries={hasPermission('BOOKING_CORRECT_AMOUNT') ? (dates) => setSalaryCorrectDates([...dates].sort()) : undefined}
     />
