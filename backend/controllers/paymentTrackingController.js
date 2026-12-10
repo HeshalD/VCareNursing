@@ -12,7 +12,7 @@ const { computeRegFeeSplit, settleRegistrationFee } = require('../services/regis
 const { recordRegFeeInvoiceDebit } = require('../services/registrationFeeService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
-const { creditClientWallet, settleQuoteBookingFromWallet } = require('../services/walletService');
+const { creditClientWallet, settleQuoteBookingFromWallet, getOpenRegFee, settleRegFeeIfCovered } = require('../services/walletService');
 const { reconcileBookingDays } = require('../services/dayAllocation');
 const { releaseClosedBookingSurplus } = require('../services/bookingSurplus');
 const { payFromWallet } = require('../services/walletPayments');
@@ -1144,37 +1144,46 @@ const recordAllocatedPayment = async (req, res) => {
           });
         }
 
-        await client.query(
-          `INSERT INTO booking_payment_tracking (
-             booking_id, client_id, amount_received, payment_method, bank_account_id,
-             cheque_number, cheque_date, reference_number, slip_url, notes,
-             status, verified_at, verified_by, payment_date
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'VERIFIED',NOW(),$11,COALESCE($12::timestamptz, NOW()))`,
-          [
-            targetBooking.booking_id, client_id, overflowAmount, payment_method, resolvedBankAccountId,
-            cheque_number || null, cheque_date || null, reference_number || null,
-            paymentSlipUrl, notes || `Overpayment applied to booking ${targetBooking.booking_code}`, verified_by,
-            ledgerTimestamp,
-          ]
-        );
-        await client.query(
-          `UPDATE bookings SET amount_paid = COALESCE(amount_paid, 0) + $1,
-             last_payment_date = GREATEST(COALESCE(last_payment_date, COALESCE($3::timestamptz, NOW())), COALESCE($3::timestamptz, NOW()))
-           WHERE booking_id = $2`,
-          [overflowAmount, targetBooking.booking_id, ledgerTimestamp]
-        );
-        await client.query(
-          `INSERT INTO transactions (
-             client_id, booking_id, category, transaction_type, amount, payment_method,
-             bank_account_id, cheque_number, cheque_date, reference_number, receipt_url,
-             notes, status, verified_by, created_at
-           ) VALUES ($1,$2,'BOOKING_PAYMENT','CREDIT',$3,$4,$5,$6,$7,$8,$9,$10,'COMPLETED',$11,COALESCE($12::timestamptz, NOW()))`,
-          [
-            client_id, targetBooking.booking_id, overflowAmount, payment_method, resolvedBankAccountId,
-            cheque_number || null, cheque_date || null, reference_number || null,
-            paymentSlipUrl, notes || null, verified_by, ledgerTimestamp,
-          ]
-        );
+        // An unpaid registration fee on that booking is recorded as such, not as a booking payment.
+        const feePart = Math.min(await getOpenRegFee(client, { booking_id: targetBooking.booking_id, client_id }), overflowAmount);
+        const parts = [
+          { category: 'REGISTRATION_FEE', amount: feePart },
+          { category: 'BOOKING_PAYMENT', amount: Math.round((overflowAmount - feePart) * 100) / 100 },
+        ].filter((p) => p.amount > 0.005);
+        for (const part of parts) {
+          await client.query(
+            `INSERT INTO booking_payment_tracking (
+               booking_id, client_id, amount_received, payment_method, bank_account_id,
+               cheque_number, cheque_date, reference_number, slip_url, notes,
+               status, verified_at, verified_by, payment_date
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'VERIFIED',NOW(),$11,COALESCE($12::timestamptz, NOW()))`,
+            [
+              targetBooking.booking_id, client_id, part.amount, payment_method, resolvedBankAccountId,
+              cheque_number || null, cheque_date || null, reference_number || null,
+              paymentSlipUrl, notes || `Overpayment applied to booking ${targetBooking.booking_code}`, verified_by,
+              ledgerTimestamp,
+            ]
+          );
+          await client.query(
+            `UPDATE bookings SET amount_paid = COALESCE(amount_paid, 0) + $1,
+               last_payment_date = GREATEST(COALESCE(last_payment_date, COALESCE($3::timestamptz, NOW())), COALESCE($3::timestamptz, NOW()))
+             WHERE booking_id = $2`,
+            [part.amount, targetBooking.booking_id, ledgerTimestamp]
+          );
+          await client.query(
+            `INSERT INTO transactions (
+               client_id, booking_id, category, transaction_type, amount, payment_method,
+               bank_account_id, cheque_number, cheque_date, reference_number, receipt_url,
+               notes, status, verified_by, created_at
+             ) VALUES ($1,$2,$13,'CREDIT',$3,$4,$5,$6,$7,$8,$9,$10,'COMPLETED',$11,COALESCE($12::timestamptz, NOW()))`,
+            [
+              client_id, targetBooking.booking_id, part.amount, payment_method, resolvedBankAccountId,
+              cheque_number || null, cheque_date || null, reference_number || null,
+              paymentSlipUrl, notes || null, verified_by, ledgerTimestamp, part.category,
+            ]
+          );
+        }
+        if (feePart > 0) await settleRegFeeIfCovered(client, { booking_id: targetBooking.booking_id, client_id, verified_by });
         receiptLineItems.push({ label: 'Overdue Booking Payoff', description: targetBooking.booking_code, amount: overflowAmount });
         overflowResult = { type: 'BOOKING_PAYOFF', booking_id: targetBooking.booking_id, amount: overflowAmount };
       }
@@ -1403,6 +1412,13 @@ const recordBookingPayment = async (req, res) => {
 
     const verified_by = req.user?.user_id || null;
 
+    // Read before this payment reaches the ledger: the part of it that covers an unpaid
+    // registration fee gets its own REGISTRATION_FEE ledger row (same payment, same receipt).
+    const feePart = Math.min(
+      await getOpenRegFee(client, { booking_id, client_id: booking.client_id }),
+      parseFloat(amount_received)
+    );
+
     const paymentResult = await client.query(
       `INSERT INTO booking_payment_tracking (
          booking_id,
@@ -1464,44 +1480,51 @@ const recordBookingPayment = async (req, res) => {
       [booking_id, ledgerTimestamp]
     );
 
-    await client.query(
-      `INSERT INTO transactions (
-         client_id,
-         booking_id,
-         quote_id,
-         category,
-         amount,
-         payment_method,
-         bank_account_id,
-         cheque_number,
-         cheque_date,
-         reference_number,
-         receipt_url,
-         verified_by,
-         status,
-         notes,
-         transaction_type,
-         created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::timestamptz, NOW()))`,
-      [
-        booking.client_id,
-        booking_id,
-        booking.quote_id || null,
-        'BOOKING_PAYMENT',
-        amount_received,
-        payment_method,
-        resolvedBankAccountId,
-        cheque_number || null,
-        cheque_date || null,
-        reference_number || null,
-        paymentSlipUrl,
-        verified_by,
-        'COMPLETED',
-        notes || null,
-        'CREDIT',
-        ledgerTimestamp
-      ]
-    );
+    const ledgerParts = [
+      { category: 'REGISTRATION_FEE', amount: feePart },
+      { category: 'BOOKING_PAYMENT', amount: Math.round((parseFloat(amount_received) - feePart) * 100) / 100 },
+    ].filter((p) => p.amount > 0.005);
+    for (const part of ledgerParts) {
+      await client.query(
+        `INSERT INTO transactions (
+           client_id,
+           booking_id,
+           quote_id,
+           category,
+           amount,
+           payment_method,
+           bank_account_id,
+           cheque_number,
+           cheque_date,
+           reference_number,
+           receipt_url,
+           verified_by,
+           status,
+           notes,
+           transaction_type,
+           created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::timestamptz, NOW()))`,
+        [
+          booking.client_id,
+          booking_id,
+          booking.quote_id || null,
+          part.category,
+          part.amount,
+          payment_method,
+          resolvedBankAccountId,
+          cheque_number || null,
+          cheque_date || null,
+          reference_number || null,
+          paymentSlipUrl,
+          verified_by,
+          'COMPLETED',
+          notes || null,
+          'CREDIT',
+          ledgerTimestamp
+        ]
+      );
+    }
+    if (feePart > 0) await settleRegFeeIfCovered(client, { booking_id, client_id: booking.client_id, verified_by });
 
     const remaining_balance = parseFloat(booking.total_amount || 0) - new_total;
 

@@ -4207,7 +4207,8 @@ exports.extendBooking = async (req, res) => {
         );
       }
 
-      if (regFeeSplit.regFeeItem) {
+      // Only when this payment wrote a fee entry: PAID must always be backed by the ledger.
+      if (regFeeSplit.regFeeItem && regFeeSplit.regFeePortion > 0) {
         const newTotalPaid = parseFloat(booking.amount_paid || 0) + parseFloat(payment_amount);
         if (newTotalPaid >= parseFloat(regFeeSplit.regFeeItem.amount)) {
           try {

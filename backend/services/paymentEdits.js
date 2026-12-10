@@ -362,6 +362,33 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
   return reopened;
 }
 
+// The ledger row(s) behind one direct booking payment. Normally a single BOOKING_PAYMENT; a payment
+// that covered an unpaid registration fee is a REGISTRATION_FEE row, alone or together with a
+// BOOKING_PAYMENT row of the same instant that adds up to the payment.
+async function findBookingPaymentRows(client, bpt, amount) {
+  const rows = (await client.query(
+    `SELECT transaction_id, amount, category::text AS category, created_at::text AS stamp,
+            ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))) AS gap
+     FROM transactions
+     WHERE booking_id = $1 AND category::text IN ('BOOKING_PAYMENT', 'REGISTRATION_FEE') AND transaction_type = 'CREDIT'
+       AND payment_method IS NOT DISTINCT FROM $2
+     ORDER BY gap, category::text = 'REGISTRATION_FEE'
+     FOR UPDATE`,
+    [bpt.booking_id, bpt.payment_method, bpt.payment_date]
+  )).rows.filter((r) => num(r.gap) <= 120);
+
+  const same = (a, b) => Math.abs(a - b) < 0.005;
+  const single = rows.find((r) => same(num(r.amount), amount));
+  if (single) return [single];
+  for (const fee of rows.filter((r) => r.category === 'REGISTRATION_FEE')) {
+    const rest = rows.find((r) => r.category === 'BOOKING_PAYMENT' && r.stamp === fee.stamp && same(num(r.amount) + num(fee.amount), amount));
+    if (rest) return [fee, rest];
+  }
+  return [];
+}
+
+const SPLIT_AMOUNT_NOTE = 'Part of this payment paid the registration fee, so its amount cannot be changed here. Delete it and record it again.';
+
 // ─── Handlers ────────────────────────────────────────────────────────────────────────
 // Each returns { details, total_amount, line_items, before, after, reopened, warnings }.
 
@@ -377,21 +404,14 @@ async function editBookingPayment(client, { receipt, changes, newTotal, actor, r
   const amount = newTotal ?? oldAmount;
 
   // The ledger row carries the same instant as the payment row (both stamped in one statement).
-  const txRes = await client.query(
-    `SELECT transaction_id, amount,
-            ABS(EXTRACT(EPOCH FROM (created_at - $4::timestamptz))) AS gap
-     FROM transactions
-     WHERE booking_id = $1 AND category = 'BOOKING_PAYMENT' AND transaction_type = 'CREDIT'
-       AND payment_method IS NOT DISTINCT FROM $2 AND ABS(amount - $3) < 0.005
-     ORDER BY ABS(EXTRACT(EPOCH FROM (created_at - $4::timestamptz))) LIMIT 1
-     FOR UPDATE`,
-    [bpt.booking_id, bpt.payment_method, oldAmount, bpt.payment_date]
-  );
-  if (txRes.rows.length === 0 || num(txRes.rows[0].gap) > 120) {
-    fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be edited.');
-  }
-  if (await hasReleasedSurplus(client, txRes.rows[0].transaction_id)) {
-    fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be edited here.');
+  const rows = await findBookingPaymentRows(client, bpt, oldAmount);
+  if (rows.length === 0) fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be edited.');
+  const coversRegFee = rows.some((r) => r.category === 'REGISTRATION_FEE');
+  if (coversRegFee && Math.abs(amount - oldAmount) > 0.005) fail(422, SPLIT_AMOUNT_NOTE);
+  for (const r of rows) {
+    if (await hasReleasedSurplus(client, r.transaction_id)) {
+      fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be edited here.');
+    }
   }
 
   await client.query(
@@ -404,7 +424,9 @@ async function editBookingPayment(client, { receipt, changes, newTotal, actor, r
       details.cheque_date, details.reference_number, details.slip_url, details.notes_changed ? details.notes : bpt.notes,
       details.ledger_ts]
   );
-  await updateTx(client, txRes.rows[0].transaction_id, { ...txDetailFields(details), amount }, actor, reason);
+  for (const r of rows) {
+    await updateTx(client, r.transaction_id, coversRegFee ? txDetailFields(details) : { ...txDetailFields(details), amount }, actor, reason);
+  }
   await recomputeBookingPaid(client, bpt.booking_id);
 
   const lineItems = (Array.isArray(receipt.line_items) ? receipt.line_items : []).map((li) => ({ ...li, amount }));
@@ -1120,22 +1142,16 @@ async function deleteBookingPayment(client, { receipt, effects }) {
   if (linked.rows.length) fail(409, 'This booking payment is part of a recorded client payment. Delete that client payment instead.');
 
   const oldAmount = money(bpt.amount_received);
-  const txRes = await client.query(
-    `SELECT transaction_id, ABS(EXTRACT(EPOCH FROM (created_at - $4::timestamptz))) AS gap
-     FROM transactions
-     WHERE booking_id = $1 AND category = 'BOOKING_PAYMENT' AND transaction_type = 'CREDIT'
-       AND payment_method IS NOT DISTINCT FROM $2 AND ABS(amount - $3) < 0.005
-     ORDER BY gap LIMIT 1 FOR UPDATE`,
-    [bpt.booking_id, bpt.payment_method, oldAmount, bpt.payment_date]
-  );
-  if (txRes.rows.length === 0 || num(txRes.rows[0].gap) > 120) {
-    fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be deleted.');
-  }
-  if (await hasReleasedSurplus(client, txRes.rows[0].transaction_id)) {
-    fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be deleted here.');
+  const rows = await findBookingPaymentRows(client, bpt, oldAmount);
+  if (rows.length === 0) fail(409, 'This payment\'s ledger entry could not be matched safely, so it cannot be deleted.');
+  for (const r of rows) {
+    if (await hasReleasedSurplus(client, r.transaction_id)) {
+      fail(409, 'Part of this payment was moved to the client wallet when the booking ended, so it cannot be deleted here.');
+    }
   }
   await client.query('DELETE FROM booking_payment_tracking WHERE booking_payment_id = $1', [bpt.booking_payment_id]);
-  await client.query('DELETE FROM transactions WHERE transaction_id = $1', [txRes.rows[0].transaction_id]);
+  for (const r of rows) await client.query('DELETE FROM transactions WHERE transaction_id = $1', [r.transaction_id]);
+  if (rows.some((r) => r.category === 'REGISTRATION_FEE')) await reopenRegistrationIfUncovered(client, bpt.client_id, effects);
   await recomputeBookingPaid(client, bpt.booking_id);
   effects.push(`Booking payment of ${oldAmount} removed from the ledger; the booking's paid total and daily paid amounts were recomputed`);
   return {
@@ -1228,6 +1244,19 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
       await client.query('DELETE FROM transactions WHERE transaction_id = $1', [t.transaction_id]);
       regFeeRemoved = true;
       effects.push(`Registration fee payment of ${money(t.amount)} removed from the ledger`);
+      // An overpayment applied to a booking's unpaid fee also has a payment row there.
+      const b = t.booking_id && t.payment_method !== 'WALLET' ? (await client.query(
+        `SELECT booking_payment_id FROM booking_payment_tracking
+         WHERE booking_id = $1 AND client_id = $2 AND status = 'VERIFIED' AND payment_method <> 'WALLET'
+           AND payment_tracking_id IS NULL AND ABS(amount_received - $3) < 0.005 AND payment_date = $4::timestamptz
+         LIMIT 1 FOR UPDATE`,
+        [t.booking_id, clientId, t.amount, pt.payment_date]
+      )).rows[0] : null;
+      if (b) {
+        await client.query('DELETE FROM client_payment_allocations WHERE booking_payment_id = $1', [b.booking_payment_id]);
+        await client.query('DELETE FROM booking_payment_tracking WHERE booking_payment_id = $1', [b.booking_payment_id]);
+        await recomputeBookingPaid(client, t.booking_id);
+      }
     } else if (t.category === 'WALLET_TOPUP') {
       await adjustWallet(client, clientId, -num(t.amount));
       await adjustEarmark(client, t.earmarked_booking_id, -num(t.amount));
@@ -1406,6 +1435,11 @@ async function getEditContext(receipt_id) {
     const bpt = (await db.query('SELECT * FROM booking_payment_tracking WHERE booking_payment_id = $1', [receipt.source_id])).rows[0];
     if (!bpt) return { ...ctx, editable: false, reason: 'The booking payment behind this receipt no longer exists.' };
     ctx.details = pick(bpt);
+    const rows = await findBookingPaymentRows(db, bpt, money(bpt.amount_received));
+    if (rows.some((r) => r.category === 'REGISTRATION_FEE')) {
+      ctx.amount_editable = false;
+      ctx.amount_note = SPLIT_AMOUNT_NOTE;
+    }
   } else if (receipt.source_type === 'PRODUCT_INVOICE') {
     const cands = (await db.query(
       `SELECT ip.*, ABS(EXTRACT(EPOCH FROM (COALESCE(t.created_at, ip.created_at) - $3::timestamptz))) AS gap

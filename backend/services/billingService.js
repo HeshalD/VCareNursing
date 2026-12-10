@@ -4,7 +4,7 @@
 
 const { bookingChargeSql, bookingSettledSql } = require('./clientFinancials');
 const { getBookingFinancialTotals } = require('./bookingSettlement');
-const { drawWalletForBooking } = require('./walletService');
+const { drawWalletForBooking, settleOwedFromWallet } = require('./walletService');
 
 // ─── Billing Engine (per-booking client charge calculation) ───────────────────
 
@@ -317,7 +317,7 @@ const reverseServiceInvoice = async (client, { booking_id, client_id, amount, no
     const toApply = Math.min(stillOwed, Number(amount));
     let applied = 0;
     if (toApply > 0.005) {
-      applied = await drawWalletForBooking(client, { booking_id, client_id, maxAmount: toApply });
+      applied = await settleOwedFromWallet(client, { booking_id, client_id, maxAmount: toApply });
       // drawWalletForBooking recomputes amount_paid from payment tracking, which would
       // undo the decrement above; restore the intended figure.
       await client.query(

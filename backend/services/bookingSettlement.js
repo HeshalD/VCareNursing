@@ -4,7 +4,7 @@
 // Kept in their own module so neither side has to require the other (avoids a cycle).
 
 const { bookingChargeSql, refundedReversalSql } = require('./clientFinancials');
-const { drawWalletForBooking } = require('./walletService');
+const { drawWalletForBooking, settleOwedFromWallet } = require('./walletService');
 const { releaseClosedBookingSurplus } = require('./bookingSurplus');
 
 const getBookingFinancialTotals = async (client, booking_id) => {
@@ -131,7 +131,7 @@ const settleEarmark = async (client, booking, settlementAction, settlementNote, 
     // snapshot above); only what is left over is unused prepayment.
     const toApplyToOwed = parseFloat(booking.earmark_applied_to_owed || 0);
     if (toApplyToOwed > 0.005) {
-        await drawWalletForBooking(client, { booking_id: booking.booking_id, client_id: booking.client_id, maxAmount: toApplyToOwed });
+        await settleOwedFromWallet(client, { booking_id: booking.booking_id, client_id: booking.client_id, maxAmount: toApplyToOwed });
     }
     const settlementBalance = parseFloat(booking.settlement_balance ?? booking.remaining_balance ?? 0);
 

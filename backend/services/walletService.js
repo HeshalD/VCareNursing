@@ -257,11 +257,11 @@ const drawWalletForBooking = async (client, { booking_id, client_id, maxAmount, 
   return drawAmount;
 };
 
-// Pays a registration fee that is charged on this booking and still unpaid, as its own
-// REGISTRATION_FEE entry, and marks the client PAID once nothing of it is left. Without this the
-// general draw below covers the fee anonymously (BOOKING_PAYMENT) and the client stays unpaid
-// with nothing left to pay (CL-05817). Returns the amount drawn.
-const settleBookingRegFeeFromWallet = async (client, { booking_id, client_id, verified_by = null }) => {
+// The registration fee charged on this booking and still unpaid (0 once the client is PAID/WAIVED).
+// Read it BEFORE writing a payment to the ledger, so that payment is not already counted.
+// Money that covers it must be recorded as REGISTRATION_FEE, never inside a BOOKING_PAYMENT: the
+// client would otherwise stay unpaid with nothing left to pay (CL-05817).
+const getOpenRegFee = async (client, { booking_id, client_id }) => {
   const profile = await client.query(
     `SELECT reg_fee_status FROM client_profiles WHERE client_profile_id = $1 FOR UPDATE`,
     [client_id]
@@ -274,14 +274,46 @@ const settleBookingRegFeeFromWallet = async (client, { booking_id, client_id, ve
        (SELECT ${bookingRegNetSql('t')} FROM transactions t WHERE t.client_id = $2) AS client_net,
        (SELECT COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0)
              - COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0)
-          FROM transactions t WHERE t.booking_id = $1) AS outstanding,
+          FROM transactions t WHERE t.booking_id = $1) AS outstanding`,
+    [booking_id, client_id]
+  );
+  const row = res.rows[0];
+  const due = Math.min(parseFloat(row.booking_net), parseFloat(row.client_net), parseFloat(row.outstanding));
+  return due > 0.005 ? Math.round(due * 100) / 100 : 0;
+};
+
+// Call after writing a REGISTRATION_FEE credit: once nothing of the fee is left, marks the client
+// PAID (and their fee invoice, and credits the salesperson).
+const settleRegFeeIfCovered = async (client, { booking_id, client_id, verified_by = null }) => {
+  const res = await client.query(
+    `SELECT
+       (SELECT ${bookingRegNetSql('t')} FROM transactions t WHERE t.client_id = $2) AS client_net,
        (SELECT COALESCE(SUM(amount), 0) FROM transactions
           WHERE booking_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT') AS fee`,
     [booking_id, client_id]
   );
-  const row = res.rows[0];
-  const clientNet = parseFloat(row.client_net);
-  const due = Math.min(parseFloat(row.booking_net), clientNet, parseFloat(row.outstanding));
+  if (parseFloat(res.rows[0].client_net) > 0.005) return false;
+
+  // (Lazy requires: neither is needed by the other wallet helpers.)
+  const { settleRegistrationFee } = require('./registrationFeeSplit');
+  const { creditSalespersonForRegistration } = require('./clientSalespersonService');
+  const line = await client.query(
+    `SELECT li.salesperson_id FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
+     WHERE q.client_id = $1 AND li.is_registration_fee = true ORDER BY q.created_at DESC LIMIT 1`,
+    [client_id]
+  );
+  return settleRegistrationFee(client, {
+    client_id,
+    regFeeItem: { amount: parseFloat(res.rows[0].fee), salesperson_id: line.rows[0]?.salesperson_id || null },
+    verified_by,
+    creditSalespersonForRegistration,
+  });
+};
+
+// Pays the booking's open registration fee from the wallet as its own REGISTRATION_FEE entry.
+// Returns the amount drawn.
+const settleBookingRegFeeFromWallet = async (client, { booking_id, client_id, maxAmount = Infinity, verified_by = null }) => {
+  const due = Math.min(await getOpenRegFee(client, { booking_id, client_id }), maxAmount);
   if (!(due > 0.005)) return 0;
 
   const { drawn } = await takeFromWallet(client, { client_id, booking_id, amount: due });
@@ -304,24 +336,19 @@ const settleBookingRegFeeFromWallet = async (client, { booking_id, client_id, ve
      WHERE booking_id = $1`,
     [booking_id]
   );
-
-  if (clientNet - drawn <= 0.005) {
-    // (Lazy requires: neither is needed by the other wallet helpers.)
-    const { settleRegistrationFee } = require('./registrationFeeSplit');
-    const { creditSalespersonForRegistration } = require('./clientSalespersonService');
-    const line = await client.query(
-      `SELECT li.salesperson_id FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
-       WHERE q.client_id = $1 AND li.is_registration_fee = true ORDER BY q.created_at DESC LIMIT 1`,
-      [client_id]
-    );
-    await settleRegistrationFee(client, {
-      client_id,
-      regFeeItem: { amount: parseFloat(row.fee), salesperson_id: line.rows[0]?.salesperson_id || null },
-      verified_by,
-      creditSalespersonForRegistration,
-    });
-  }
+  await settleRegFeeIfCovered(client, { booking_id, client_id, verified_by });
   return drawn;
+};
+
+// For callers that draw "whatever the booking still owes": the registration fee first, as its own
+// entry, then the rest as an ordinary booking payment. Returns the total drawn.
+const settleOwedFromWallet = async (client, { booking_id, client_id, maxAmount, verified_by = null }) => {
+  const fee = await settleBookingRegFeeFromWallet(client, { booking_id, client_id, maxAmount, verified_by });
+  const rest = Math.round((maxAmount - fee) * 100) / 100;
+  const drawn = rest > 0.005
+    ? await drawWalletForBooking(client, { booking_id, client_id, maxAmount: rest, verified_by })
+    : 0;
+  return fee + drawn;
 };
 
 // Settles whatever a booking has already been invoiced but not yet paid, out of the
@@ -399,4 +426,7 @@ module.exports = {
   getEarmarkedTotal,
   settleBookingOutstandingFromWallet,
   settleQuoteBookingFromWallet,
+  getOpenRegFee,
+  settleRegFeeIfCovered,
+  settleOwedFromWallet,
 };

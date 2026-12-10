@@ -13,7 +13,7 @@ const db = require('../config/db');
 const { reverseServiceInvoice } = require('../services/billingService');
 const { reconcileBookingDays, releaseDay } = require('../services/dayAllocation');
 const { payFromWallet } = require('../services/walletPayments');
-const { settleBookingOutstandingFromWallet } = require('../services/walletService');
+const { settleBookingOutstandingFromWallet, settleOwedFromWallet } = require('../services/walletService');
 const { restoreWalletFloor } = require('../services/paymentEdits');
 
 if (/amazonaws|rds\./i.test(process.env.DB_HOST || '')) {
@@ -163,4 +163,18 @@ test('settling a booking pays its registration fee as its own entry, and reversi
   assert.deepEqual(await credits(), []);
   assert.equal(await status(), 'INVOICED');
   assert.equal(await invoice(), 'SENT');
+});
+
+test('revoking a day or closing a booking pays an open registration fee as a fee, not a booking payment', async () => {
+  await setup({ wallet: 12000, earmark: 12000 });
+  await c.query(`DELETE FROM transactions WHERE client_id = $1 AND category = 'REGISTRATION_FEE'`, [b.client_id]);
+  await c.query(`UPDATE client_profiles SET reg_fee_status = 'PENDING' WHERE client_profile_id = $1`, [b.client_id]);
+  await tx(b.booking_id, 'REGISTRATION_FEE', 'DEBIT', 10000);
+  await tx(b.booking_id, 'SERVICE_INVOICE', 'DEBIT', 4800);
+
+  const total = await settleOwedFromWallet(c, { booking_id: b.booking_id, client_id: b.client_id, maxAmount: 12000 });
+  assert.equal(total, 12000);
+  const rows = (await c.query(`SELECT category::text AS cat, amount::float AS amt FROM transactions
+    WHERE booking_id = $1 AND transaction_type = 'CREDIT' ORDER BY amount DESC`, [b.booking_id])).rows;
+  assert.deepEqual(rows, [{ cat: 'REGISTRATION_FEE', amt: 10000 }, { cat: 'BOOKING_PAYMENT', amt: 2000 }]);
 });
