@@ -13,6 +13,8 @@ const db = require('../config/db');
 const { reverseServiceInvoice } = require('../services/billingService');
 const { reconcileBookingDays, releaseDay } = require('../services/dayAllocation');
 const { payFromWallet } = require('../services/walletPayments');
+const { settleBookingOutstandingFromWallet } = require('../services/walletService');
+const { restoreWalletFloor } = require('../services/paymentEdits');
 
 if (/amazonaws|rds\./i.test(process.env.DB_HOST || '')) {
   throw new Error('Refusing to run: DB_HOST looks like a real (AWS) database');
@@ -130,4 +132,35 @@ test('product invoice: partial then full payment marks it paid', async () => {
   await payFromWallet(c, { client_id: b.client_id, targets: [{ type: 'PRODUCT', id: inv.rows[0].invoice_id }] });
   assert.equal((await c.query(`SELECT status FROM invoices WHERE invoice_id = $1`, [inv.rows[0].invoice_id])).rows[0].status, 'PAID');
   await assert.rejects(() => payFromWallet(c, { client_id: b.client_id, targets: [{ type: 'PRODUCT', id: inv.rows[0].invoice_id }] }), /already paid/);
+});
+
+test('settling a booking pays its registration fee as its own entry, and reversing it re-opens the fee', async () => {
+  await setup({ wallet: 15800, earmark: 15800 });
+  await c.query(`DELETE FROM transactions WHERE client_id = $1 AND category = 'REGISTRATION_FEE'`, [b.client_id]);
+  await c.query(`UPDATE client_profiles SET reg_fee_status = 'PENDING', reg_fee_pre_system = false WHERE client_profile_id = $1`, [b.client_id]);
+  await tx(b.booking_id, 'REGISTRATION_FEE', 'DEBIT', 10000);
+  await tx(b.booking_id, 'SERVICE_INVOICE', 'DEBIT', 5800);
+  const credits = async () => (await c.query(
+    `SELECT category::text AS cat, amount::float AS amt FROM transactions
+     WHERE booking_id = $1 AND transaction_type = 'CREDIT' ORDER BY amount DESC`, [b.booking_id])).rows;
+  const status = async () => (await c.query(
+    `SELECT reg_fee_status AS s FROM client_profiles WHERE client_profile_id = $1`, [b.client_id])).rows[0].s;
+
+  await c.query(`DELETE FROM client_reg_fee_invoices WHERE client_id = $1`, [b.client_id]);
+  await c.query(`INSERT INTO client_reg_fee_invoices (client_id, invoice_code, amount, pdf_url, status) VALUES ($1, 'INV-TEST-REG', 10000, 'x', 'SENT')`, [b.client_id]);
+  const invoice = async () => (await c.query(`SELECT status FROM client_reg_fee_invoices WHERE client_id = $1`, [b.client_id])).rows[0].status;
+
+  const settled = await settleBookingOutstandingFromWallet(c, { booking_id: b.booking_id, client_id: b.client_id });
+  assert.equal(await invoice(), 'PAID');
+  assert.equal(settled, 15800);
+  assert.deepEqual(await credits(), [{ cat: 'REGISTRATION_FEE', amt: 10000 }, { cat: 'BOOKING_PAYMENT', amt: 5800 }]);
+  assert.equal(await status(), 'PAID');
+  assert.deepEqual(await money(), { paid: 15800, earmark: 0, wallet: 0 });
+
+  // The money that funded the draws is taken back (a deleted payment).
+  await c.query(`UPDATE client_profiles SET wallet_balance = -15800 WHERE client_profile_id = $1`, [b.client_id]);
+  await restoreWalletFloor(c, b.client_id);
+  assert.deepEqual(await credits(), []);
+  assert.equal(await status(), 'INVOICED');
+  assert.equal(await invoice(), 'SENT');
 });

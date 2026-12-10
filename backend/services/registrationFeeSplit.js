@@ -72,6 +72,14 @@ async function settleRegistrationFee(client, { client_id, regFeeItem, verified_b
 
   if (settleResult.rows.length === 0) return false;
 
+  // The fee's own invoice carries its own status (what the client's Invoices tab shows).
+  await client.query(
+    `UPDATE client_reg_fee_invoices i SET status = 'PAID', period_start = cp.reg_fee_paid_at, period_end = cp.reg_fee_expires_at
+     FROM client_profiles cp
+     WHERE cp.client_profile_id = $1 AND i.client_id = $1 AND i.status = 'SENT'`,
+    [client_id]
+  );
+
   logRegFee({
     userId: verified_by || null, action: 'REG_FEE_SETTLED_BY_PAYMENT', clientId: client_id,
     details: { amount: regFeeItem.amount, via: 'quotation/booking payment' },

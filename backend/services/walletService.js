@@ -17,7 +17,7 @@
 // cannot be silently consumed by booking B; if A's own funds run out the charge
 // goes overdue even while B still holds money.
 
-const { bookingChargeSql, bookingSettledSql } = require('./clientFinancials');
+const { bookingChargeSql, bookingSettledSql, bookingRegNetSql } = require('./clientFinancials');
 
 // Total currently reserved across all of a client's bookings. Used to work out how
 // much of the wallet is unearmarked and therefore free for any booking to draw.
@@ -257,6 +257,73 @@ const drawWalletForBooking = async (client, { booking_id, client_id, maxAmount, 
   return drawAmount;
 };
 
+// Pays a registration fee that is charged on this booking and still unpaid, as its own
+// REGISTRATION_FEE entry, and marks the client PAID once nothing of it is left. Without this the
+// general draw below covers the fee anonymously (BOOKING_PAYMENT) and the client stays unpaid
+// with nothing left to pay (CL-05817). Returns the amount drawn.
+const settleBookingRegFeeFromWallet = async (client, { booking_id, client_id, verified_by = null }) => {
+  const profile = await client.query(
+    `SELECT reg_fee_status FROM client_profiles WHERE client_profile_id = $1 FOR UPDATE`,
+    [client_id]
+  );
+  if (['PAID', 'WAIVED'].includes(profile.rows[0]?.reg_fee_status)) return 0;
+
+  const res = await client.query(
+    `SELECT
+       (SELECT ${bookingRegNetSql('t')} FROM transactions t WHERE t.booking_id = $1) AS booking_net,
+       (SELECT ${bookingRegNetSql('t')} FROM transactions t WHERE t.client_id = $2) AS client_net,
+       (SELECT COALESCE(SUM(t.amount) FILTER (WHERE ${bookingChargeSql('t')}), 0)
+             - COALESCE(SUM(t.amount) FILTER (WHERE ${bookingSettledSql('t')}), 0)
+          FROM transactions t WHERE t.booking_id = $1) AS outstanding,
+       (SELECT COALESCE(SUM(amount), 0) FROM transactions
+          WHERE booking_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT') AS fee`,
+    [booking_id, client_id]
+  );
+  const row = res.rows[0];
+  const clientNet = parseFloat(row.client_net);
+  const due = Math.min(parseFloat(row.booking_net), clientNet, parseFloat(row.outstanding));
+  if (!(due > 0.005)) return 0;
+
+  const { drawn } = await takeFromWallet(client, { client_id, booking_id, amount: due });
+  if (drawn <= 0.005) return 0;
+
+  const note = 'Registration fee paid from client wallet';
+  await client.query(
+    `INSERT INTO transactions (client_id, booking_id, category, transaction_type, amount, payment_method, status, notes, verified_by)
+     VALUES ($1, $2, 'REGISTRATION_FEE', 'CREDIT', $3, 'WALLET', 'COMPLETED', $4, $5)`,
+    [client_id, booking_id, drawn, note, verified_by]
+  );
+  await client.query(
+    `INSERT INTO booking_payment_tracking (booking_id, client_id, amount_received, payment_method, notes, status, verified_at, verified_by)
+     VALUES ($1, $2, $3, 'WALLET', $4, 'VERIFIED', NOW(), $5)`,
+    [booking_id, client_id, drawn, note, verified_by]
+  );
+  await client.query(
+    `UPDATE bookings SET amount_paid = (SELECT COALESCE(SUM(amount_received), 0) FROM booking_payment_tracking
+       WHERE booking_id = $1 AND status = 'VERIFIED'), last_payment_date = NOW()
+     WHERE booking_id = $1`,
+    [booking_id]
+  );
+
+  if (clientNet - drawn <= 0.005) {
+    // (Lazy requires: neither is needed by the other wallet helpers.)
+    const { settleRegistrationFee } = require('./registrationFeeSplit');
+    const { creditSalespersonForRegistration } = require('./clientSalespersonService');
+    const line = await client.query(
+      `SELECT li.salesperson_id FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
+       WHERE q.client_id = $1 AND li.is_registration_fee = true ORDER BY q.created_at DESC LIMIT 1`,
+      [client_id]
+    );
+    await settleRegistrationFee(client, {
+      client_id,
+      regFeeItem: { amount: parseFloat(row.fee), salesperson_id: line.rows[0]?.salesperson_id || null },
+      verified_by,
+      creditSalespersonForRegistration,
+    });
+  }
+  return drawn;
+};
+
 // Settles whatever a booking has already been invoiced but not yet paid, out of the
 // client's wallet. Quotation payments only ever land in the wallet; a booking draws
 // from it as each day/shift is invoiced. Charges raised BEFORE the money arrived
@@ -266,6 +333,9 @@ const drawWalletForBooking = async (client, { booking_id, client_id, maxAmount, 
 // Returns the amount drawn (0 if nothing was owed or available).
 const settleBookingOutstandingFromWallet = async (client, { booking_id, client_id, verified_by = null }) => {
   if (!booking_id || !client_id) return 0;
+
+  // The registration fee goes first, so it is never swallowed by the draws below.
+  const regDrawn = await settleBookingRegFeeFromWallet(client, { booking_id, client_id, verified_by });
 
   // The booking's product invoices (e.g. its transport) are paid as invoices first,
   // so they show as paid rather than their charge being covered anonymously below.
@@ -288,13 +358,13 @@ const settleBookingOutstandingFromWallet = async (client, { booking_id, client_i
 
   // Fully cleared → the booking is no longer overdue (the cron only ever flags
   // bookings, it never un-flags them).
-  if (drawn + invoiceDrawn > 0 && outstanding - drawn <= 0.005) {
+  if (regDrawn + drawn + invoiceDrawn > 0 && outstanding - drawn <= 0.005) {
     await client.query(
       `UPDATE bookings SET status = 'ACTIVE' WHERE booking_id = $1 AND status = 'OVERDUE'`,
       [booking_id]
     );
   }
-  return drawn + invoiceDrawn;
+  return regDrawn + drawn + invoiceDrawn;
 };
 
 // Quotation-payment entry point: finds the booking the quote belongs to — the

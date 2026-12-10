@@ -199,10 +199,65 @@ const recomputeBookingPaid = async (client, bookingId) => {
   return res;
 };
 
+// After a registration-fee credit was removed or reduced: if the fee is no longer covered, put the
+// client back to unpaid and take back the salesperson credit.
+async function reopenRegistrationIfUncovered(client, clientId, effects) {
+  const prof = (await client.query(
+    `SELECT reg_fee_status, reg_fee_amount, COALESCE(reg_fee_pre_system, false) AS pre_system
+     FROM client_profiles WHERE client_profile_id = $1`, [clientId]
+  )).rows[0];
+  const paidRes = await client.query(
+    `SELECT COALESCE(SUM(amount), 0) AS paid FROM transactions
+     WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'CREDIT'`, [clientId]
+  );
+  const invRes = await client.query(
+    `SELECT EXISTS (SELECT 1 FROM transactions WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT') AS invoiced`, [clientId]
+  );
+  if (prof && prof.reg_fee_status === 'PAID' && !prof.pre_system && num(paidRes.rows[0].paid) < num(prof.reg_fee_amount) - 0.005) {
+    const next = invRes.rows[0].invoiced ? 'INVOICED' : 'PENDING';
+    await client.query(
+      `UPDATE client_profiles
+       SET reg_fee_status = $2, is_registration_fee_paid = false, reg_fee_paid_at = NULL, reg_fee_expires_at = NULL
+       WHERE client_profile_id = $1`, [clientId, next]
+    );
+    // Its latest paid invoice becomes unpaid again.
+    await client.query(
+      `UPDATE client_reg_fee_invoices SET status = 'SENT', period_start = NULL, period_end = NULL
+       WHERE invoice_id = (SELECT invoice_id FROM client_reg_fee_invoices
+                           WHERE client_id = $1 AND status = 'PAID' ORDER BY created_at DESC LIMIT 1)`,
+      [clientId]
+    );
+    effects.push(`Client registration fee is no longer covered - status set back to ${next}`);
+    // The salesperson who was credited for this registration loses that credit and count.
+    const origin = (await client.query(
+      `SELECT id, salesperson_id, credited_amount, is_current FROM client_salesperson_assignments
+       WHERE client_id = $1 AND is_origin = true FOR UPDATE`, [clientId]
+    )).rows[0];
+    if (origin) {
+      await client.query(
+        `UPDATE internal_staff
+         SET registrations_total_amount = GREATEST(registrations_total_amount - $2, 0),
+             registrations_brought_count = GREATEST(registrations_brought_count - 1, 0),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [origin.salesperson_id, num(origin.credited_amount)]
+      );
+      const total = (await client.query('SELECT COUNT(*)::int AS n FROM client_salesperson_assignments WHERE client_id = $1', [clientId])).rows[0].n;
+      if (total === 1) {
+        await client.query('DELETE FROM client_salesperson_assignments WHERE id = $1', [origin.id]);
+      } else {
+        // Keep the switch history; the row just stops being the credited origin.
+        await client.query('UPDATE client_salesperson_assignments SET is_origin = false, credited_amount = 0 WHERE id = $1', [origin.id]);
+      }
+      effects.push(`Salesperson registration credit of ${money(origin.credited_amount)} (and 1 registration count) deducted`);
+    }
+  }
+}
+
 // After a credit was reduced/removed the wallet can be negative: the money was already
 // spent paying invoices. Un-pay the most recent wallet draw-downs (newest first, across
 // all of the client's bookings) until the balance is back to zero. A draw is a
-// booking_payment_tracking row (method WALLET) plus its BOOKING_PAYMENT transaction;
+// booking_payment_tracking row (method WALLET) plus its BOOKING_PAYMENT (or REGISTRATION_FEE) transaction;
 // reducing/removing them re-opens the charge on the booking ledger (it simply becomes
 // unpaid again - paid-ness is computed from the ledger). Returns what was re-opened.
 async function restoreWalletFloor(client, clientId, ctx = {}) {
@@ -224,23 +279,25 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
 
   const reopened = [];
   const touchedBookings = new Set();
+  let regFeeReopened = false;
   for (const draw of draws.rows) {
     if (balance >= -0.005) break;
     const drawAmount = num(draw.amount_received);
     const give = Math.min(-balance, drawAmount);
 
     const tx = await client.query(
-      `SELECT transaction_id, amount,
+      `SELECT transaction_id, amount, category::text AS category,
               ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))) AS gap
        FROM transactions
-       WHERE booking_id = $1 AND category = 'BOOKING_PAYMENT' AND transaction_type = 'CREDIT'
+       WHERE booking_id = $1 AND category::text IN ('BOOKING_PAYMENT', 'REGISTRATION_FEE') AND transaction_type = 'CREDIT'
          AND payment_method = 'WALLET' AND ABS(amount - $2) < 0.005
-       ORDER BY ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))) LIMIT 1
+       ORDER BY ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))), category::text = 'REGISTRATION_FEE' LIMIT 1
        FOR UPDATE`,
       [draw.booking_id, drawAmount, draw.created_at]
     );
     let txId = tx.rows.length && num(tx.rows[0].gap) <= 120 ? tx.rows[0].transaction_id : null;
     let invoiceTx = false;
+    if (txId && tx.rows[0].category === 'REGISTRATION_FEE') regFeeReopened = true;
     if (!txId) {
       // A wallet draw can also have paid a product/rental invoice of the booking (e.g. its
       // transport charge): that ledger row is a PRODUCT_SALE / RENTAL_PAYMENT.
@@ -301,6 +358,7 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
     fail(409, `The wallet is short by ${money(-balance)} and there are not enough wallet payments to re-open. Nothing was changed.`);
   }
   for (const bookingId of touchedBookings) await recomputeBookingPaid(client, bookingId);
+  if (regFeeReopened) await reopenRegistrationIfUncovered(client, clientId, ctx.effects || []);
   return reopened;
 }
 
@@ -1200,51 +1258,7 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
   for (const ip of instalments) await removeInvoiceInstalment(client, ip, effects, warnings);
 
   // Registration fee no longer covered -> re-open it.
-  if (regFeeRemoved) {
-    const prof = (await client.query(
-      `SELECT reg_fee_status, reg_fee_amount, COALESCE(reg_fee_pre_system, false) AS pre_system
-       FROM client_profiles WHERE client_profile_id = $1`, [clientId]
-    )).rows[0];
-    const paidRes = await client.query(
-      `SELECT COALESCE(SUM(amount), 0) AS paid FROM transactions
-       WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'CREDIT'`, [clientId]
-    );
-    const invRes = await client.query(
-      `SELECT EXISTS (SELECT 1 FROM transactions WHERE client_id = $1 AND category::text = 'REGISTRATION_FEE' AND transaction_type = 'DEBIT') AS invoiced`, [clientId]
-    );
-    if (prof && prof.reg_fee_status === 'PAID' && !prof.pre_system && num(paidRes.rows[0].paid) < num(prof.reg_fee_amount) - 0.005) {
-      const next = invRes.rows[0].invoiced ? 'INVOICED' : 'PENDING';
-      await client.query(
-        `UPDATE client_profiles
-         SET reg_fee_status = $2, is_registration_fee_paid = false, reg_fee_paid_at = NULL, reg_fee_expires_at = NULL
-         WHERE client_profile_id = $1`, [clientId, next]
-      );
-      effects.push(`Client registration fee is no longer covered - status set back to ${next}`);
-      // The salesperson who was credited for this registration loses that credit and count.
-      const origin = (await client.query(
-        `SELECT id, salesperson_id, credited_amount, is_current FROM client_salesperson_assignments
-         WHERE client_id = $1 AND is_origin = true FOR UPDATE`, [clientId]
-      )).rows[0];
-      if (origin) {
-        await client.query(
-          `UPDATE internal_staff
-           SET registrations_total_amount = GREATEST(registrations_total_amount - $2, 0),
-               registrations_brought_count = GREATEST(registrations_brought_count - 1, 0),
-               updated_at = NOW()
-           WHERE id = $1`,
-          [origin.salesperson_id, num(origin.credited_amount)]
-        );
-        const total = (await client.query('SELECT COUNT(*)::int AS n FROM client_salesperson_assignments WHERE client_id = $1', [clientId])).rows[0].n;
-        if (total === 1) {
-          await client.query('DELETE FROM client_salesperson_assignments WHERE id = $1', [origin.id]);
-        } else {
-          // Keep the switch history; the row just stops being the credited origin.
-          await client.query('UPDATE client_salesperson_assignments SET is_origin = false, credited_amount = 0 WHERE id = $1', [origin.id]);
-        }
-        effects.push(`Salesperson registration credit of ${money(origin.credited_amount)} (and 1 registration count) deducted`);
-      }
-    }
-  }
+  if (regFeeRemoved) await reopenRegistrationIfUncovered(client, clientId, effects);
 
   const reopened = await restoreWalletFloor(client, clientId, { effects, warnings });
 
@@ -1425,4 +1439,4 @@ async function getEditContext(receipt_id) {
   return ctx;
 }
 
-module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, getEditContext, PaymentEditError };
+module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, getEditContext, PaymentEditError, restoreWalletFloor };
