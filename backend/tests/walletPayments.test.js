@@ -140,6 +140,11 @@ test('settling a booking pays its registration fee as its own entry, and reversi
   await c.query(`UPDATE client_profiles SET reg_fee_status = 'PENDING', reg_fee_pre_system = false WHERE client_profile_id = $1`, [b.client_id]);
   await tx(b.booking_id, 'REGISTRATION_FEE', 'DEBIT', 10000);
   await tx(b.booking_id, 'SERVICE_INVOICE', 'DEBIT', 5800);
+  // The money in the wallet came in earlier: that is the date the fee is paid from.
+  await c.query(`UPDATE client_profiles SET reg_fee_expires_at = NULL WHERE client_profile_id = $1`, [b.client_id]);
+  await c.query(`UPDATE transactions SET register_voided_at = NOW() WHERE client_id = $1 AND payment_method IS NOT NULL AND payment_method::text <> 'WALLET'`, [b.client_id]);
+  await c.query(`INSERT INTO transactions (client_id, category, transaction_type, amount, payment_method, status, created_at)
+     VALUES ($1, 'WALLET_TOPUP', 'CREDIT', 15800, 'BANK_TRANSFER', 'COMPLETED', '2026-01-05 00:00:00+00')`, [b.client_id]);
   const credits = async () => (await c.query(
     `SELECT category::text AS cat, amount::float AS amt FROM transactions
      WHERE booking_id = $1 AND transaction_type = 'CREDIT' ORDER BY amount DESC`, [b.booking_id])).rows;
@@ -155,6 +160,9 @@ test('settling a booking pays its registration fee as its own entry, and reversi
   assert.equal(settled, 15800);
   assert.deepEqual(await credits(), [{ cat: 'REGISTRATION_FEE', amt: 10000 }, { cat: 'BOOKING_PAYMENT', amt: 5800 }]);
   assert.equal(await status(), 'PAID');
+  const dates = (await c.query(`SELECT reg_fee_paid_at::date::text AS paid, reg_fee_expires_at::date::text AS ends
+     FROM client_profiles WHERE client_profile_id = $1`, [b.client_id])).rows[0];
+  assert.deepEqual(dates, { paid: '2026-01-05', ends: '2027-01-05' });
   assert.deepEqual(await money(), { paid: 15800, earmark: 0, wallet: 0 });
 
   // The money that funded the draws is taken back (a deleted payment).

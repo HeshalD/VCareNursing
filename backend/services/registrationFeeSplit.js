@@ -60,13 +60,26 @@ async function computeRegFeeSplit(client, { client_id, quote_id, amount, totalPa
 async function settleRegistrationFee(client, { client_id, regFeeItem, verified_by, creditSalespersonForRegistration }) {
   if (!regFeeItem) return false;
 
+  // The fee is dated when the client's money came in (their latest cash / bank / cheque payment),
+  // not when it was applied: paying it from the wallet weeks later must not move the membership
+  // year. Money from before a lapsed term ended does not date the renewal.
   const settleResult = await client.query(
-    `UPDATE client_profiles
+    `UPDATE client_profiles cp
      SET reg_fee_status = 'PAID', is_registration_fee_paid = true,
-         reg_fee_paid_at = NOW(), reg_fee_expires_at = NOW() + INTERVAL '365 days',
+         reg_fee_paid_at = money.at, reg_fee_expires_at = money.at + INTERVAL '365 days',
          reg_fee_amount = $2
-     WHERE client_profile_id = $1 AND reg_fee_status NOT IN ('PAID', 'WAIVED')
-     RETURNING client_profile_id`,
+     FROM (
+       SELECT COALESCE(MAX(t.created_at), NOW()) AS at
+       FROM client_profiles c
+       LEFT JOIN transactions t ON t.client_id = c.client_profile_id
+         AND t.transaction_type = 'CREDIT' AND t.status IN ('COMPLETED', 'VERIFIED')
+         AND t.payment_method IS NOT NULL AND t.payment_method::text <> 'WALLET'
+         AND t.register_voided_at IS NULL
+         AND t.created_at <= NOW() AND t.created_at > COALESCE(c.reg_fee_expires_at, '-infinity'::timestamptz)
+       WHERE c.client_profile_id = $1
+     ) money
+     WHERE cp.client_profile_id = $1 AND cp.reg_fee_status NOT IN ('PAID', 'WAIVED')
+     RETURNING cp.client_profile_id`,
     [client_id, regFeeItem.amount]
   );
 
