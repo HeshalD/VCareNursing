@@ -9,12 +9,13 @@ import { fmt, isoDay, remarksFor, rangeLabel, periodNote } from './salaryUtils';
 const SENDER_KEY = 'ceftSenderMobile';
 
 // Same layout as the bank's input sheet: title in rows 1-3, headers in row 4, data from row 5.
-// The six columns after RECEIVER/EMAIL are the period breakdown: AMOUNT (the bank's column) is the payable.
+// The columns after RECEIVER/EMAIL are ours: the employee's own name (BENEFICIARY NAME is the account
+// holder) and the period breakdown. AMOUNT (the bank's column) is the payable.
 const HEADERS = ['COMPANY REF', 'BENEFICIARY NAME', 'ACCOUNT NO', 'BANK CODE', 'BRANCH CODE', 'AMOUNT', 'REMARKS', 'NIC', 'SENDER MOBILE', 'RECEIVER MOBILE', 'BENEFICIARY EMAIL',
-  'DAYS WORKED', 'EARNINGS', 'ADVANCES', 'PAYOUTS', 'DEDUCTIONS', 'PAYABLE'];
+  'EMPLOYEE NAME', 'DAYS WORKED', 'EARNINGS', 'ADVANCES', 'PAYOUTS', 'DEDUCTIONS', 'PAYABLE'];
 const KEYS = ['company_ref', 'beneficiary_name', 'account_no', 'bank_code', 'branch_code', 'amount', 'remarks', 'nic', 'sender_mobile', 'receiver_mobile', 'email',
-  'days_worked', 'earnings', 'advances', 'payouts', 'deductions', 'payable'];
-const WIDTHS = [20, 23, 17, 14, 18, 11, 12, 19, 19, 21, 23, 14, 14, 14, 14, 14, 14];
+  'full_name', 'days_worked', 'earnings', 'advances', 'payouts', 'deductions', 'payable'];
+const WIDTHS = [20, 23, 17, 14, 18, 11, 12, 19, 19, 21, 23, 32, 14, 14, 14, 14, 14, 14];
 const MONEY_KEYS = new Set(['amount', 'earnings', 'advances', 'payouts', 'deductions', 'payable']);
 
 const writeBankFile = (rows, fileName) => {
@@ -39,6 +40,8 @@ const writeBankFile = (rows, fileName) => {
 
 // Rows whose only gap is the branch code can go in with that cell blank, to be typed in Excel.
 const onlyNoBranch = (r) => r.problems.length === 1 && r.problems[0] === 'Missing branch code';
+// Largest amount first, in the drawer and in both downloaded sheets.
+const byAmount = (rows) => [...rows].sort((a, b) => Number(b.amount) - Number(a.amount));
 const total = (rows) => rows.reduce((sum, r) => sum + Number(r.amount), 0);
 
 export default function BankFileDrawer({ period, range, onClose, onRecordPaid, toast }) {
@@ -68,9 +71,9 @@ export default function BankFileDrawer({ period, range, onClose, onRecordPaid, t
   }, [key, from, to, period]);
 
   const noBranch = useMemo(() => (data ? data.skipped.filter(onlyNoBranch) : []), [data]);
-  const candidates = useMemo(() => (data ? [...data.ready, ...(includeNoBranch ? noBranch : [])] : []), [data, includeNoBranch, noBranch]);
+  const candidates = useMemo(() => (data ? byAmount([...data.ready, ...(includeNoBranch ? noBranch : [])]) : []), [data, includeNoBranch, noBranch]);
   const fileRows = candidates.filter(r => !excluded.has(r.staff_profile_id));
-  const leftOut = data ? data.skipped.filter(r => !(includeNoBranch && onlyNoBranch(r))) : [];
+  const leftOut = data ? byAmount(data.skipped.filter(r => !(includeNoBranch && onlyNoBranch(r)))) : [];
   const tag = period === 'all' ? `all-time-${isoDay(new Date())}` : `${from}_to_${to}`;
 
   const toggle = (id) => {

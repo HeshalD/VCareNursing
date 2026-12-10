@@ -775,7 +775,8 @@ const BookingDetailPageV2 = () => {
   // it ends early. The rest of fundedForService is unearmarked wallet money that
   // any of the client's bookings may draw on.
   const walletEarmarked = Number(paymentSummary.wallet_earmarked ?? 0);
-  const dailyRate     = Number(bookingSummary.quote_daily_rate || bookingSummary.daily_rate || 0);
+  // The booking's own rate (what the rate editor saves) wins; the quotation's is only a fallback.
+  const dailyRate     = Number(bookingSummary.daily_rate) || Number(bookingSummary.quote_daily_rate) || 0;
 
   // Daily attendance / manual invoicing: SHIFT_BASED/VISITING bookings are always
   // manual for both salary and client invoicing. LIVE_IN staff salary auto-pays via

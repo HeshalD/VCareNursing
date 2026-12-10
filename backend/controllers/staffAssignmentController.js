@@ -134,7 +134,7 @@ exports.getAssignmentFormData = async (req, res) => {
         b.is_hospitalized,
         b.hospital_name,
         q.estimate_number,
-        COALESCE(q.daily_rate, b.daily_rate) AS quote_daily_rate,
+        COALESCE(NULLIF(b.daily_rate, 0), q.daily_rate) AS quote_daily_rate,
         q.qty_days,
         COALESCE(b.shift_rate, q.per_shift_rate) AS shift_rate,
         q.qty_shifts,
@@ -367,7 +367,7 @@ exports.assignStaffToBooking = async (req, res) => {
         sr.active_quote_id AS quote_id,
         b.amount_paid,
         q.total_amount,
-        COALESCE(q.daily_rate, b.daily_rate) AS quote_daily_rate,
+        COALESCE(NULLIF(b.daily_rate, 0), q.daily_rate) AS quote_daily_rate,
         b.ot_rate AS booking_ot_rate,
         COALESCE(cp.wallet_balance, 0) AS wallet_balance
       FROM bookings b

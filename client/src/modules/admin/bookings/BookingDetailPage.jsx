@@ -270,7 +270,7 @@ const BookingDetailPage = () => {
 
   const totalPaid     = Number(paymentSummary.total_paid    ?? 0);
   const totalInvoiced = Number(invoiceSummary.total_invoiced ?? 0);
-  const dailyRate     = Number(bookingSummary.quote_daily_rate || bookingSummary.daily_rate || 0);
+  const dailyRate     = Number(bookingSummary.daily_rate) || Number(bookingSummary.quote_daily_rate) || 0;
   const overdueAmount = totalPaid > totalInvoiced ? 0 : totalInvoiced - totalPaid;
   const remainingBalance = totalPaid - totalInvoiced;
   const walletBalance    = Number(clientDetails.wallet_balance || 0);

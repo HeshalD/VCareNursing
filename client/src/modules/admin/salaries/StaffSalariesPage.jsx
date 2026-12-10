@@ -45,6 +45,7 @@ const StaffSalariesPage = () => {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [attn, setAttn] = useState('');
+  const [topFirst, setTopFirst] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState(() => new Set());
   const [expanded, setExpanded] = useState({});
@@ -120,7 +121,7 @@ const StaffSalariesPage = () => {
     const t = setTimeout(() => setSearch(searchInput), 250);
     return () => clearTimeout(t);
   }, [searchInput]);
-  useEffect(() => { setPage(1); }, [tab, search, attn, range.from, range.to]);
+  useEffect(() => { setPage(1); }, [tab, search, attn, topFirst, range.from, range.to]);
 
   // ── Derived ─────────────────────────────────────────────────────────────────
   const rows = useMemo(() => (staff || []).map(s => ({ ...s, _cat: categorize(s) })), [staff]);
@@ -152,11 +153,12 @@ const StaffSalariesPage = () => {
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter(s => (tab === 'all' || s._cat === tab)
+    const found = rows.filter(s => (tab === 'all' || s._cat === tab)
       && (!q || [s.full_name, s.staff_code, s.designation, s.mobile_number].some(v => String(v || '').toLowerCase().includes(q)))
       && (attn !== 'bank' || needsBankFix(s))
       && (attn !== 'unsent' || unsentByStaff[s.staff_profile_id] > 0));
-  }, [rows, tab, search, attn, unsentByStaff]);
+    return topFirst ? found.sort((a, b) => num(b.to_pay_in_period) - num(a.to_pay_in_period)) : found;
+  }, [rows, tab, search, attn, unsentByStaff, topFirst]);
 
   const totals = useMemo(() => ({
     count: list.length,
@@ -294,7 +296,10 @@ const StaffSalariesPage = () => {
       const sheet = (data, note) => XLSX.utils.json_to_sheet(data.length ? data : [{ Note: note }]);
 
       const periodFigures = Object.fromEntries(rows.map(s => [s.staff_profile_id, s]));
-      XLSX.utils.book_append_sheet(wb, sheet(staff_overview.map(s => {
+      // Largest amount to pay first, whatever the on-screen order.
+      const toPayOf = (s) => num(periodFigures[s.staff_profile_id]?.to_pay_in_period);
+      const overview = [...staff_overview].sort((a, b) => toPayOf(b) - toPayOf(a));
+      XLSX.utils.book_append_sheet(wb, sheet(overview.map(s => {
         const f = periodFigures[s.staff_profile_id];
         return {
           Name: s.full_name,
@@ -353,7 +358,7 @@ const StaffSalariesPage = () => {
         if (!monthMap[key]) monthMap[key] = { name: p.full_name, designation: '—', month: monthOf(p.paid_at), earned: 0, paid: 0, days: 0 };
         monthMap[key].paid += parseFloat(p.amount_paid);
       });
-      XLSX.utils.book_append_sheet(wb, sheet(Object.values(monthMap).map(m => ({
+      XLSX.utils.book_append_sheet(wb, sheet(Object.values(monthMap).sort((a, b) => b.earned - a.earned).map(m => ({
         'Staff Name': m.name,
         Designation: m.designation,
         Month: m.month,
@@ -450,6 +455,9 @@ const StaffSalariesPage = () => {
           </button>
           <button type="button" aria-pressed={attn === 'unsent'} onClick={() => setAttn(attn === 'unsent' ? '' : 'unsent')} className={chipCls(attn === 'unsent')}>
             Sheets not sent · {staffWithUnsent}
+          </button>
+          <button type="button" aria-pressed={topFirst} onClick={() => setTopFirst(v => !v)} className={chipCls(topFirst)}>
+            Highest to pay first
           </button>
           <button type="button" onClick={reload} aria-label="Refresh" className="p-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100">
             <RefreshCcw className={cx('w-4 h-4', loading && 'animate-spin')} />

@@ -701,7 +701,7 @@ exports.resumeWithStaff = async (req, res) => {
 
         const bookingRes = await client.query(
             `SELECT b.booking_id, b.status, b.service_model, b.request_id, b.client_id, b.ot_rate,
-                    COALESCE(q.daily_rate, b.daily_rate) AS quote_daily_rate,
+                    COALESCE(NULLIF(b.daily_rate, 0), q.daily_rate) AS quote_daily_rate,
                     COALESCE(cp.wallet_balance, 0) AS wallet_balance
              FROM bookings b
              LEFT JOIN service_requests sr ON b.request_id = sr.request_id
@@ -1630,12 +1630,10 @@ exports.getAdminBookingDetail = async (req, res) => {
 
         let daysRemaining = null;
         let overdueDays = null;
-        if (booking.quote_daily_rate) {
-            const rate = parseFloat(booking.quote_daily_rate);
-            if (rate > 0) {
-                daysRemaining = walletAvailable / rate;
-                overdueDays = overdueAmount > 0 ? Math.ceil(overdueAmount / rate) : 0;
-            }
+        const currentDailyRate = parseFloat(booking.daily_rate) || parseFloat(booking.quote_daily_rate) || 0;
+        if (currentDailyRate > 0) {
+            daysRemaining = walletAvailable / currentDailyRate;
+            overdueDays = overdueAmount > 0 ? Math.ceil(overdueAmount / currentDailyRate) : 0;
         }
 
         res.status(200).json({
@@ -1840,7 +1838,7 @@ exports.getBookingInvoiceBreakdown = async (req, res) => {
         }
 
         const booking = bookingResult.rows[0];
-        const rate = parseFloat(booking.quote_daily_rate || booking.daily_rate || 0);
+        const rate = parseFloat(booking.daily_rate) || parseFloat(booking.quote_daily_rate) || 0;
 
         const [financialTotalsResult, recentPaymentResult, recentInvoiceResult] = await Promise.all([
             getBookingFinancialTotals(db, booking_id),
