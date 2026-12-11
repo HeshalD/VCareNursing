@@ -38,6 +38,107 @@ const CONFIRMABLE_PENDING_SQL = `(a.salary_status = 'PENDING' AND a.service_date
                                   AND (a.attendance_status = 'PRESENT' OR a.hours_served IS NOT NULL))`;
 const CREDITED_SQL = `(a.salary_status = 'PAID' AND COALESCE(a.salary_amount, 0) > 0)`;
 
+// ── Advances ─────────────────────────────────────────────────────────────────
+//
+// An advance comes off current_earnings when it is given, so it sits inside the brought-forward
+// figure until a payout takes it off. staff_advance_recoveries records how much of each advance
+// each payout has taken. Which DAYS an advance covers is never stored: it is worked out
+// oldest-day-first wherever it is shown, so rate changes and revoked days just re-flow.
+
+const ADVANCE_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayLabel = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Approved advances not yet fully taken off a payout, oldest first. Voided payouts don't count. */
+async function getOutstandingAdvances(executor, staffProfileId) {
+  const res = await executor.query(
+    `SELECT a.advance_id, COALESCE(a.approved_at, a.requested_at) AS given_at,
+            a.amount_requested - COALESCE((
+              SELECT SUM(r.amount) FROM staff_advance_recoveries r
+              LEFT JOIN staff_payments_tracking p ON p.staff_payment_id = r.staff_payment_id
+              WHERE r.advance_id = a.advance_id AND p.status IS DISTINCT FROM 'VOIDED'), 0) AS outstanding
+     FROM staff_advances a
+     WHERE a.staff_profile_id = $1 AND a.status = 'APPROVED'
+     ORDER BY COALESCE(a.approved_at, a.requested_at), a.advance_id`,
+    [staffProfileId]
+  );
+  return res.rows
+    .map((r) => ({ advance_id: r.advance_id, date: ADVANCE_DAY.format(new Date(r.given_at)), amount: round2(r.outstanding) }))
+    .filter((r) => r.amount > 0);
+}
+
+/** Records `take` as recovered by this payout (oldest advance first); returns the payout lines. */
+async function recoverAdvances(client, advances, staffPaymentId, take) {
+  let left = round2(take);
+  const lines = [];
+  for (const a of advances) {
+    const amount = round2(Math.min(a.amount, left));
+    if (amount <= 0) break;
+    await client.query(
+      `INSERT INTO staff_advance_recoveries (advance_id, staff_payment_id, amount) VALUES ($1, $2, $3)`,
+      [a.advance_id, staffPaymentId, amount]
+    );
+    lines.push({ kind: 'ADVANCE', amount: -amount, reason: `Advance given ${dayLabel(a.date)}`, txId: null });
+    left = round2(left - amount);
+  }
+  return lines;
+}
+
+/**
+ * Creates the recoveries table (run by migrate.js). On first creation, advances already taken off
+ * earlier payouts are marked recovered: only advances given after the staff member's last payout,
+ * and still showing in the brought-forward figure, stay outstanding (newest first).
+ */
+async function ensureAdvanceRecoveries(executor) {
+  const exists = (await executor.query(`SELECT to_regclass('staff_advance_recoveries') AS t`)).rows[0].t !== null;
+  if (exists) return null;
+  const conn = executor.pool ? await executor.pool.connect() : executor;
+  try {
+    await conn.query('BEGIN');
+    await conn.query(`
+      CREATE TABLE staff_advance_recoveries (
+        recovery_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+        advance_id UUID NOT NULL REFERENCES staff_advances(advance_id) ON DELETE CASCADE,
+        staff_payment_id UUID REFERENCES staff_payments_tracking(staff_payment_id) ON DELETE CASCADE,
+        amount NUMERIC(12,2) NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )`);
+    await conn.query(`CREATE INDEX idx_staff_advance_recoveries_advance ON staff_advance_recoveries (advance_id)`);
+    const res = await conn.query(`
+      WITH adv AS (
+        SELECT a.advance_id, a.staff_profile_id, a.amount_requested AS amt,
+               (lp.at IS NULL OR COALESCE(a.approved_at, a.requested_at) > lp.at) AS after_last_payout,
+               GREATEST(COALESCE((SELECT SUM(d.salary_amount) FROM staff_daily_attendance d
+                                  WHERE d.staff_profile_id = a.staff_profile_id AND d.paid_out_at IS NULL
+                                    AND d.salary_status = 'PAID' AND d.salary_amount > 0), 0)
+                        - COALESCE(sp.current_earnings, 0), 0) AS owed,
+               COALESCE(SUM(a.amount_requested) OVER (
+                 PARTITION BY a.staff_profile_id
+                 ORDER BY COALESCE(a.approved_at, a.requested_at) DESC, a.advance_id
+                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS newer
+        FROM staff_advances a
+        JOIN staff_profiles sp ON sp.staff_profile_id = a.staff_profile_id
+        LEFT JOIN (SELECT staff_profile_id, MAX(created_at) AS at FROM staff_payments_tracking
+                   WHERE status IS DISTINCT FROM 'VOIDED' GROUP BY staff_profile_id) lp
+               ON lp.staff_profile_id = a.staff_profile_id
+        WHERE a.status = 'APPROVED'
+      ),
+      done AS (
+        SELECT advance_id,
+               amt - CASE WHEN after_last_payout THEN LEAST(amt, GREATEST(owed - newer, 0)) ELSE 0 END AS recovered
+        FROM adv
+      )
+      INSERT INTO staff_advance_recoveries (advance_id, amount)
+      SELECT advance_id, recovered FROM done WHERE recovered > 0`);
+    await conn.query('COMMIT');
+    return res.rowCount;
+  } catch (e) {
+    await conn.query('ROLLBACK');
+    throw e;
+  } finally {
+    if (executor.pool) conn.release();
+  }
+}
+
 // ── Reading ──────────────────────────────────────────────────────────────────
 
 /**
@@ -130,6 +231,7 @@ async function getPayoutDays(executor, staffProfileId) {
     awaiting_time_count: s.awaiting_time,
     days,
     paid_days: paidDays,
+    advances: await getOutstandingAdvances(executor, staffProfileId),
   };
 }
 
@@ -182,7 +284,10 @@ async function settleDaysOldestFirst(client, staffProfileId, amount, staffPaymen
      FOR UPDATE`,
     [staffProfileId]
   );
-  let remaining = round2(amount);
+  // An outstanding advance already paid for part of these days, so it counts towards closing them.
+  const advances = await getOutstandingAdvances(client, staffProfileId);
+  const advanceTotal = round2(advances.reduce((s, a) => s + a.amount, 0));
+  let remaining = round2(amount + advanceTotal);
   const ids = [];
   for (const r of rows.rows) {
     const a = round2(r.salary_amount);
@@ -197,6 +302,24 @@ async function settleDaysOldestFirst(client, staffProfileId, amount, staffPaymen
        WHERE attendance_id = ANY($1::uuid[])`,
       [ids, staffPaymentId]
     );
+  }
+  if (advanceTotal > 0) {
+    // What is still negative in the brought-forward figure is the part not yet recovered.
+    const bal = await client.query(
+      `SELECT COALESCE(sp.current_earnings, 0)
+              - COALESCE((SELECT SUM(a.salary_amount) FROM staff_daily_attendance a
+                          WHERE a.staff_profile_id = sp.staff_profile_id AND a.paid_out_at IS NULL AND ${CREDITED_SQL}), 0) AS carry
+       FROM staff_profiles sp WHERE sp.staff_profile_id = $1`,
+      [staffProfileId]
+    );
+    const stillOwed = Math.min(advanceTotal, Math.max(0, -Number(bal.rows[0].carry)));
+    const lines = await recoverAdvances(client, advances, staffPaymentId, advanceTotal - stillOwed);
+    for (const l of lines) {
+      await client.query(
+        `INSERT INTO staff_payout_lines (staff_payment_id, kind, amount, reason) VALUES ($1, $2, $3, $4)`,
+        [staffPaymentId, l.kind, l.amount, l.reason]
+      );
+    }
   }
   return ids.length;
 }
@@ -430,6 +553,9 @@ async function recordPayoutByDays(client, ctx) {
   const earnings = round2(balRes.rows[0].earnings);
   const carry = round2(earnings - Number(balRes.rows[0].unsettled));
   const carryIncluded = includeCarry ? carry : 0;
+  // Advances are part of the brought-forward figure; they get their own lines on the payout.
+  const advances = includeCarry ? await getOutstandingAdvances(client, staffProfileId) : [];
+  const advanceTotal = round2(advances.reduce((s, a) => s + a.amount, 0));
 
   const cleanLines = (list, kind, allowed) => list.map((l) => {
     const amount = round2(l.amount);
@@ -474,9 +600,6 @@ async function recordPayoutByDays(client, ctx) {
       : await postDeductionLine(client, { staffProfileId, amount: -roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null });
     lineRows.push({ kind: 'ROUNDING', amount: roundingAmt, reason: 'Rounding adjustment', txId });
   }
-  if (carryIncluded !== 0) {
-    lineRows.push({ kind: 'CARRY', amount: carryIncluded, reason: carryIncluded < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', txId: null });
-  }
 
   // ── 5. the payout itself (same writes as createStaffPayout) ──
   await client.query(
@@ -509,6 +632,11 @@ async function recordPayoutByDays(client, ctx) {
   const staffPaymentId = payIns.rows[0].staff_payment_id;
 
   // ── 6. settle the days, record the lines ──
+  lineRows.push(...await recoverAdvances(client, advances, staffPaymentId, advanceTotal));
+  const otherCarry = round2(carryIncluded + advanceTotal);
+  if (otherCarry !== 0) {
+    lineRows.push({ kind: 'CARRY', amount: otherCarry, reason: otherCarry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', txId: null });
+  }
   await client.query(
     `UPDATE staff_daily_attendance
      SET paid_out_payout_id = $2, paid_out_at = NOW(), paid_out_legacy = false
@@ -634,4 +762,5 @@ async function applyRateChanges(client, { staffProfileId, actor, can, edits = []
 module.exports = {
   applyRateChanges, getPayoutDays, getPayoutBreakdown, recordPayoutByDays, settleDaysOldestFirst,
   backfillSettledDays, releasePayoutDaysAndLines, round2,
+  getOutstandingAdvances, ensureAdvanceRecoveries,
 };

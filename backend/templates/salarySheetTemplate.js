@@ -35,7 +35,21 @@ module.exports = (data) => {
         const daysSubtotal = paidDays.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
         const lineTotal = (kinds) => payoutLines.filter(l => kinds.includes(l.kind)).reduce((s, l) => s + parseFloat(l.amount || 0), 0);
         const sign = (n) => `${n < 0 ? '- ' : '+ '}LKR ${fmt(Math.abs(n))}`;
-        const lineLabel = { BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance' };
+        const lineLabel = { BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance', ADVANCE: 'Advance' };
+
+        // Show which days the advance covers: oldest paid day first.
+        let advanceLeft = -lineTotal(['ADVANCE']);
+        const fromAdvance = new Map();
+        [...paidDays].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(d => {
+            const part = Math.min(Number(d.amount || 0), advanceLeft);
+            if (part > 0) { fromAdvance.set(d, part); advanceLeft -= part; }
+        });
+        const advanceNote = (d) => {
+            const part = fromAdvance.get(d);
+            if (!part) return '';
+            const rest = Number(d.amount) - part;
+            return `<span style="color:#7c3aed;font-size:11px;margin-left:8px;">${rest > 0 ? `LKR ${fmt(part)} by advance, LKR ${fmt(rest)} now` : 'covered by advance'}</span>`;
+        };
 
         const groupBlocks = [...groups.values()].map(g => {
             const subtotal = g.days.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
@@ -53,7 +67,7 @@ module.exports = (data) => {
                     <tbody>
                         ${g.days.map(d => `
                         <tr class="day-row">
-                            <td>${fmtDate(d.date)}</td>
+                            <td>${fmtDate(d.date)}${advanceNote(d)}</td>
                             <td class="tr">${d.original_amount !== null && d.original_amount !== undefined && Number(d.original_amount) !== Number(d.amount)
                                 ? `<span style="color:#9ca3af;text-decoration:line-through;margin-right:8px;">LKR ${fmt(d.original_amount)}</span>` : ''}LKR ${fmt(d.amount)}</td>
                         </tr>`).join('')}
@@ -86,6 +100,7 @@ module.exports = (data) => {
             ${lineTotal(['BONUS']) > 0 ? `<tr><td>Add: Bonuses</td><td>${sign(lineTotal(['BONUS']))}</td></tr>` : ''}
             ${lineTotal(['DEDUCTION']) < 0 ? `<tr class="deduction-row"><td>Less: Deductions</td><td>${sign(lineTotal(['DEDUCTION']))}</td></tr>` : ''}
             ${lineTotal(['ROUNDING']) !== 0 ? `<tr><td>Rounding</td><td>${sign(lineTotal(['ROUNDING']))}</td></tr>` : ''}
+            ${lineTotal(['ADVANCE']) !== 0 ? `<tr class="advance-row"><td>Less: Advance</td><td>${sign(lineTotal(['ADVANCE']))}</td></tr>` : ''}
             ${lineTotal(['CARRY']) !== 0 ? `<tr class="carryover-row"><td>${lineTotal(['CARRY']) < 0 ? 'Already paid toward earlier days' : 'Balance brought forward'}</td><td>${sign(lineTotal(['CARRY']))}</td></tr>` : ''}
             <tr class="net-payable-row"><td>Amount Paid This Transaction</td><td>LKR ${fmt(data.payment_amount)}</td></tr>
         </table>

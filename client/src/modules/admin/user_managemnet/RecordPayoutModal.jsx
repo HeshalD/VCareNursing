@@ -109,7 +109,7 @@ export default function RecordPayoutModal({
   companyBankAccounts = [], bankAccounts = [], onAddBankAccount = null,
   can = { rates: false, bonus: false, deduction: false },
 }) {
-  const [data, setData] = useState({ loading: true, error: '', days: [], paidDays: [], carry: 0, earnings: 0, awaiting: 0 });
+  const [data, setData] = useState({ loading: true, error: '', days: [], paidDays: [], advances: [], carry: 0, earnings: 0, awaiting: 0 });
   const [step, setStep] = useState('days');
   const [selected, setSelected] = useState(() => new Set());
   const [lastClicked, setLastClicked] = useState(null);
@@ -143,7 +143,7 @@ export default function RecordPayoutModal({
     try {
       const res = await loadDays();
       const days = res?.days || [];
-      setData({ loading: false, error: '', days, paidDays: res?.paid_days || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
+      setData({ loading: false, error: '', days, paidDays: res?.paid_days || [], advances: res?.advances || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
       // Default: pay everything already credited (matches "pay the full outstanding").
       setSelected(new Set(days.filter(d => d.status === 'CREDITED').map(d => d.attendance_id)));
       setLastClicked(null); setEdits({}); setAssignRates({});
@@ -188,6 +188,18 @@ export default function RecordPayoutModal({
   const baseTotal = r2(selDays.reduce((s, d) => s + d.amount, 0));
   const daysTotal = r2(selDays.reduce((s, d) => s + amountOf(d), 0));
   const carryIncl = includeCarry ? data.carry : 0;
+  // An outstanding advance is part of the brought-forward figure; show it on its own, and mark
+  // which ticked days it covers (oldest first).
+  const advanceTotal = r2(data.advances.reduce((s, a) => s + num(a.amount), 0));
+  const advanceIncl = includeCarry ? advanceTotal : 0;
+  const otherCarry = r2(data.carry + advanceTotal);
+  const covered = new Map();
+  let advanceLeft = advanceIncl;
+  selDays.forEach(d => {
+    const part = r2(Math.min(amountOf(d), advanceLeft));
+    if (part > 0) { covered.set(d.attendance_id, part); advanceLeft = r2(advanceLeft - part); }
+  });
+  const advanceGiven = data.advances.map(a => dLong(a.date)).join(', ');
   const cleanBonuses = bonuses.filter(l => num(l.amount) > 0 || String(l.reason || '').trim());
   const cleanDeductions = deductions.filter(l => num(l.amount) > 0 || String(l.reason || '').trim());
   const bonusTotal = r2(cleanBonuses.reduce((s, l) => s + num(l.amount), 0));
@@ -313,7 +325,7 @@ export default function RecordPayoutModal({
       const res = await loadDays();
       const fresh = res?.days || [];
       const ids = new Set(fresh.map(d => d.attendance_id));
-      setData({ loading: false, error: '', days: fresh, paidDays: res?.paid_days || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
+      setData({ loading: false, error: '', days: fresh, paidDays: res?.paid_days || [], advances: res?.advances || [], carry: num(res?.carry), earnings: num(res?.current_earnings), awaiting: num(res?.awaiting_time_count) });
       setSelected(prev => new Set([...prev].filter(id => ids.has(id))));
       setEdits(prev => { const n = {}; Object.entries(prev).forEach(([k, v]) => { if (ids.has(k) && !savedIds.includes(k)) n[k] = v; }); return n; });
       setAssignRates({}); setRateReason(''); setPicked(new Set()); setLastPicked(null); setRateMsg('');
@@ -333,12 +345,12 @@ export default function RecordPayoutModal({
   // ── validation, navigation ──
   const validate = (stage) => {
     if (!selDays.length) return 'Tick at least one day to pay.';
-    if (overBalance) return `The ticked days come to more than the outstanding balance (${rs(earningsAfterDays)}). Include the “already paid” line, or pay fewer days.`;
+    if (overBalance) return `The ticked days come to more than the outstanding balance (${rs(earningsAfterDays)}). Include the ${advanceTotal ? 'advance' : '“already paid” line'}, or pay fewer days.`;
     if (stage < 2) return '';
     if (needsReason && !rateReason.trim()) return 'Enter a reason for the rate change.';
     if ([...cleanBonuses, ...cleanDeductions].some(l => !(num(l.amount) > 0) || !String(l.reason || '').trim())) return 'Each bonus or deduction needs an amount and a reason.';
     if ([...cleanBonuses, ...cleanDeductions].some(l => !/^\d{4}-\d{2}-\d{2}$/.test(l.date || '') || l.date > todayISO())) return 'Each bonus or deduction needs a date that is not in the future.';
-    if (!(total > 0)) return 'The payout total must be more than zero.';
+    if (!(total > 0)) return advanceIncl > daysTotal ? `The ticked days don’t cover the advance of ${rs(advanceIncl)}, so there is nothing to pay. Tick more days.` : 'The payout total must be more than zero.';
     if (selDays.some(d => d.status === 'UNDECIDED' && !(amountOf(d) > 0))) return 'Undecided days need an amount above zero to be confirmed.';
     if (stage < 3) return '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(pay.date || '') || pay.date > todayISO()) return 'Enter a payment date that is not in the future.';
@@ -365,7 +377,7 @@ export default function RecordPayoutModal({
         days: selDays.map(d => ({ attendance_id: d.attendance_id, ...(d.status === 'UNDECIDED' || isChanged(d) ? { new_amount: amountOf(d) } : {}) })),
         rate_reason: needsReason ? rateReason.trim() : undefined,
         assignment_rates: assignChanges.map(([assignment_id, daily_rate]) => ({ assignment_id, daily_rate: r2(daily_rate) })),
-        include_carry: includeCarry && data.carry !== 0,
+        include_carry: includeCarry && (data.carry !== 0 || advanceTotal > 0),
         bonuses: cleanBonuses.map(l => ({ amount: r2(l.amount), reason: l.reason.trim(), date: l.date })),
         deductions: cleanDeductions.map(l => ({ amount: r2(l.amount), reason: l.reason.trim(), date: l.date })),
         rounding,
@@ -402,7 +414,7 @@ export default function RecordPayoutModal({
   const noStaffBank = bankAccounts.length === 0;
   const companyAccounts = companyBankAccounts.filter(a => !a.is_petty_cash);
   const nSel = selDays.length;
-  const totalSub = `${plural(nSel, 'day')}${unticked.length ? ` · ${unticked.length} left owed` : ' · nothing left owed'} · outstanding ${rs(outstandingAfter)} after`;
+  const totalSub = `${advanceIncl ? `Days ${fmtNum(daysTotal)} − advance ${fmtNum(advanceIncl)} · ` : ''}${plural(nSel, 'day')}${unticked.length ? ` · ${unticked.length} left owed` : ' · nothing left owed'} · outstanding ${rs(outstandingAfter)} after`;
   const creditedCount = days.filter(d => d.status === 'CREDITED').length;
   const undecidedCount = days.length - creditedCount;
   const todayIso = todayISO();
@@ -454,18 +466,21 @@ export default function RecordPayoutModal({
       const undecided = items.some(d => d.status === 'UNDECIDED');
       const changed = on && items.some(isChanged);
       const amt = items.reduce((s, d) => s + amountOf(d), 0);
+      const adv = items.reduce((s, d) => s + (covered.get(d.attendance_id) || 0), 0);
+      const advText = !adv ? '' : adv >= amt ? `${fmtNum(amt)} adv` : `${fmtNum(r2(amt - adv))} left`;
       const cls = on
         ? (undecided ? 'border-2 border-amber-600 bg-amber-100 text-amber-900' : 'border-2 border-blue-600 bg-blue-50 text-blue-900')
         : (undecided ? 'border border-amber-300 bg-amber-50 text-amber-800' : 'border border-slate-300 bg-white text-slate-900');
       cells.push(
         <button key={iso} type="button" aria-pressed={on} onClick={(e) => clickDate(items, e)}
-          aria-label={`${weekday(iso)} ${dLong(iso)}, ${items.map(d => d.booking_code).join(' and ')}, ${undecided ? 'needs confirming, ' : ''}${rs(amt)}`}
+          aria-label={`${weekday(iso)} ${dLong(iso)}, ${items.map(d => d.booking_code).join(' and ')}, ${undecided ? 'needs confirming, ' : ''}${rs(amt)}${adv ? `, ${rs(adv)} covered by advance` : ''}`}
+          title={adv ? `${rs(adv)} of this day is covered by the advance` : undefined}
           className={`flex h-[58px] flex-col justify-between rounded-lg px-2 py-1.5 text-left hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${cls}`}>
           <span className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1.5 text-[13px] font-bold"><Dot color={colorOf(items[0].booking_code)} size={7} />{n}</span>
             {on && <Check className="h-3.5 w-3.5 text-blue-600" strokeWidth={3.2} aria-hidden="true" />}
           </span>
-          <span className={`text-xs tabular-nums ${changed ? 'font-bold text-amber-700' : undecided ? 'text-amber-800' : 'text-slate-600'}`}>{fmtNum(amt)}</span>
+          <span className={`whitespace-nowrap text-xs tabular-nums ${advText ? 'font-bold text-violet-700' : changed ? 'font-bold text-amber-700' : undecided ? 'text-amber-800' : 'text-slate-600'}`}>{advText || fmtNum(amt)}</span>
         </button>
       );
     }
@@ -495,10 +510,22 @@ export default function RecordPayoutModal({
           <Chip onClick={() => setSelected(new Set())}>None</Chip>
         </div>
       </div>
+      {advanceTotal > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5">
+          <div>
+            <div className="text-sm font-semibold text-violet-900">Advance to take off</div>
+            <div className="text-[13px] text-violet-700">Given {advanceGiven}. It covers the oldest ticked days.{advanceLeft > 0 ? ` ${rs(advanceLeft)} is not covered by the ticked days.` : ''}</div>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="text-[15px] font-semibold tabular-nums text-violet-900">{includeCarry ? signedRs(-advanceTotal) : '—'}</span>
+            <Chip on={includeCarry} onClick={() => { setIncludeCarry(v => !v); setError(''); }}>{includeCarry ? 'Included' : 'Excluded'}</Chip>
+          </div>
+        </div>
+      )}
       {days.length === 0 ? (
         <Card className="border-dashed px-6 py-10 text-center text-slate-500">
           There are no unpaid days for this staff member.
-          {data.carry !== 0 && <div className="mt-1 text-[13px]">Balance brought forward: {rs(data.carry)}.</div>}
+          {otherCarry !== 0 && <div className="mt-1 text-[13px]">Balance brought forward: {rs(otherCarry)}.</div>}
         </Card>
       ) : (
         <>
@@ -512,14 +539,14 @@ export default function RecordPayoutModal({
           <div className="text-xs text-slate-500">Tip: Shift-click a second day to tick everything in between. {creditedCount} credited{undecidedCount ? ` · ${undecidedCount} waiting to be confirmed` : ''}.</div>
         </>
       )}
-      {data.carry !== 0 && (
+      {otherCarry !== 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5">
           <div>
-            <div className="text-sm font-semibold text-violet-900">{data.carry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward'}</div>
-            <div className="text-[13px] text-violet-700">{data.carry < 0 ? 'Part of an earlier day was already paid. This takes it off the payout.' : 'Owed to the staff member but not part of any day above (bonuses, earlier leftovers).'}</div>
+            <div className="text-sm font-semibold text-violet-900">{otherCarry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward'}</div>
+            <div className="text-[13px] text-violet-700">{otherCarry < 0 ? 'Part of an earlier day was already paid. This takes it off the payout.' : 'Owed to the staff member but not part of any day above (bonuses, earlier leftovers).'}</div>
           </div>
           <div className="flex items-center gap-2.5">
-            <span className="text-[15px] font-semibold tabular-nums text-violet-900">{includeCarry ? signedRs(data.carry) : '—'}</span>
+            <span className="text-[15px] font-semibold tabular-nums text-violet-900">{includeCarry ? signedRs(otherCarry) : '—'}</span>
             <Chip on={includeCarry} onClick={() => { setIncludeCarry(v => !v); setError(''); }}>{includeCarry ? 'Included' : 'Excluded'}</Chip>
           </div>
         </div>
@@ -656,7 +683,8 @@ export default function RecordPayoutModal({
   const summaryLines = [{ k: `Days (${nSel}) at the original rates`, v: rs(baseTotal), cls: 'text-slate-700' }];
   if (daysTotal !== baseTotal) summaryLines.push({ k: `Rate change on ${plural(selDays.filter(isChanged).length, 'day')}`, v: signedRs(r2(daysTotal - baseTotal)), cls: 'text-amber-800' });
   if (assignChanges.length) summaryLines.push({ k: `Future rate updated on ${plural(assignChanges.length, 'booking')}`, v: '', cls: 'text-amber-800' });
-  if (carryIncl !== 0) summaryLines.push({ k: carryIncl < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', v: signedRs(carryIncl), cls: 'text-slate-700' });
+  if (advanceIncl) summaryLines.push({ k: `Advance given ${advanceGiven}`, v: signedRs(-advanceIncl), cls: 'text-violet-700' });
+  if (includeCarry && otherCarry !== 0) summaryLines.push({ k: otherCarry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', v: signedRs(otherCarry), cls: 'text-slate-700' });
   if (bonusTotal) summaryLines.push({ k: `Bonuses (${cleanBonuses.length})`, v: signedRs(bonusTotal), cls: 'text-emerald-700' });
   if (deductionTotal) summaryLines.push({ k: `Deductions (${cleanDeductions.length})`, v: signedRs(-deductionTotal), cls: 'text-red-700' });
   if (rounding) summaryLines.push({ k: 'Rounding', v: signedRs(rounding), cls: 'text-slate-700' });

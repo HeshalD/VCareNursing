@@ -3872,6 +3872,13 @@ async function runMigration() {
     await db.query(`CREATE INDEX IF NOT EXISTS idx_staff_payout_lines_payment ON staff_payout_lines (staff_payment_id)`);
   }
 
+  // How much of each staff advance each payout has taken off (see services/staffPayoutDays.js).
+  {
+    const { ensureAdvanceRecoveries } = require('./services/staffPayoutDays');
+    const marked = await ensureAdvanceRecoveries(db);
+    if (marked !== null) console.log(`Advance recoveries: marked ${marked} earlier advances as already recovered`);
+  }
+
   // ── In-place amount edits on the ledger ──────────────────────────────────────
   // Amount corrections now restate the day's ORIGINAL transaction instead of
   // appending a separate adjustment row, so the ledger shows one line per day at

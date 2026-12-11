@@ -2122,6 +2122,7 @@ const StaffDetailPageV2 = () => {
       overviewPayoutSummary={overviewPayoutSummary}
       currentEarnings={currentEarnings}
       payouts={payouts}
+      advances={overAdvances}
       sectionErrors={sectionErrors}
       companyBankAccounts={companyBankAccounts}
       bankAccounts={bankAccounts}

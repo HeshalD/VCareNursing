@@ -24,10 +24,11 @@ const statusKey = (s) => {
   const u = String(s || '').toUpperCase();
   if (['PAID', 'COMPLETED', 'SUCCESS', 'SUCCESSFUL'].includes(u)) return 'Paid';
   if (u === 'VOIDED') return 'Voided';
+  if (u === 'ADVANCE') return 'Advance';
   if (['FAILED', 'REJECTED', 'CANCELLED', 'VOID', 'REVERSED'].includes(u)) return 'Failed';
   return 'Pending';
 };
-const STATUS_CLS = { Paid: 'bg-emerald-50 text-emerald-700', Pending: 'bg-amber-50 text-amber-700', Failed: 'bg-red-50 text-red-700', Voided: 'bg-slate-100 text-slate-600' };
+const STATUS_CLS = { Paid: 'bg-emerald-50 text-emerald-700', Pending: 'bg-amber-50 text-amber-700', Failed: 'bg-red-50 text-red-700', Voided: 'bg-slate-100 text-slate-600', Advance: 'bg-violet-50 text-violet-700' };
 const last4 = (n) => { const s = String(n || '').replace(/\s/g, ''); return s ? `•••• ${s.slice(-4)}` : ''; };
 const companyLabel = (a) => ({ main: a.bank_name || a.account_nickname || 'Company account', line: [a.account_nickname || a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
 const staffLabel = (a) => ({ main: a.bank_name || 'Bank account', line: [a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
@@ -125,7 +126,7 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
  */
 export default function StaffPayoutsTab({
   payoutsSummary = null, overviewPayoutSummary = {}, currentEarnings = 0,
-  payouts = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
+  payouts = [], advances = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
   onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onSavePayoutRates = null, onLoadPayoutBreakdown = null,
@@ -152,7 +153,14 @@ export default function StaffPayoutsTab({
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const flash = (m) => { setToast(m); later(() => setToast(''), 2600); };
 
-  const sorted = useMemo(() => [...payouts].sort((a, b) => new Date(b.paid_at || b.created_at || 0) - new Date(a.paid_at || a.created_at || 0)), [payouts]);
+  const byNewest = (a, b) => new Date(b.paid_at || b.created_at || 0) - new Date(a.paid_at || a.created_at || 0);
+  const sorted = useMemo(() => [...payouts].sort(byNewest), [payouts]);
+  // The history also lists advances (money paid ahead of a payout). They are not counted in the
+  // payout totals, because the payout that later takes them off is smaller by that amount.
+  const rows = useMemo(() => [...payouts, ...advances.map(a => ({
+    staff_payment_id: `adv-${a.advance_id}`, is_advance: true, status: 'ADVANCE', amount_paid: a.amount,
+    paid_at: a.approved_at || a.requested_at, reference_number: a.advance_code, notes: a.reason, payment_method: null,
+  }))].sort(byNewest), [payouts, advances]);
   const paidRows = sorted.filter(p => statusKey(p.status) === 'Paid');
   const outstanding = num(payoutsSummary?.outstanding ?? currentEarnings);
   const allTime = payoutsSummary?.all_time_paid ?? overviewPayoutSummary.total_payouts ?? 0;
@@ -173,9 +181,9 @@ export default function StaffPayoutsTab({
 
   // ── list ──
   const q = query.trim().toLowerCase();
-  const counts = { All: sorted.length, Paid: 0, Pending: 0, Failed: 0, Voided: 0 };
-  sorted.forEach(p => { counts[statusKey(p.status)] += 1; });
-  const list = sorted.filter(p => (filter === 'All' || statusKey(p.status) === filter)
+  const counts = { All: rows.length, Paid: 0, Advance: 0, Pending: 0, Failed: 0, Voided: 0 };
+  rows.forEach(p => { counts[statusKey(p.status)] += 1; });
+  const list = rows.filter(p => (filter === 'All' || statusKey(p.status) === filter)
     && (!q || `${p.reference_number || ''} ${p.notes || ''} ${p.payment_method || ''} ${p.staff_payment_id || ''}`.toLowerCase().includes(q)));
   const filtering = filter !== 'All' || !!q;
   const LIMIT = 5;
@@ -187,7 +195,7 @@ export default function StaffPayoutsTab({
     const lines = list.map(p => [p.staff_payment_id, isoDay(p.paid_at), p.reference_number, p.notes, humanize(p.payment_method), statusKey(p.status), num(p.amount_paid), p.paid_by_name || p.paid_by_email].map(esc).join(','));
     const url = URL.createObjectURL(new Blob([[head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = `payouts${staffCode ? `-${staffCode}` : ''}.csv`; a.click(); URL.revokeObjectURL(url);
-    flash(`Exported ${list.length} payout${list.length !== 1 ? 's' : ''} to CSV`);
+    flash(`Exported ${list.length} row${list.length !== 1 ? 's' : ''} to CSV`);
   };
 
   // ── record payout (the day-by-day window lives in RecordPayoutModal) ──
@@ -358,13 +366,13 @@ export default function StaffPayoutsTab({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input value={query} onChange={e => setQuery(e.target.value)} aria-label="Search payouts" placeholder="Search reference, notes, method…" className={`${FIELD} pl-9`} />
         </div>
-        {['All', 'Paid', 'Pending', 'Failed', 'Voided'].filter(k => k !== 'Voided' || counts.Voided > 0).map(k =><Chip key={k} on={filter === k} onClick={() => { setFilter(k); setShowAll(false); }}>{k} · {counts[k]}</Chip>)}
+        {['All', 'Paid', 'Advance', 'Pending', 'Failed', 'Voided'].filter(k => !['Voided', 'Advance'].includes(k) || counts[k] > 0).map(k =><Chip key={k} on={filter === k} onClick={() => { setFilter(k); setShowAll(false); }}>{k} · {counts[k]}</Chip>)}
       </div>
 
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
         {sectionErrors.payouts ? (
           <div className="p-5"><Empty title="Failed to load payouts" subtitle={sectionErrors.payouts} /></div>
-        ) : sorted.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div className="p-5"><Empty title="No payouts recorded" /></div>
         ) : (
           <div className="overflow-x-auto">
@@ -384,7 +392,7 @@ export default function StaffPayoutsTab({
                 return (
                   <React.Fragment key={p.staff_payment_id}>
                     {header}
-                    <button type="button" onClick={() => setDetailId(p.staff_payment_id)}
+                    <button type="button" onClick={() => (p.is_advance ? flash('Advances are edited or deleted in the Deductions tab') : setDetailId(p.staff_payment_id))}
                       className={`${GRID} min-h-[56px] w-full border-b border-slate-100 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${highlightId === p.staff_payment_id ? 'bg-blue-50' : 'bg-white'}`}>
                       <div>{fmtDate(p.paid_at)}</div>
                       <div className="truncate text-slate-900">{[p.reference_number, p.notes].filter(Boolean).join(' · ') || '—'}</div>
@@ -547,7 +555,7 @@ export default function StaffPayoutsTab({
                         <div className="divide-y divide-slate-100 border-t border-slate-200 bg-slate-50">
                           {bd.data.lines.map((l, i) => (
                             <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
-                              <span>{{ BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance' }[l.kind] || l.kind}{l.reason ? ` — ${l.reason}` : ''}</span>
+                              <span>{{ BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance', ADVANCE: 'Less: advance' }[l.kind] || l.kind}{l.reason ? ` — ${l.reason}` : ''}</span>
                               <span className={`whitespace-nowrap tabular-nums ${l.amount < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{l.amount < 0 ? '−' : '+'} {fmtNum(Math.abs(l.amount))}</span>
                             </div>
                           ))}
