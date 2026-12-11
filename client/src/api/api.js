@@ -2410,6 +2410,23 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Live-in: what keeping a swapped-out staff member on until a later date (or moving it back)
+  // would do to staff pay and client charges. Body: { assignment_id, new_date?, new_time?, choices? }.
+  async previewLogoutCorrection(bookingId, payload) {
+    return this.request(`/bookings/${bookingId}/logout-correction/preview`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Body: preview body + { expected_current_date, expected_totals, reason }.
+  async correctLogoutDate(bookingId, payload) {
+    return this.request(`/bookings/${bookingId}/logout-correction`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   // Not-started booking (PENDING, staff scheduled): what moving its start date would change.
   async previewScheduledStart(bookingId, newStartDate, newEndDate) {
     const end = newEndDate ? `&new_end_date=${encodeURIComponent(newEndDate)}` : '';

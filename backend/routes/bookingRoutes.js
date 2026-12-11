@@ -267,6 +267,8 @@ router.get('/:booking_id/start-date/preview', protect, requirePermission('BOOKIN
 router.patch('/:booking_id/start-date', protect, requirePermission('BOOKING_CHANGE_START_DATE'), coordinatorLock, bookingController.changeStartDate);
 router.post('/:booking_id/handoff-move/preview', protect, requirePermission('BOOKING_MOVE_HANDOFF'), coordinatorLock, bookingController.previewHandoffMove);
 router.post('/:booking_id/handoff-move', protect, requirePermission('BOOKING_MOVE_HANDOFF'), coordinatorLock, bookingController.moveHandoff);
+router.post('/:booking_id/logout-correction/preview', protect, requirePermission('BOOKING_CORRECT_LOGOUT'), coordinatorLock, bookingController.previewLogoutCorrection);
+router.post('/:booking_id/logout-correction', protect, requirePermission('BOOKING_CORRECT_LOGOUT'), coordinatorLock, bookingController.correctLogoutDate);
 // Not-started bookings (PENDING, staff still scheduled): move the start date to today or later.
 router.get('/:booking_id/scheduled-start/preview', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, bookingController.previewScheduledStart);
 router.patch('/:booking_id/scheduled-start', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, complaintLink('START_DATE_CHANGE', cl.scheduledStart), bookingController.changeScheduledStart);

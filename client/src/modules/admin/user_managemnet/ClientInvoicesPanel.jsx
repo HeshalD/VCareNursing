@@ -325,7 +325,13 @@ export default function ClientInvoicesPanel({
         id: `care-${g.key}`, type: 'CARE', date: g.days[0].service_date, code: g.booking_code || g.booking_id?.slice(0, 8),
         title: monthLabel(g.month),
         booking: g,
-        sub: `${billed.length} of ${g.days.length} day${g.days.length === 1 ? '' : 's'} billed`,
+        // Counted by date: a day can carry a second charge for an extra staff member on duty.
+        sub: (() => {
+          const dates = (list) => new Set(list.map((d) => dayKey(d.service_date))).size;
+          const total = dates(g.days);
+          const extra = billed.filter((d) => d.is_additional).length;
+          return `${dates(billed)} of ${total} day${total === 1 ? '' : 's'} billed${extra ? ` · ${extra} extra staff charge${extra === 1 ? '' : 's'}` : ''}`;
+        })(),
         amount: billed.reduce((s, d) => s + Number(d.amount || 0), 0),
         due: unpaidDays.reduce((sum, d) => sum + Number(d.amount_due || 0), 0),
         payTargets: unpaidDays.map((d) => ({ type: 'DAY', id: d.daily_invoice_id })),

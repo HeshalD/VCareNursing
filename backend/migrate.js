@@ -3927,6 +3927,10 @@ async function runMigration() {
     ON booking_daily_invoices(assignment_id);
   `);
 
+  // A second charge for a day on which an extra staff member was on duty (see
+  // services/logoutDateCorrection.js) — marks it apart from a day billed twice by mistake.
+  await db.query(`ALTER TABLE booking_daily_invoices ADD COLUMN IF NOT EXISTS is_additional BOOLEAN NOT NULL DEFAULT FALSE`);
+
   // uniq_daily_invoice_no_slot (the ordinary one-row-per-day case) must now also
   // exclude assignment-scoped rows, or the first per-assignment insert on a day
   // would collide with it (assignment_id didn't exist when that index was defined,

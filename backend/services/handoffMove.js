@@ -204,7 +204,7 @@ async function previewHandoffMove(client, {
 
     const revokedClientDays = await client.query(
         `SELECT service_date::text AS d FROM booking_daily_invoices
-         WHERE booking_id = $1 AND status = 'REVOKED' AND shift_slot_id IS NULL
+         WHERE booking_id = $1 AND status = 'REVOKED' AND shift_slot_id IS NULL AND NOT is_additional
            AND service_date BETWEEN $2::date AND $3::date
          ORDER BY service_date LIMIT 3`,
         [booking_id, lo, hi]

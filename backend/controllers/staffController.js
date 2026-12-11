@@ -1007,7 +1007,7 @@ exports.getAttendanceCalendar = async (req, res) => {
             canSeeClientBilling
                 ? db.query(`
                     SELECT daily_invoice_id, booking_id, service_date::text AS service_date, status, amount,
-                           shift_slot_id, assignment_id, reschedule_id, corrected_at
+                           shift_slot_id, assignment_id, reschedule_id, corrected_at, is_additional
                     FROM booking_daily_invoices
                     WHERE booking_id IN (
                         SELECT booking_id FROM booking_staff_assignments WHERE staff_profile_id = $1

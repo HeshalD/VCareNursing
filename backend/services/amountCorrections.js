@@ -173,6 +173,19 @@ const correctInvoiceAmount = async (client, {
   // non-reschedule) row for the day: shift/makeup occurrences and per-assignment
   // invoices carry their own rows, and a plain booking-wide date lookup must not
   // silently pick one of several matches.
+  // With two charges on the date, a correction by date alone would change only one of them
+  // while the screen shows their total.
+  if (!daily_invoice_id) {
+    const extra = await client.query(
+      `SELECT 1 FROM booking_daily_invoices
+       WHERE booking_id = $1 AND service_date = $2::date AND is_additional AND status = 'INVOICED' LIMIT 1`,
+      [booking_id, service_date]
+    );
+    if (extra.rows.length) {
+      throw badRequest(`${service_date} also has a charge for an additional staff member, so its client amount can't be changed here. Use "Correct log-out date" in Allocation history to remove and re-add it.`, 409);
+    }
+  }
+
   const invoiceRes = daily_invoice_id
     ? await client.query(
         `SELECT * FROM booking_daily_invoices

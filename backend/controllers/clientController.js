@@ -2812,7 +2812,7 @@ exports.getClientInvoices = async (req, res) => {
             ${dayPaidSql('bdi')} AS allocated_paid,
             bdi.daily_invoice_id, bdi.service_date::text, bdi.status, bdi.amount,
             bdi.entry_mode, bdi.decided_by_name, bdi.decided_at, bdi.notes,
-            bdi.shift_slot_id, bdi.whatsapp_sent_at,
+            bdi.shift_slot_id, bdi.whatsapp_sent_at, bdi.is_additional,
             ${dayCorrectionColumns('corr')},
             ss.label AS shift_label, ss.shift_number,
             b.booking_id, b.booking_code, b.service_type,

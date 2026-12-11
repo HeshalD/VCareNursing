@@ -26,7 +26,7 @@ export const END_REASON_LABEL = {
 };
 export const CHANGE_TYPE_LABEL = {
   SWAP: 'Swap', REASSIGNED: 'Shift reassigned', LOGGED_OUT: 'Logged out', RELIEVED: 'Relieved for leave',
-  ASSIGNED: 'Assigned', MAKEUP: 'Makeup shift', ENDED: 'Assignment ended', SWAP_MOVED: 'Swap date moved',
+  ASSIGNED: 'Assigned', MAKEUP: 'Makeup shift', ENDED: 'Assignment ended', SWAP_MOVED: 'Swap date moved', LOGOUT_CORRECTED: 'Log-out corrected',
 };
 export const CHANGE_MODE_LABEL = { IMMEDIATE: 'Immediate', SCHEDULED: 'Scheduled', BACKDATED: 'Backdated' };
 

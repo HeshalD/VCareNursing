@@ -926,7 +926,8 @@ const BookingDetailPageV2 = () => {
   // SHIFT_BASED days are worth shift_rate × shifts/day — dailyRate never applies.
   const shiftsPerDay = shiftSlots.length || 0;
   const perDayCharge = isShiftBased ? shiftRate * shiftsPerDay : dailyRate;
-  const daysUsed = dailyInvoiceRecords.filter(r => !r.shift_slot_id && r.status === 'INVOICED').length;
+  // Counted by date: a day can carry a second charge for an extra staff member on duty.
+  const daysUsed = new Set(dailyInvoiceRecords.filter(r => !r.shift_slot_id && r.status === 'INVOICED').map(r => r.service_date?.slice(0, 10))).size;
   const paidDaysRaw = perDayCharge > 0 ? daysUsed + Math.floor(fundedForService / perDayCharge) : 0;
   // A visit is a single day, however much has been paid in advance.
   const paidDays = isVisiting ? Math.min(1, paidDaysRaw) : paidDaysRaw;
@@ -1213,9 +1214,11 @@ const BookingDetailPageV2 = () => {
 
   // ── actions ──────────────────────────────────────────────────────────────
 
-  const fetchDetail = async () => {
+  // `silent` refreshes without the page skeleton, so an open popup stays on screen.
+  const fetchDetail = async ({ silent = false } = {}) => {
     try {
-      setLoading(true); setError('');
+      if (!silent) setLoading(true);
+      setError('');
       if (!adminToken) { setError('Admin authentication required'); return; }
       apiClient.setToken(adminToken);
       const res = await apiClient.getAdminBookingDetail(bookingId);
@@ -4582,6 +4585,18 @@ const BookingDetailPageV2 = () => {
                 await Promise.all([fetchDetail(), fetchDailyRecords()]);
                 return res;
               }}
+              canCorrectLogout={isLiveIn && hasPermission('BOOKING_CORRECT_LOGOUT')}
+              onPreviewLogout={async (payload) => {
+                apiClient.setToken(adminToken);
+                const res = await apiClient.previewLogoutCorrection(bookingId, payload);
+                return res?.data;
+              }}
+              onCorrectLogout={async (payload) => {
+                apiClient.setToken(adminToken);
+                const res = await apiClient.correctLogoutDate(bookingId, payload);
+                await Promise.all([fetchDetail({ silent: true }), fetchDailyRecords()]);
+                return res;
+              }}
             />
           )}
 
@@ -6824,6 +6839,25 @@ const BookingDetailPageV2 = () => {
         // staff member, see isConcurrentDay below), which now can also carry
         // shift_slot_id IS NULL and would otherwise be picked up here by mistake.
         const invoiceRecord = dateInvoiceRecords.find(r => !r.shift_slot_id && !r.assignment_id);
+        // Second charge(s) for an extra staff member on duty (added by "Correct log-out").
+        // They sit beside the day's ordinary charge, so both have to be shown and totalled.
+        const extraCharges = dateInvoiceRecords.filter(r => !r.shift_slot_id && r.is_additional && r.status === 'INVOICED');
+        const dayChargeTotal = dateInvoiceRecords
+          .filter(r => !r.shift_slot_id && r.status === 'INVOICED')
+          .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+        const extraChargeLabel = (r) => `Extra charge${r.assignment_staff_name ? ` · ${r.assignment_staff_name}` : ''}`;
+        const correctExtraCharge = (r) => correctEnabled && (
+          <button
+            onClick={() => openCorrection({
+              kind: 'INVOICE', id: r.daily_invoice_id, dateISO: dayModal.dateISO,
+              currentAmount: Number(r.amount), who: clientDetails.client_name || 'the client',
+            })}
+            title="Change this extra charge"
+            className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition"
+          >
+            Correct
+          </button>
+        );
         // Audit trail for this specific day — DAY_REVOKED logs a service_dates array
         // (can cover several days at once), every other attendance/salary action logs
         // a single service_date, so both shapes need checking.
@@ -7060,7 +7094,8 @@ const BookingDetailPageV2 = () => {
               <>
                 {/* Mid-swap day — two staff concurrently active, explains why two rows
                     show below and that both need their own decision. */}
-                {isConcurrentDay && (
+                {isConcurrentDay && !dayModal.assignments.filter(a => !a.shift_slot_id).every(a =>
+                  dateRecords.some(r => r.assignment_id === a.assignment_id && ['PAID', 'SKIPPED'].includes(r.salary_status))) && (
                   <div className="mx-6 mt-4 rounded-lg border bg-amber-50 border-amber-200 px-4 py-2.5 text-xs text-amber-800">
                     <span className="font-semibold">Two staff on duty this day.</span>{' '}
                     Neither is paid automatically while this booking has more than one active staff member — log each one's attendance below: the incoming staff member logs in and the outgoing one logs out to close their assignment.
@@ -7998,6 +8033,27 @@ const BookingDetailPageV2 = () => {
                               )}
                             </tr>
                           )}
+                          {!isShiftBased && !splitInvoicePerStaff && extraCharges.length > 0 && (
+                            <>
+                              {extraCharges.map(r => (
+                                <tr key={r.daily_invoice_id} style={{ borderTop: '1px solid #f3f4f6' }}>
+                                  <td className={tdCls + ' text-gray-900'}>{extraChargeLabel(r)}</td>
+                                  <td className={tdCls + ' tabular-nums'}>{formatRs(Number(r.amount))}</td>
+                                  <td className={tdCls}>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {correctExtraCharge(r)}
+                                      <EditedAmountBadge record={r} />
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                              <tr style={{ borderTop: '1px solid #e5e7eb', background: '#f9fafb' }}>
+                                <td className={tdCls + ' font-semibold text-gray-900'}>Day total</td>
+                                <td className={tdCls + ' font-semibold tabular-nums text-gray-900'}>{formatRs(dayChargeTotal)}</td>
+                                <td className={tdCls} />
+                              </tr>
+                            </>
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -8039,6 +8095,23 @@ const BookingDetailPageV2 = () => {
                           <span className="text-xs text-gray-500">Billed automatically overnight — nothing to decide for this day.</span>
                         )}
                       </div>
+                      {extraCharges.map(r => (
+                        <div key={r.daily_invoice_id} className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm flex items-center justify-between gap-3 flex-wrap">
+                          <span className="flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-green-50 text-green-700">{invStatusLabel(r.status)}</span>
+                            <span className="tabular-nums text-gray-800">{formatRs(Number(r.amount))}</span>
+                            <span className="text-xs text-gray-500">{extraChargeLabel(r)}</span>
+                            <EditedAmountBadge record={r} />
+                          </span>
+                          {correctExtraCharge(r)}
+                        </div>
+                      ))}
+                      {extraCharges.length > 0 && (
+                        <div className="mt-2 px-4 flex items-center justify-between text-sm font-semibold text-gray-900">
+                          <span>Day total charged to client</span>
+                          <span className="tabular-nums">{formatRs(dayChargeTotal)}</span>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

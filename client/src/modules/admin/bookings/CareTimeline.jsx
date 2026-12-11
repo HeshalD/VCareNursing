@@ -542,7 +542,8 @@ const CareTimeline = ({
         ...rep,
         status,
         amount: status === 'INVOICED' ? invoiced.reduce((s, r) => s + Number(r.amount || 0), 0) : rep.amount,
-        duplicate: invoiced.some((r) => !r.assignment_id) && invoiced.some((r) => r.assignment_id),
+        // `is_additional` is the deliberate second charge for an extra staff member on duty.
+        duplicate: invoiced.some((r) => !r.assignment_id) && invoiced.some((r) => r.assignment_id && !r.is_additional),
       });
     });
     return map;

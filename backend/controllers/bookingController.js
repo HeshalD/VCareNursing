@@ -52,6 +52,7 @@ const { isServiceDay } = require('../services/repeatDays');
 const { previewStartDateChange, applyStartDateChange } = require('../services/bookingStartDate');
 const { previewScheduledStartChange, applyScheduledStartChange } = require('../services/bookingScheduledStart');
 const { previewHandoffMove, applyHandoffMove } = require('../services/handoffMove');
+const { previewLogoutCorrection, applyLogoutCorrection } = require('../services/logoutDateCorrection');
 const { FORCE_MANUAL_FOR_SWAP_SQL, restoreAutoInvoicingIfSwapResolved } = require('../services/invoicingMode');
 
 function extractActorRole(role) {
@@ -1984,7 +1985,7 @@ exports.getBookingDailyInvoices = async (req, res) => {
             `SELECT
                 bdi.daily_invoice_id, bdi.booking_id, bdi.service_date::text as service_date, bdi.entry_mode,
                 bdi.status, bdi.amount, bdi.transaction_id, bdi.decided_by_user_id, bdi.decided_by_name, bdi.decided_at,
-                bdi.notes, bdi.created_at, bdi.updated_at, bdi.shift_slot_id, bdi.assignment_id, bdi.reschedule_id,
+                bdi.notes, bdi.created_at, bdi.updated_at, bdi.shift_slot_id, bdi.assignment_id, bdi.reschedule_id, bdi.is_additional,
                 bdi.revoke_reason, bdi.revoked_by_name, bdi.revoked_at, bdi.settlement_action,
                 bdi.corrected_at,
                 ${dayCorrectionColumns('corr')},
@@ -6661,4 +6662,92 @@ exports._internal = {
     // Used by the scheduled "swap with no replacement" executor (services/scheduledActions.js).
     enterPauseInTxn,
     reverseDaysAfterAssignmentEnd,
+};
+/**
+ * @route   POST /api/bookings/:booking_id/logout-correction/preview
+ * @desc    Read-only: what moving a swapped-out LIVE_IN staff member's log-out date would do
+ *          to staff pay and client charges. See services/logoutDateCorrection.js.
+ * @access  Private (BOOKING_CORRECT_LOGOUT)
+ * @body    assignment_id, new_date?, new_time?, choices? { date: { outgoing_pay, ... } }
+ */
+exports.previewLogoutCorrection = async (req, res) => {
+    try {
+        const { assignment_id, new_date, new_time, choices } = req.body || {};
+        const data = await previewLogoutCorrection(db, {
+            booking_id: req.params.booking_id, assignment_id, new_date, new_time, choices,
+        });
+        res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        console.error('previewLogoutCorrection error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to check the log-out correction' });
+    }
+};
+
+/**
+ * @route   POST /api/bookings/:booking_id/logout-correction
+ * @desc    Moves the log-out date, pays/reverses staff and adds/cancels the additional client
+ *          charges, in one transaction.
+ * @access  Private (BOOKING_CORRECT_LOGOUT)
+ * @body    assignment_id, new_date, new_time?, choices?, expected_current_date, expected_totals, reason
+ */
+exports.correctLogoutDate = async (req, res) => {
+    const { booking_id } = req.params;
+    const { assignment_id, new_date, new_time, choices, expected_current_date, expected_totals, reason } = req.body || {};
+    if (!reason || reason.trim().length < 3) {
+        return res.status(400).json({ status: 'error', message: 'A reason is required' });
+    }
+    if (!new_date || !expected_current_date || !expected_totals) {
+        return res.status(400).json({ status: 'error', message: 'new_date, expected_current_date and expected_totals are required' });
+    }
+
+    const client = await db.pool.connect();
+    try {
+        const actorName = await getActorName(req.user?.user_id);
+        await client.query('BEGIN');
+        const result = await applyLogoutCorrection(client, {
+            booking_id, assignment_id, new_date, new_time, choices, expected_current_date, expected_totals,
+            reason: reason.trim(), deciderUserId: req.user?.user_id, deciderName: actorName,
+        });
+        await client.query('COMMIT');
+
+        const { outgoing, incoming, current_date, totals } = result;
+        logActivity({
+            actorUserId: req.user?.user_id,
+            actorName,
+            actorRole: extractActorRole(req.user?.role),
+            actionType: 'STAFF_LOGOUT_CORRECTED',
+            entityType: 'BOOKING',
+            entityId: String(booking_id),
+            details: {
+                booking_id,
+                booking_code: result.booking.booking_code,
+                outgoing: { assignment_id: outgoing.assignment_id, staff_code: outgoing.staff_code, name: outgoing.name },
+                incoming: { assignment_id: incoming.assignment_id, staff_code: incoming.staff_code, name: incoming.name },
+                from: current_date,
+                to: result.new_date,
+                reason: reason.trim(),
+                totals,
+                days: result.days.map((d) => ({
+                    service_date: d.service_date,
+                    outgoing: { action: d.outgoing.action, delta: d.outgoing.delta },
+                    incoming: { action: d.incoming.action, delta: d.incoming.delta },
+                    charge: { action: d.charge.action, delta: d.charge.delta },
+                })),
+            },
+        }).catch((err) => console.error('Activity log failed (correctLogoutDate):', err.message));
+
+        res.status(200).json({
+            status: 'success',
+            message: `Log-out for ${outgoing.name} is now ${result.new_date}.`,
+            data: { from: current_date, to: result.new_date, totals },
+        });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.statusCode) return res.status(error.statusCode).json({ status: 'error', message: error.message });
+        console.error('correctLogoutDate error:', error);
+        res.status(500).json({ status: 'error', message: 'Failed to correct the log-out date' });
+    } finally {
+        client.release();
+    }
 };

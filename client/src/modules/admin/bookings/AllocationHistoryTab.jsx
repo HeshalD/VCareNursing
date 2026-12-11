@@ -10,6 +10,7 @@ import {
 } from './dayDisplay';
 import { END_REASON_LABEL, CHANGE_TYPE_LABEL, CHANGE_MODE_LABEL } from './allocationHistoryModel';
 import HandoffTimeline from './HandoffTimeline';
+import LogoutDateModal from './LogoutDateModal';
 
 // ── small helpers ───────────────────────────────────────────────────────────
 const parseISO = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -68,6 +69,8 @@ const PAY_TONE = (s) => (s === 'PAID' ? 'ok' : s === 'PENDING' ? 'warn' : s === 
  * @param showHandoffLine   show the live-in staff swap line (HandoffTimeline)
  * @param canMoveHandoffs   may swaps be dragged / re-dated (BOOKING_MOVE_HANDOFF)
  * @param onPreviewHandoff, onMoveHandoff   (payload) => Promise — see HandoffTimeline
+ * @param canCorrectLogout  may log-out dates be corrected (BOOKING_CORRECT_LOGOUT, live-in)
+ * @param onPreviewLogout, onCorrectLogout  (payload) => Promise — see LogoutDateModal
  */
 export default function AllocationHistoryTab({
   groups = [], totals = { paid: 0, pending: 0, paidDays: 0, staffCount: 0 }, changeLog = [],
@@ -77,6 +80,7 @@ export default function AllocationHistoryTab({
   StaffLink = PlainStaffLink, loading = false,
   bookingCode = null, bookingStart = null, bookingEnd = null, pausedRanges = [],
   showHandoffLine = false, canMoveHandoffs = false, onPreviewHandoff, onMoveHandoff,
+  canCorrectLogout = false, onPreviewLogout, onCorrectLogout,
 }) {
   const rows = useMemo(() => groups.flatMap(g => g.rows), [groups]);
   const today = localDateISO();
@@ -98,6 +102,7 @@ export default function AllocationHistoryTab({
   const [hideCancelled, setHideCancelled] = useState(false);
   const [confirmRow, setConfirmRow] = useState(null);
   const [toast, setToast] = useState('');
+  const [logoutRow, setLogoutRow] = useState(null);
   const drawerRef = useRef(null);
   const lastFocus = useRef(null);
   const toastTimer = useRef(null);
@@ -135,6 +140,11 @@ export default function AllocationHistoryTab({
     && (ongoingCount > 1 ? replacementStartFor(row) : canLogOutLastStaff)
     && localDateISO(row.startDate) <= today;
   const attn = (r) => !!(r.needsTimeAction || r.needsPaySettlement);
+
+  // A live-in staff member who was logged out while another was on duty can have that date moved.
+  const logoutCorrectable = (r) => canCorrectLogout && r.statusKey === 'COMPLETED' && !r.shiftSlotId && !r.isMakeup && !!r.endISO
+    && rows.some(o => o.id !== r.id && o.profileId !== r.profileId && !o.shiftSlotId && !o.isMakeup && o.statusKey !== 'SCHEDULED'
+      && o.startISO >= r.startISO && o.startISO <= r.endISO && (!o.endISO || o.endISO >= r.endISO));
 
   // ONE primary action per row, by priority.
   const primaryAction = (r) => {
@@ -252,8 +262,9 @@ export default function AllocationHistoryTab({
           {(r.pay?.pending_total || 0) > 0 && <div className="text-[13px] text-amber-700">{formatRs(r.pay.pending_total)} pending</div>}
           {(r.pay?.revoked_days || 0) > 0 && <div className="text-[13px] text-red-700">{r.pay.revoked_days} revoked</div>}
         </div>
-        <div className="flex justify-end gap-1.5">
+        <div className="flex flex-wrap justify-end gap-1.5">
           {act && <Btn tone={act.tone} onClick={act.run}>{act.label}</Btn>}
+          {logoutCorrectable(r) && <Btn tone="neutral" onClick={() => setLogoutRow(r)}>Correct log-out</Btn>}
           <Btn tone="ghost" onClick={() => openDetails(r.id)} aria-label={`Details for ${r.name}`}>Details</Btn>
         </div>
       </div>
@@ -543,6 +554,10 @@ export default function AllocationHistoryTab({
           </>
         );
       })()}
+
+      {logoutRow && (
+        <LogoutDateModal row={logoutRow} onPreview={onPreviewLogout} onApply={onCorrectLogout} onClose={() => setLogoutRow(null)} />
+      )}
 
       {toast && <div role="status" className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm text-slate-50">{toast}</div>}
     </div>

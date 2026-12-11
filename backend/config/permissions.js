@@ -364,6 +364,9 @@ const PERMISSIONS = {
   // Moving a recorded live-in swap to another day. Reverses/pays staff for the days that
   // change hands. Super admin only until granted on the Permissions page; in no role template.
   BOOKING_MOVE_HANDOFF:        { label: 'Move a Staff Swap to Another Day', module: 'Bookings', entity: 'Staff Assignment', verb: 'Move Swap Date', category: 'action' },
+  // Keeping a logged-out live-in staff member on past the swap (or undoing that). Pays staff
+  // and can charge the client a second time per day. Super admin only until granted; in no role template.
+  BOOKING_CORRECT_LOGOUT:      { label: 'Correct a Staff Log-out Date',     module: 'Bookings', entity: 'Staff Assignment', verb: 'Correct Log-out Date', category: 'action' },
   LEDGER_HEALTH_MANAGE:        { label: 'Run Ledger Health Check & Acknowledge Findings', module: 'Ledger Health', entity: 'Ledger Health', verb: 'Run / Acknowledge', category: 'action' },
 };
 
