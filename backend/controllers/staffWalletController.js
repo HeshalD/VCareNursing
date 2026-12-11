@@ -3,6 +3,7 @@
 const bcrypt = require('bcrypt');
 const { pool } = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
+const { parsePaymentDate } = require('../utils/paymentDate');
 const { sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected } = require('../utils/metaWhatsapp');
 const { sendStaffAdvanceApprovedSms, sendStaffAdvanceRejectedSms } = require('../utils/sms');
 
@@ -600,7 +601,7 @@ const getMyCareHistory = async (req, res) => {
 // WhatsApp/SMS is sent to the staff member.
 const giveOverAdvance = async (req, res) => {
   const { staffProfileId } = req.params;
-  const { amount, reason, password } = req.body || {};
+  const { amount, reason, password, date } = req.body || {};
 
   const advanceAmount = Number(amount);
   if (!Number.isFinite(advanceAmount) || advanceAmount <= 0) {
@@ -613,6 +614,11 @@ const giveOverAdvance = async (req, res) => {
   if (!password) {
     return res.status(400).json({ status: 'error', message: 'Password is required to confirm an over advance.' });
   }
+  const parsedDate = parsePaymentDate(date);
+  if (parsedDate.error) {
+    return res.status(400).json({ status: 'error', message: parsedDate.error.replace('payment_date', 'date') });
+  }
+  const entryAt = parsedDate.ledgerTimestamp; // null = now
 
   const client = await pool.connect();
   try {
@@ -644,9 +650,9 @@ const giveOverAdvance = async (req, res) => {
       `INSERT INTO staff_advances
          (staff_profile_id, amount_requested, status, requested_at, approved_at,
           reviewed_by_user_id, reviewed_by_name, is_over_advance, over_advance_reason, shortfall_amount)
-       VALUES ($1, $2, 'APPROVED', NOW(), NOW(), $3, $4, true, $5, $6)
+       VALUES ($1, $2, 'APPROVED', COALESCE($7::timestamptz, NOW()), COALESCE($7::timestamptz, NOW()), $3, $4, true, $5, $6)
        RETURNING *`,
-      [staffProfileId, advanceAmount, req.user.user_id, reviewerName, trimmedReason, shortfall]
+      [staffProfileId, advanceAmount, req.user.user_id, reviewerName, trimmedReason, shortfall, entryAt]
     );
     const advance = advanceRes.rows[0];
 
@@ -666,21 +672,22 @@ const giveOverAdvance = async (req, res) => {
 
     await client.query(
       `INSERT INTO staff_wallet_transactions (staff_profile_id, type, amount, reason, reference_id, created_at)
-       VALUES ($1, 'DEBIT', $2, 'OVER_ADVANCE', $3, NOW())`,
-      [staffProfileId, advanceAmount, advance.advance_id]
+       VALUES ($1, 'DEBIT', $2, 'OVER_ADVANCE', $3, COALESCE($4::timestamptz, NOW()))`,
+      [staffProfileId, advanceAmount, advance.advance_id, entryAt]
     );
 
     await client.query(
       `INSERT INTO transactions
         (staff_profile_id, category, transaction_type, amount, status, notes,
          reference_number, created_by, verified_by, created_at)
-       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, NOW())`,
+       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, COALESCE($6::timestamptz, NOW()))`,
       [
         staffProfileId,
         advanceAmount,
         `Over advance by ${reviewerName}: ${trimmedReason}`,
         advance.advance_id,
         req.user.user_id,
+        entryAt,
       ]
     );
 
@@ -699,6 +706,7 @@ const giveOverAdvance = async (req, res) => {
           staff_name: profile.full_name,
           amount: advanceAmount,
           reason: trimmedReason,
+          date: parsedDate.paymentDate,
           earnings_before: earningsBefore,
           earnings_after: earningsBefore - advanceAmount,
           shortfall,

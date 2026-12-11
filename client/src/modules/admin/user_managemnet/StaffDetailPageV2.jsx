@@ -652,7 +652,7 @@ const StaffDetailPageV2 = () => {
   const [overAdvances, setOverAdvances] = useState([]);
   const [advanceEditTarget, setAdvanceEditTarget] = useState(null);
   const [advanceDeleteTarget, setAdvanceDeleteTarget] = useState(null);
-  const [overAdvanceForm, setOverAdvanceForm] = useState({ amount: '', reason: '' });
+  const [overAdvanceForm, setOverAdvanceForm] = useState({ amount: '', reason: '', date: todayISO() });
   const [overAdvanceConfirmOpen, setOverAdvanceConfirmOpen] = useState(false);
   const [overAdvancePassword, setOverAdvancePassword] = useState('');
   const [overAdvanceSubmitting, setOverAdvanceSubmitting] = useState(false);
@@ -1132,11 +1132,12 @@ const StaffDetailPageV2 = () => {
       await runAdminRequest(() => apiClient.giveOverAdvance(staffProfileId, {
         amount: Number(overAdvanceForm.amount),
         reason: overAdvanceForm.reason.trim(),
+        date: overAdvanceForm.date,
         password: overAdvancePassword,
       }));
       setOverAdvanceConfirmOpen(false);
       setOverAdvancePassword('');
-      setOverAdvanceForm({ amount: '', reason: '' });
+      setOverAdvanceForm({ amount: '', reason: '', date: todayISO() });
       setOverAdvanceSuccess('Over advance recorded. No message was sent to the staff member.');
       await loadPage();
     } catch (err) {
@@ -2198,7 +2199,11 @@ const StaffDetailPageV2 = () => {
             <CardHead title="Give over advance" sub="Advance beyond what this staff member has earned. Ignores the advance threshold and earnings limit; the balance goes negative and is recovered from future earnings. No message is sent to the staff member." />
             <CardBody>
               <form onSubmit={startOverAdvance}>
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.5fr_auto] gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
+                    <DateInput value={overAdvanceForm.date} max={todayISO()} onChange={e => { setOverAdvanceForm(f => ({ ...f, date: e.target.value })); setOverAdvanceError(''); setOverAdvanceSuccess(''); }} className={inputCls} required />
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
                     <input
@@ -2314,7 +2319,7 @@ const StaffDetailPageV2 = () => {
           message={(
             <div className="text-left">
               <p className="text-center">
-                You are giving <b>{formatMoney(overAdvanceForm.amount)}</b> to <b>{profile.full_name || 'this staff member'}</b>, who currently has <b>{formatMoney(currentEarnings)}</b> in earnings.
+                You are giving <b>{formatMoney(overAdvanceForm.amount)}</b> to <b>{profile.full_name || 'this staff member'}</b>, dated <b>{overAdvanceForm.date}</b>. They currently have <b>{formatMoney(currentEarnings)}</b> in earnings.
                 This ignores the advance limits and takes their balance to{' '}
                 <b className={currentEarnings - Number(overAdvanceForm.amount) < 0 ? 'text-red-600' : ''}>{formatMoney(currentEarnings - Number(overAdvanceForm.amount))}</b>.
                 Are you sure?
