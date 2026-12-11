@@ -414,7 +414,7 @@ export default function RecordPayoutModal({
   const noStaffBank = bankAccounts.length === 0;
   const companyAccounts = companyBankAccounts.filter(a => !a.is_petty_cash);
   const nSel = selDays.length;
-  const totalSub = `${advanceIncl ? `Days ${fmtNum(daysTotal)} − advance ${fmtNum(advanceIncl)} · ` : ''}${plural(nSel, 'day')}${unticked.length ? ` · ${unticked.length} left owed` : ' · nothing left owed'} · outstanding ${rs(outstandingAfter)} after`;
+  const totalSub = `${advanceIncl ? `${fmtNum(daysTotal)} − ${fmtNum(advanceIncl)} advance · ` : ''}${plural(nSel, 'day')}${unticked.length ? ` · ${unticked.length} left owed` : ' · nothing left owed'} · outstanding ${rs(outstandingAfter)} after`;
   const creditedCount = days.filter(d => d.status === 'CREDITED').length;
   const undecidedCount = days.length - creditedCount;
   const todayIso = todayISO();
@@ -467,9 +467,10 @@ export default function RecordPayoutModal({
       const changed = on && items.some(isChanged);
       const amt = items.reduce((s, d) => s + amountOf(d), 0);
       const adv = items.reduce((s, d) => s + (covered.get(d.attendance_id) || 0), 0);
-      const advText = !adv ? '' : adv >= amt ? `${fmtNum(amt)} adv` : `${fmtNum(r2(amt - adv))} left`;
+      const fullAdv = adv > 0 && adv >= amt;
+      const advText = !adv ? '' : fullAdv ? 'Advance' : `${fmtNum(r2(amt - adv))} due`;
       const cls = on
-        ? (undecided ? 'border-2 border-amber-600 bg-amber-100 text-amber-900' : 'border-2 border-blue-600 bg-blue-50 text-blue-900')
+        ? fullAdv ? 'border-2 border-violet-500 bg-violet-50 text-violet-900' : (undecided ? 'border-2 border-amber-600 bg-amber-100 text-amber-900' : 'border-2 border-blue-600 bg-blue-50 text-blue-900')
         : (undecided ? 'border border-amber-300 bg-amber-50 text-amber-800' : 'border border-slate-300 bg-white text-slate-900');
       cells.push(
         <button key={iso} type="button" aria-pressed={on} onClick={(e) => clickDate(items, e)}
@@ -478,7 +479,7 @@ export default function RecordPayoutModal({
           className={`flex h-[58px] flex-col justify-between rounded-lg px-2 py-1.5 text-left hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${cls}`}>
           <span className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1.5 text-[13px] font-bold"><Dot color={colorOf(items[0].booking_code)} size={7} />{n}</span>
-            {on && <Check className="h-3.5 w-3.5 text-blue-600" strokeWidth={3.2} aria-hidden="true" />}
+            {on && <Check className={`h-3.5 w-3.5 ${fullAdv ? 'text-violet-600' : 'text-blue-600'}`} strokeWidth={3.2} aria-hidden="true" />}
           </span>
           <span className={`whitespace-nowrap text-xs tabular-nums ${advText ? 'font-bold text-violet-700' : changed ? 'font-bold text-amber-700' : undecided ? 'text-amber-800' : 'text-slate-600'}`}>{advText || fmtNum(amt)}</span>
         </button>
@@ -532,6 +533,7 @@ export default function RecordPayoutModal({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
             {bookingCodes.map(code => <span key={code} className="inline-flex items-center gap-1.5"><Dot color={colorOf(code)} />{code}{bookingInfo[code].client ? ` · ${bookingInfo[code].client}` : ''}</span>)}
             {undecidedCount > 0 && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-amber-300 bg-amber-50" />Needs confirming (ticking confirms and pays it)</span>}
+            {covered.size > 0 && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-violet-500 bg-violet-50" />Covered by advance</span>}
             {data.paidDays.length > 0 && <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-slate-200 bg-slate-100" />Already paid (can’t be changed)</span>}
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-slate-400 bg-slate-50" />No time logged yet</span>
           </div>
