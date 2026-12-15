@@ -202,8 +202,9 @@ async function getPayoutDays(executor, staffProfileId) {
     edit_count: d.edit_count,
   }));
 
-  // Days already paid out, shown greyed on the calendar for context (not selectable). Only the
-  // months the unpaid days span, so an old staff member doesn't return years of history.
+  // Days already paid out, shown greyed on the calendar for context (not selectable). The months
+  // the unpaid days span, plus the last 2 months (this and the previous one), so recently settled
+  // days stay visible; an old staff member still doesn't return years of history.
   let paidDays = [];
   if (days.length) {
     const paidRes = await executor.query(
@@ -214,7 +215,8 @@ async function getPayoutDays(executor, staffProfileId) {
        JOIN bookings b ON b.booking_id = a.booking_id
        LEFT JOIN client_profiles c ON c.client_profile_id = b.client_id
        WHERE a.staff_profile_id = $1 AND a.paid_out_at IS NOT NULL AND ${CREDITED_SQL}
-         AND a.service_date >= date_trunc('month', $2::date)
+         AND a.service_date >= LEAST(date_trunc('month', $2::date),
+                                     date_trunc('month', ${TODAY_SQL}) - INTERVAL '1 month')
          AND a.service_date < date_trunc('month', $3::date) + INTERVAL '1 month'
        ORDER BY a.service_date ASC, b.booking_code ASC`,
       [staffProfileId, days[0].service_date, days[days.length - 1].service_date]
