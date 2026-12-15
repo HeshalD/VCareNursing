@@ -5,7 +5,7 @@ const { upload } = require('../config/cloudinaryConfig');
 const { logActivity } = require('../utils/activityLogger');
 const { normalizeClockTime } = require('../utils/clockTime');
 const { buildAllocationHistory } = require('../services/staffChangeLog');
-const { bookingChargeSql } = require('../services/clientFinancials');
+const { bookingChargeSql, bookingOverdueTableSql } = require('../services/clientFinancials');
 const { conflictThreshold } = require('../services/staffAvailability');
 const { settleWalletForDeletedTransactions } = require('../services/walletLedger');
 const { dayCorrectionJoin, dayCorrectionColumns } = require('../utils/editedAmount');
@@ -3891,6 +3891,7 @@ const buildBookingsListSql = (salesFilter) => `
                 coord.full_name as coordinator_name,
                 sp.salesperson_id AS current_salesperson_id,
                 sp.full_name AS salesperson_name,
+                COALESCE(od.overdue, 0) AS overdue_amount,
                 CASE
                     WHEN b.status = 'ACTIVE' AND b.daily_rate > 0 THEN
                         ROUND(
@@ -3927,6 +3928,7 @@ const buildBookingsListSql = (salesFilter) => `
                 FROM transactions
                 GROUP BY booking_id
             ) bill ON bill.booking_id = b.booking_id
+            LEFT JOIN ${bookingOverdueTableSql()} od ON od.booking_id = b.booking_id
             ${salesFilter}
 `;
 
@@ -3981,7 +3983,7 @@ exports.getAllBookings = async (req, res) => {
         }
 
         const filterParts = [];
-        const { status, service_model, hospitalized, salesperson, invoicing_mode } = req.query;
+        const { status, service_model, hospitalized, salesperson, invoicing_mode, overdue } = req.query;
         if (status === 'EXPIRING_SOON') {
             filterParts.push('base.is_expiring_soon');
         } else if (status === 'ACTIVE') {
@@ -4001,6 +4003,7 @@ exports.getAllBookings = async (req, res) => {
             filterParts.push(`base.service_model = 'LIVE_IN' AND COALESCE(base.invoicing_mode, 'AUTO') = $${params.length}`);
         }
         if (hospitalized === 'true') filterParts.push('base.is_hospitalized');
+        if (overdue === 'true') filterParts.push('base.overdue_amount > 0.005');
         if (salesperson === 'ASSIGNED') filterParts.push('base.current_salesperson_id IS NOT NULL');
         if (salesperson === 'UNASSIGNED') filterParts.push('base.current_salesperson_id IS NULL');
         const filterExpr = filterParts.length ? filterParts.join(' AND ') : 'TRUE';
@@ -4063,6 +4066,8 @@ exports.getAllBookings = async (req, res) => {
                 COUNT(*) FILTER (WHERE base.service_model = 'LIVE_IN' AND COALESCE(base.invoicing_mode, 'AUTO') = 'AUTO')::int AS "INV_AUTO",
                 COUNT(*) FILTER (WHERE base.service_model = 'LIVE_IN' AND base.invoicing_mode = 'MANUAL')::int AS "INV_MANUAL",
                 COUNT(*) FILTER (WHERE base.is_hospitalized)::int AS hospitalized,
+                COUNT(*) FILTER (WHERE base.overdue_amount > 0.005)::int AS "OVERDUE_ANY",
+                COUNT(*) FILTER (WHERE base.status = 'COMPLETED' AND base.overdue_amount > 0.005)::int AS "COMPLETED_OVERDUE",
                 COUNT(*) FILTER (WHERE base.current_salesperson_id IS NOT NULL)::int AS "ASSIGNED",
                 COUNT(*) FILTER (WHERE base.current_salesperson_id IS NULL)::int AS "UNASSIGNED"
             FROM base

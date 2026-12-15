@@ -143,6 +143,7 @@ const Bookings = () => {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [hospitalizedOnly, setHospitalizedOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [invoicingFilter, setInvoicingFilter] = useState('ALL'); // 'ALL' | 'AUTO' | 'MANUAL' (Live-In only)
   const [salespersonFilter, setSalespersonFilter] = useState('ALL');
   const [showDirectBooking, setShowDirectBooking] = useState(false);
@@ -193,6 +194,7 @@ const Bookings = () => {
           status: statusFilter !== 'ALL' ? statusFilter : '',
           service_model: typeFilter !== 'ALL' ? typeFilter : '',
           hospitalized: hospitalizedOnly,
+          overdue: statusFilter === 'COMPLETED' && overdueOnly,
           invoicing_mode: typeFilter === 'LIVE_IN' && invoicingFilter !== 'ALL' ? invoicingFilter : '',
           salesperson: salespersonFilter !== 'ALL' ? salespersonFilter : '',
         });
@@ -231,13 +233,18 @@ const Bookings = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (adminToken) fetchBookings();
-  }, [adminToken, page, debouncedSearch, statusFilter, typeFilter, invoicingFilter, hospitalizedOnly, salespersonFilter]);
+  }, [adminToken, page, debouncedSearch, statusFilter, typeFilter, invoicingFilter, hospitalizedOnly, overdueOnly, salespersonFilter]);
 
   // The invoicing-mode filter only exists for Live-In; drop it when leaving that tab
   // (also covers the type filter in the table header).
   useEffect(() => {
     if (typeFilter !== 'LIVE_IN') setInvoicingFilter('ALL');
   }, [typeFilter]);
+
+  // The overdue filter only exists for Completed bookings; drop it when leaving that tab.
+  useEffect(() => {
+    if (statusFilter !== 'COMPLETED') setOverdueOnly(false);
+  }, [statusFilter]);
 
   // Changing any filter or the search text sends the user back to the first page.
   const withPageReset = (setter) => (value) => {
@@ -419,6 +426,21 @@ const Bookings = () => {
               Hospitalized
               <span className="tabular-nums text-slate-400">{hospitalizedCount}</span>
             </button>
+
+            {statusFilter === 'COMPLETED' && (
+              <button
+                onClick={() => withPageReset(setOverdueOnly)(!overdueOnly)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition-all ${
+                  overdueOnly
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-white text-slate-500 border-slate-200 hover:text-slate-700'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Overdue amount
+                <span className="tabular-nums text-slate-400">{counts.COMPLETED_OVERDUE ?? 0}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -502,6 +524,11 @@ const Bookings = () => {
                                 {b.balance_days_remaining != null && b.balance_days_remaining <= 0
                                   ? 'Balance exhausted'
                                   : `~${b.balance_days_remaining}d left`}
+                              </span>
+                            )}
+                            {b.status === 'COMPLETED' && Number(b.overdue_amount) > 0.005 && (
+                              <span className="block mt-1 text-[11px] font-medium text-red-600">
+                                Overdue Rs. {Number(b.overdue_amount).toLocaleString('en-LK', { maximumFractionDigits: 2 })}
                               </span>
                             )}
                             {b.is_hospitalized && (
