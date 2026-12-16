@@ -130,7 +130,7 @@ export default function StaffPayoutsTab({
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
   onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onSavePayoutRates = null, onLoadPayoutBreakdown = null,
-  canRates = false, canBonus = false, canDeduction = false,
+  canRates = false, canBonus = false, canDeduction = false, statement = null,
 }) {
   const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
   const [voidForm, setVoidForm] = useState(emptyVoid);
@@ -360,6 +360,8 @@ export default function StaffPayoutsTab({
         )}
         <div className="mt-3 text-[13px] text-slate-500">{lastPayout ? `Last payout: ${fmtShort(lastPayout.paid_at)} · ${rs(lastPayout.amount_paid)}` : 'No payouts yet'}</div>
       </div>
+
+      {statement}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative max-w-[340px] flex-[1_1_240px]">

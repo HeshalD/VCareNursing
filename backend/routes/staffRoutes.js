@@ -556,6 +556,14 @@ router.post(
   staffController.editStaffPayout
 );
 
+// Admin: everything that makes up the balance (earned, bonuses, deductions, advances, payouts)
+router.get(
+  '/:staff_profile_id/money-statement',
+  protect,
+  requirePermission('VIEW_USER_MANAGEMENT'),
+  staffController.getMoneyStatement
+);
+
 // Deductions
 router.get(
   '/:staff_profile_id/deductions',

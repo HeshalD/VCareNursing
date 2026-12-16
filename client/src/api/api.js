@@ -1430,6 +1430,10 @@ Add the registration fee to the quotation, or settle it from the client page.`);
 
   // The unpaid days (credited + waiting to be confirmed), balance and brought-forward amount the
   // Record payout window works from.
+  async getStaffMoneyStatement(staffProfileId) {
+    return this.request(`/staff/${staffProfileId}/money-statement`);
+  }
+
   async getStaffPayoutDays(staffProfileId) {
     return this.request(`/staff/${staffProfileId}/payout-days`);
   }

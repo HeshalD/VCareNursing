@@ -2357,6 +2357,18 @@ exports.voidStaffPayout = async (req, res) => {
     }
 };
 
+// GET /staff/:id/money-statement — see services/staffMoneyStatement.js
+exports.getMoneyStatement = async (req, res) => {
+    try {
+        const data = await require('../services/staffMoneyStatement').getMoneyStatement(db, req.params.staff_profile_id);
+        if (!data) return res.status(404).json({ status: 'error', message: 'Staff profile not found' });
+        return res.status(200).json({ status: 'success', data });
+    } catch (error) {
+        console.error('getMoneyStatement Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while loading the money statement' });
+    }
+};
+
 // ── Day-based payouts ────────────────────────────────────────────────────────
 
 // GET /staff/:id/payout-days — the unsettled days, balance and brought-forward amount that

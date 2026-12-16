@@ -61,6 +61,7 @@ import { useAdminAuth } from '../../../context/AdminAuthContext';
 import StaffCareTimeline from './StaffCareTimeline';
 import SalaryCorrectModal from './SalaryCorrectModal';
 import StaffPayoutsTab from './StaffPayoutsTab';
+import StaffMoneyStatement from './StaffMoneyStatement';
 import StaffSwitcherSidebar from './StaffSwitcherSidebar';
 import { dotForAction, ROLE_DOT, fmt as fmtActivityDate, ACTION_TYPE_OPTIONS as ACTIVITY_ACTION_TYPES } from '../activity_log/activityLogConstants';
 import { Tag as ActivityTag, DetailsTable as ActivityDetailsTable } from '../activity_log/activityLogComponents';
@@ -2118,6 +2119,13 @@ const StaffDetailPageV2 = () => {
 
   const renderPayouts = () => (
     <StaffPayoutsTab
+      statement={(
+        <StaffMoneyStatement
+          key={staffProfileId}
+          load={() => runAdminRequest(() => apiClient.getStaffMoneyStatement(staffProfileId)).then(r => r?.data || null)}
+          refreshKey={[currentEarnings, payouts.length, payouts.map(p => `${p.status}${p.amount_paid}`).join(), deductions.length].join('|')}
+        />
+      )}
       payoutsSummary={payoutsSummary}
       overviewPayoutSummary={overviewPayoutSummary}
       currentEarnings={currentEarnings}
