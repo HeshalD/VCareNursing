@@ -564,6 +564,20 @@ router.get(
   staffController.getMoneyStatement
 );
 
+// Admin: edit or void a single bonus / deduction (password confirmed in the handler)
+router.patch(
+  '/:staff_profile_id/entries/:transaction_id',
+  protect,
+  requirePermission('STAFF_ENTRY_EDIT'),
+  staffController.editStaffEntry
+);
+router.post(
+  '/:staff_profile_id/entries/:transaction_id/void',
+  protect,
+  requirePermission('STAFF_ENTRY_EDIT'),
+  staffController.voidStaffEntry
+);
+
 // Deductions
 router.get(
   '/:staff_profile_id/deductions',

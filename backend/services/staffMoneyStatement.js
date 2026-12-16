@@ -12,14 +12,15 @@ async function getMoneyStatement(db, staffProfileId) {
   );
   if (!prof.rows.length) return null;
 
-  const [months, txs, payouts, lines] = await Promise.all([
+  const [months, txs, payouts, lines, removed] = await Promise.all([
     db.query(
       `SELECT to_char(work_date, 'YYYY-MM') AS month, COUNT(DISTINCT work_date)::int AS days, SUM(signed_amount) AS amount
        FROM staff_salary_ledger WHERE staff_profile_id = $1 GROUP BY 1 ORDER BY 1`,
       [staffProfileId]
     ),
     db.query(
-      `SELECT t.transaction_id, t.category::text AS category, t.amount, t.notes, t.created_at,
+      `SELECT t.transaction_id, t.category::text AS category, t.amount, t.notes, t.created_at, t.reference_number,
+              t.original_amount, t.edited_at, t.edited_by_name, t.edit_reason,
               ${ACTOR('COALESCE(t.created_by, t.verified_by)')} AS by_name
        FROM transactions t
        WHERE t.staff_profile_id = $1 AND t.status::text = 'COMPLETED'
@@ -40,6 +41,12 @@ async function getMoneyStatement(db, staffProfileId) {
        WHERE p.staff_profile_id = $1 ORDER BY l.created_at, l.kind`,
       [staffProfileId]
     ),
+    // Voided bonuses / deductions and deleted advances only survive in the activity log.
+    db.query(
+      `SELECT log_id, action_type, actor_name, created_at, details FROM activity_log
+       WHERE action_type IN ('STAFF_ENTRY_VOIDED', 'ADVANCE_DELETED') AND details->>'staff_profile_id' = $1::text`,
+      [staffProfileId]
+    ),
   ]);
 
   const paidAt = new Map(payouts.rows.map((p) => [p.staff_payment_id, p.paid_at]));
@@ -57,7 +64,28 @@ async function getMoneyStatement(db, staffProfileId) {
       note: t.notes || null,
       by: t.by_name || null,
       from_payout: fromPayout.get(t.transaction_id) || null,
+      advance_id: t.category === 'STAFF_ADVANCE' ? t.reference_number : null,
+      edited_at: t.edited_at,
+      edited_by: t.edited_by_name,
+      edit_reason: t.edit_reason,
+      original_amount: t.edited_at && t.original_amount !== null ? round2(t.original_amount) : null,
     })),
+    ...removed.rows.map((r) => {
+      const d = r.details || {};
+      const advance = r.action_type === 'ADVANCE_DELETED';
+      return {
+        id: String(r.log_id),
+        type: advance ? 'ADVANCE' : KIND[d.kind],
+        date: (advance ? d.advance_date : d.date) || r.created_at,
+        amount: round2(d.amount),
+        note: (advance ? d.advance_code : d.note) || null,
+        by: null,
+        voided: true,
+        voided_by: r.actor_name,
+        voided_at: r.created_at,
+        void_reason: d.reason || null,
+      };
+    }),
     ...payouts.rows.map((p) => ({
       id: p.staff_payment_id,
       type: 'PAYOUT',

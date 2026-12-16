@@ -1434,6 +1434,20 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff/${staffProfileId}/money-statement`);
   }
 
+  async editStaffEntry(staffProfileId, transactionId, changes) {
+    return this.request(`/staff/${staffProfileId}/entries/${transactionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    });
+  }
+
+  async voidStaffEntry(staffProfileId, transactionId, payload) {
+    return this.request(`/staff/${staffProfileId}/entries/${transactionId}/void`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async getStaffPayoutDays(staffProfileId) {
     return this.request(`/staff/${staffProfileId}/payout-days`);
   }

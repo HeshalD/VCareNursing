@@ -2369,6 +2369,68 @@ exports.getMoneyStatement = async (req, res) => {
     }
 };
 
+// Edit / void a bonus or deduction (services/staffEntries.js). Reason + password required.
+const _changeStaffEntry = (mode) => async (req, res) => {
+    const { staff_profile_id, transaction_id } = req.params;
+    const body = req.body || {};
+    const reason = String(body.reason || '').trim();
+    if (!reason) return res.status(400).json({ status: 'error', message: 'A reason is required.' });
+    if (!body.password) return res.status(400).json({ status: 'error', message: 'Password confirmation is required.' });
+    if (body.date !== undefined) {
+        const parsed = parsePaymentDate(body.date);
+        if (parsed.error || !/^\d{4}-\d{2}-\d{2}$/.test(String(body.date))) {
+            return res.status(400).json({ status: 'error', message: 'Enter a valid date, not in the future.' });
+        }
+    }
+
+    let client;
+    try {
+        const userRes = await db.query('SELECT password_hash, role FROM users WHERE user_id = $1', [req.user.user_id]);
+        const hash = userRes.rows[0]?.password_hash;
+        if (!hash || !(await bcrypt.compare(String(body.password), hash))) {
+            return res.status(401).json({ status: 'error', message: 'Incorrect password.' });
+        }
+        const ist = await db.query('SELECT full_name FROM internal_staff WHERE user_id = $1', [req.user.user_id]);
+        const actorName = ist.rows[0]?.full_name || 'Admin';
+
+        const entries = require('../services/staffEntries');
+        client = await db.pool.connect();
+        await client.query('BEGIN');
+        const change = mode === 'void'
+            ? await entries.voidEntry(client, { staffProfileId: staff_profile_id, transactionId: transaction_id })
+            : await entries.editEntry(client, {
+                staffProfileId: staff_profile_id, transactionId: transaction_id,
+                amount: body.amount, date: body.date, note: body.note, reason,
+                actor: { userId: req.user.user_id, name: actorName },
+            });
+        await client.query('COMMIT');
+
+        try {
+            await logActivity({
+                actorUserId: req.user.user_id,
+                actorName,
+                actorRole: _extractActorRole(req.user?.role),
+                actionType: mode === 'void' ? 'STAFF_ENTRY_VOIDED' : 'STAFF_ENTRY_EDITED',
+                entityType: 'STAFF',
+                entityId: String(staff_profile_id),
+                details: { staff_profile_id, transaction_id, ...change, reason },
+            });
+        } catch (logErr) {
+            console.error('Activity log failed (staff entry):', logErr.message);
+        }
+        return res.status(200).json({ status: 'success', message: mode === 'void' ? 'Entry voided' : 'Entry updated' });
+    } catch (error) {
+        if (client) { try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ } }
+        if (error.httpStatus) return res.status(error.httpStatus).json({ status: 'error', message: error.message });
+        console.error('changeStaffEntry Error:', error);
+        return res.status(500).json({ status: 'error', message: 'Server error while changing the entry' });
+    } finally {
+        if (client) client.release();
+    }
+};
+exports.editStaffEntry = _changeStaffEntry('edit');
+exports.voidStaffEntry = _changeStaffEntry('void');
+
 // ── Day-based payouts ────────────────────────────────────────────────────────
 
 // GET /staff/:id/payout-days — the unsettled days, balance and brought-forward amount that

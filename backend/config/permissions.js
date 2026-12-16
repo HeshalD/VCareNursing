@@ -161,6 +161,7 @@ const PERMISSIONS = {
   // the difference between the staff member's earnings and the company account.
   // Password-confirmed. Super admin by default; grant on the Permissions page.
   STAFF_PAYOUT_EDIT:           { label: 'Edit Recorded Staff Payout (amount, date, method, accounts)', module: 'User Management', entity: 'Staff Payout', verb: 'Edit Payout', category: 'action' },
+  STAFF_ENTRY_EDIT:            { label: 'Edit / Void Staff Bonus or Deduction', module: 'User Management', entity: 'Staff Payout', verb: 'Edit / Void Entry', category: 'action' },
   STAFF_APPLY_DEDUCTION:       { label: 'Apply Staff Deduction',           module: 'User Management', entity: 'Staff Payout',            verb: 'Apply Deduction', category: 'action' },
   STAFF_APPLY_BONUS:           { label: 'Apply Staff Bonus',                module: 'User Management', entity: 'Staff Payout',            verb: 'Apply Bonus',   category: 'action' },
   STAFF_ADD_BANK_ACCOUNT:      { label: 'Add Staff Bank Account',           module: 'User Management', entity: 'Staff Bank Account',      verb: 'Add',          category: 'action' },

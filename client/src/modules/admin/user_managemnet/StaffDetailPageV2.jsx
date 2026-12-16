@@ -751,7 +751,7 @@ const StaffDetailPageV2 = () => {
       runAdminRequest(() => apiClient.getStaffBookingHistory(staffProfileId, { page: 1, limit: 20 })),
       runAdminRequest(() => apiClient.getStaffFutureBookings(staffProfileId)),
       runAdminRequest(() => apiClient.getStaffPayoutsSummary(staffProfileId)),
-      runAdminRequest(() => apiClient.getStaffPayouts(staffProfileId, { page: 1, limit: 20 })),
+      runAdminRequest(() => apiClient.getStaffPayouts(staffProfileId, { page: 1, limit: 200 })),
       runAdminRequest(() => apiClient.getStaffBankAccounts(staffProfileId)),
       runAdminRequest(() => apiClient.getBankAccounts()),
       runAdminRequest(() => apiClient.getAllChangeRequests({ staff_profile_id: staffProfileId })),
@@ -2117,13 +2117,26 @@ const StaffDetailPageV2 = () => {
     return res;
   };
 
+  // Money statement actions. They throw on failure so the drawer can show the message.
+  const [statementNonce, setStatementNonce] = useState(0);
+  const changeEntry = async (call) => {
+    await runAdminRequest(call);
+    setStatementNonce(n => n + 1);
+    await loadPage();
+  };
+
   const renderPayouts = () => (
     <StaffPayoutsTab
-      statement={(
+      statement={(openPayout) => (
         <StaffMoneyStatement
           key={staffProfileId}
+          onOpenPayout={openPayout}
+          onEditEntry={hasPermission('STAFF_ENTRY_EDIT') ? (id, changes) => changeEntry(() => apiClient.editStaffEntry(staffProfileId, id, changes)) : null}
+          onVoidEntry={hasPermission('STAFF_ENTRY_EDIT') ? (id, payload) => changeEntry(() => apiClient.voidStaffEntry(staffProfileId, id, payload)) : null}
+          onEditAdvance={hasPermission('ADVANCE_CORRECT') ? (id, changes) => changeEntry(() => apiClient.correctAdvance(id, changes)) : null}
+          onVoidAdvance={hasPermission('ADVANCE_CORRECT') ? (id, reason) => changeEntry(() => apiClient.deleteAdvance(id, reason)) : null}
           load={() => runAdminRequest(() => apiClient.getStaffMoneyStatement(staffProfileId)).then(r => r?.data || null)}
-          refreshKey={[currentEarnings, payouts.length, payouts.map(p => `${p.status}${p.amount_paid}`).join(), deductions.length].join('|')}
+          refreshKey={[currentEarnings, payouts.length, payouts.map(p => `${p.status}${p.amount_paid}`).join(), deductions.length, statementNonce].join('|')}
         />
       )}
       payoutsSummary={payoutsSummary}

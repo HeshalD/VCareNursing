@@ -33,7 +33,7 @@ const last4 = (n) => { const s = String(n || '').replace(/\s/g, ''); return s ? 
 const companyLabel = (a) => ({ main: a.bank_name || a.account_nickname || 'Company account', line: [a.account_nickname || a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
 const staffLabel = (a) => ({ main: a.bank_name || 'Bank account', line: [a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
 
-const FIELD = 'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
+export const FIELD = 'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
 const BTN = 'inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 disabled:opacity-60';
 const BTN_TONE = {
   neutral: 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
@@ -42,7 +42,7 @@ const BTN_TONE = {
   danger: 'border-red-600 bg-red-600 text-white hover:bg-red-700',
   dangerOutline: 'border-red-200 bg-white text-red-700 hover:bg-red-50',
 };
-const Btn = ({ tone = 'neutral', className = '', ...p }) => <button type="button" className={`${BTN} ${BTN_TONE[tone]} ${className}`} {...p} />;
+export const Btn = ({ tone = 'neutral', className = '', ...p }) => <button type="button" className={`${BTN} ${BTN_TONE[tone]} ${className}`} {...p} />;
 const Chip = ({ on, children, ...p }) => (
   <button type="button" aria-pressed={!!on} className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${on ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`} {...p}>{children}</button>
 );
@@ -57,7 +57,7 @@ const Empty = ({ title, subtitle, children }) => (
 );
 
 // Right-hand drawer: scrim, Esc/scrim/Close, focus moved in on open and restored on close.
-function Drawer({ open, onClose, label, title, subtitle, children, footer }) {
+export function Drawer({ open, onClose, label, title, subtitle, children, footer }) {
   const ref = useRef(null);
   const lastFocus = useRef(null);
   useEffect(() => {
@@ -361,7 +361,7 @@ export default function StaffPayoutsTab({
         <div className="mt-3 text-[13px] text-slate-500">{lastPayout ? `Last payout: ${fmtShort(lastPayout.paid_at)} · ${rs(lastPayout.amount_paid)}` : 'No payouts yet'}</div>
       </div>
 
-      {statement}
+      {statement?.(setDetailId)}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative max-w-[340px] flex-[1_1_240px]">
