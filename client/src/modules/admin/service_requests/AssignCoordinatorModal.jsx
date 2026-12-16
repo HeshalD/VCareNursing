@@ -34,7 +34,7 @@ const AssignCoordinatorModal = ({ requestId, currentId, onClose, onSaved }) => {
 
   const unchanged = (selected || '') === (currentId || '');
   const Option = ({ value, label, hint }) => (
-    <label className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors ${selected === value ? 'border-blue-400 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+    <label className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-1.5 text-sm transition-colors ${selected === value ? 'border-blue-400 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}>
       <span className="flex items-center gap-3">
         <input type="radio" name="coordinator" checked={selected === value} onChange={() => setSelected(value)} className="accent-blue-600" />
         <span className="font-medium text-slate-800">{label}</span>
@@ -46,8 +46,8 @@ const AssignCoordinatorModal = ({ requestId, currentId, onClose, onSaved }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
-      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+      <div className="flex w-full max-w-md max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-3">
           <div className="flex items-start gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100">
               <UserCog className="h-4 w-4 text-blue-600" />
@@ -62,7 +62,7 @@ const AssignCoordinatorModal = ({ requestId, currentId, onClose, onSaved }) => {
           </button>
         </div>
 
-        <div className="space-y-2 px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
           {loading ? (
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-blue-600" /></div>
           ) : (
@@ -77,12 +77,12 @@ const AssignCoordinatorModal = ({ requestId, currentId, onClose, onSaved }) => {
           {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <button onClick={onClose} disabled={saving} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
+        <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+          <button onClick={onClose} disabled={saving} className="rounded-lg px-4 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
           <button
             onClick={save}
             disabled={saving || loading || unchanged}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save
           </button>

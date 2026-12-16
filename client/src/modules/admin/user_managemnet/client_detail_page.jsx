@@ -1386,6 +1386,7 @@ const ClientDetailPage = () => {
                         <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-500">Not sent</span>
                       )}
                       {rcpt.payment_method && <span className="text-sm text-gray-500">{rcpt.payment_method.replace(/_/g, ' ')}</span>}
+                      {rcpt.bank_name && <span className="text-sm text-gray-500">to {rcpt.bank_name}</span>}
                       <span className="text-xs text-gray-400">{formatDateTime(rcpt.payment_date || rcpt.created_at)}</span>
                       {rcpt.recorded_by_name && <span className="text-xs text-gray-500">by {rcpt.recorded_by_name}</span>}
                     </div>
@@ -1398,6 +1399,7 @@ const ClientDetailPage = () => {
                       <InfoRow label="Date" value={formatDateTime(rcpt.payment_date || rcpt.created_at)} />
                       <InfoRow label="Amount" value={formatMoney(rcpt.total_amount)} />
                       <InfoRow label="Method" value={(rcpt.payment_method || '-').replace(/_/g, ' ')} />
+                      <InfoRow label="Paid Into" value={[rcpt.bank_name, rcpt.account_nickname, rcpt.account_number].filter(Boolean).join(' - ') || '-'} />
                       <InfoRow label="Reference" value={rcpt.reference_number || '-'} />
                       <InfoRow label="Recorded by" value={rcpt.recorded_by_name || '-'} />
                       <InfoRow label="Delivery" value={rcpt.whatsapp_sent ? `Sent ${formatDateTime(rcpt.whatsapp_sent_at)}` : 'Not sent'} />

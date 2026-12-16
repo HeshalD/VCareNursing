@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ClientLink, PatientLink } from '../components/EntityLinks';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -127,6 +127,71 @@ const getStageAction = (r) => {
 const formatMoney = (v) =>
   `Rs. ${Number(v || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Lower-cases, strips accents and treats punctuation as spaces, so "Mr Perera"
+// finds "Mr. Perera". Hyphens and slashes survive for codes like SR-00012.
+const normalizeText = (v) =>
+  String(v ?? '')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[.,;:()·_'’]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const digitsOnly = (v) => String(v ?? '').replace(/\D/g, '');
+
+// Everything a row shows on screen, worded the way it is shown, plus a few
+// spellings people are likely to type (initials without dots, local phone format).
+const buildSearchEntry = (r) => {
+  const isPriority = r.service_type === PRIORITY_TYPE;
+  const isProxy = r.entered_via === 'PROXY';
+  const status = r.status || 'PENDING';
+  const names = [r.payer_name, r.patient_name, r.coordinator_name, isProxy && r.entered_by_name];
+
+  const mobile = digitsOnly(r.payer_mobile);
+  const phones = mobile.startsWith('94') ? [mobile, `0${mobile.slice(2)}`] : [mobile];
+
+  const fields = [
+    withHonorific(r.client_honorific || r.honorific, r.payer_name),
+    r.patient_name,
+    // "K.D. Perera" should also match "KD Perera"
+    ...names.map(n => n && n.replace(/\./g, '')),
+    ...phones,
+    formatMobileNumber(r.payer_mobile),
+    r.service_request_code,
+    r.service_request_code?.replace(/-/g, ''),
+    formatDateTime(r.created_at),
+    formatDate(r.created_at),
+    formatDate(r.start_date),
+    r.patient_age && `Age ${r.patient_age}`,
+    r.relationship_to_client,
+    r.patient_condition,
+    isPriority ? 'Priority Membership' : r.service_type,
+    !isPriority && r.service_model,
+    r.preferred_gender && r.preferred_gender !== 'ANY' && `Prefers ${r.preferred_gender}`,
+    r.location_address,
+    STATUS_CONFIG[status]?.label || status,
+    status === 'BOOKING_CREATED' && r.booking_status
+      && (BOOKING_STATUS_CONFIG[r.booking_status]?.label || r.booking_status),
+    r.coordinator_name || 'Unassigned',
+    isProxy ? 'Proxy' : 'Client',
+    isProxy && r.entered_by_name && `by ${r.entered_by_name}`,
+  ];
+
+  return { text: normalizeText(fields.filter(Boolean).join(' ')), phones };
+};
+
+// Every word typed must appear somewhere in the row, in any order. A query that
+// looks like a phone number is also compared digit-for-digit, ignoring spacing.
+const matchesSearch = (entry, query) => {
+  const words = normalizeText(query).split(' ').filter(Boolean);
+  if (words.every(w => entry.text.includes(w))) return true;
+
+  if (!/^[\d\s+()-]+$/.test(query)) return false;
+  const digits = digitsOnly(query).replace(/^00/, '');
+  return digits.length >= 3 && entry.phones.some(p => p.includes(digits));
+};
+
 const QuoteOption = ({ quote, isActive, onSelect }) => {
   const [open, setOpen] = useState(false);
   const items = quote.line_items || [];
@@ -215,6 +280,11 @@ const ServiceRequests = () => {
 
   useEffect(() => { fetchRequests(); }, []);
 
+  const searchIndex = useMemo(
+    () => new Map(requests.map(r => [r.request_id, buildSearchEntry(r)])),
+    [requests]
+  );
+
   const fetchRequests = async ({ silent = false } = {}) => {
     try {
       if (!silent) setLoading(true);
@@ -266,18 +336,30 @@ const ServiceRequests = () => {
     }
   };
 
-  const filtered = requests.filter(r => {
+  const query = search.trim();
+  const searchMatches = query
+    ? requests.filter(r => matchesSearch(searchIndex.get(r.request_id), query))
+    : requests;
+
+  const filtered = searchMatches.filter(r => {
     const statusMatch = activeTab === 'All' || r.status === TAB_TO_STATUS[activeTab];
-    const q = search.trim().toLowerCase();
-    const textMatch = !q || [r.payer_name, r.patient_name, r.payer_mobile, r.service_type, r.service_request_code]
-      .some(v => v?.toLowerCase().includes(q));
     const typeMatch = !priorityOnly || r.service_type === PRIORITY_TYPE;
     const serviceMatch = serviceFilter === 'ALL' || r.service_type === serviceFilter;
     const coordinatorMatch = coordinatorFilter === 'ALL'
       || (coordinatorFilter === UNASSIGNED ? !r.coordinator_name : r.coordinator_name === coordinatorFilter);
     const viaMatch = enteredViaFilter === 'ALL' || (r.entered_via === 'PROXY' ? 'PROXY' : 'CLIENT') === enteredViaFilter;
-    return statusMatch && textMatch && typeMatch && serviceMatch && coordinatorMatch && viaMatch;
+    return statusMatch && typeMatch && serviceMatch && coordinatorMatch && viaMatch;
   });
+
+  // Matches the search finds but the status tab / column filters are hiding.
+  const hiddenMatchCount = query ? searchMatches.length - filtered.length : 0;
+  const clearFilters = () => {
+    setActiveTab('All');
+    setPriorityOnly(false);
+    setServiceFilter('ALL');
+    setCoordinatorFilter('ALL');
+    setEnteredViaFilter('ALL');
+  };
 
   const serviceOptions = [
     { key: 'ALL', label: 'All Services', count: requests.length },
@@ -410,9 +492,21 @@ const ServiceRequests = () => {
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search by name, phone, service…"
-            className="pl-8 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none w-64"
+            onKeyDown={e => { if (e.key === 'Escape') setSearch(''); }}
+            placeholder="Search name, phone, code, location…"
+            aria-label="Search service requests"
+            className="pl-8 pr-8 py-1.5 text-sm border border-slate-200 rounded-lg bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none w-72"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -445,6 +539,15 @@ const ServiceRequests = () => {
                     <div className="flex flex-col items-center gap-2">
                       <FileText className="w-8 h-8 text-slate-200" />
                       <p className="text-sm text-slate-400">No service requests match your filters.</p>
+                      {hiddenMatchCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearFilters}
+                          className="text-sm font-medium text-blue-600 hover:underline"
+                        >
+                          Show {hiddenMatchCount} match{hiddenMatchCount !== 1 ? 'es' : ''} hidden by filters
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -572,6 +675,11 @@ const ServiceRequests = () => {
         {filtered.length > 0 && (
           <div className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-400">
             Showing {filtered.length} of {requests.length} request{requests.length !== 1 ? 's' : ''}
+            {hiddenMatchCount > 0 && (
+              <button type="button" onClick={clearFilters} className="ml-2 font-medium text-blue-600 hover:underline">
+                {hiddenMatchCount} more match{hiddenMatchCount !== 1 ? 'es' : ''} hidden by filters — show
+              </button>
+            )}
           </div>
         )}
       </div>

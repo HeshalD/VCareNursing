@@ -25,9 +25,9 @@ export const monthRange = (iso, offset = 0) => {
 
 // ---------- period ----------
 export const PRESETS = [
-  ['this', 'This month'], ['prev', 'Previous month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom'],
+  ['week', 'This week'], ['this', 'This month'], ['prev', 'Previous month'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom'],
 ];
-const COMPARE_LABEL = { this: 'previous month', prev: 'the month before', year: 'last year', custom: 'the previous period' };
+const COMPARE_LABEL = { week: 'previous week', this: 'previous month', prev: 'the month before', year: 'last year', custom: 'the previous period' };
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The period lives in the URL query so it survives list -> detail -> back.
@@ -43,7 +43,13 @@ export function useSalesPeriod() {
     const year = Number(today.slice(0, 4));
     let range;
     let prevRange = null;
-    if (per === 'this') { range = [monthRange(today)[0], today]; prevRange = monthRange(today, -1); }
+    if (per === 'week') {
+      // Weeks start on Monday.
+      const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+      range = [monday, today];
+      prevRange = [addDays(monday, -7), addDays(monday, -1)];
+    }
+    else if (per === 'this') { range = [monthRange(today)[0], today]; prevRange = monthRange(today, -1); }
     else if (per === 'prev') { range = monthRange(today, -1); prevRange = monthRange(today, -2); }
     else if (per === 'year') { range = [`${year}-01-01`, `${year}-12-31`]; prevRange = [`${year - 1}-01-01`, `${year - 1}-12-31`]; }
     else if (per === 'all') { range = ['', '']; }

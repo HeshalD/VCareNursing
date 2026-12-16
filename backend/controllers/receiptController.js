@@ -129,11 +129,13 @@ const getClientReceipts = async (req, res) => {
                     r.payment_method, r.payment_date, r.reference_number, r.cheque_number,
                     r.received_from, r.line_items, r.pdf_url, r.whatsapp_sent, r.whatsapp_sent_at,
                     r.send_error, r.created_at, r.voided_at, r.void_reason, r.replaced_by_receipt_id,
+                    ba.bank_name, ba.account_nickname, ba.account_number,
                     COALESCE(rsp.full_name, rist.full_name, CASE WHEN 'SUPER_ADMIN' = ANY(ru.role::text[]) THEN 'Super Admin' END) AS recorded_by_name
              FROM payment_receipts r
              LEFT JOIN users ru ON ru.user_id = r.generated_by
              LEFT JOIN staff_profiles rsp ON rsp.user_id = ru.user_id
              LEFT JOIN internal_staff rist ON rist.user_id = ru.user_id
+             LEFT JOIN bank_accounts ba ON ba.account_id = r.bank_account_id
              WHERE r.client_id = $1
              ORDER BY r.created_at DESC`,
             [client_id]
