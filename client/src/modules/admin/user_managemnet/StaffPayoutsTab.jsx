@@ -7,6 +7,7 @@ import { AlertTriangle, Check, Download, Loader2, Pencil, Plus, Search, X } from
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import EditedAmountBadge from '../components/EditedAmountBadge';
 import RecordPayoutModal from './RecordPayoutModal';
+import SalaryMonthSelect, { salaryMonthName, salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const num = (v) => Number(v || 0);
@@ -184,15 +185,18 @@ export default function StaffPayoutsTab({
   const counts = { All: rows.length, Paid: 0, Advance: 0, Pending: 0, Failed: 0, Voided: 0 };
   rows.forEach(p => { counts[statusKey(p.status)] += 1; });
   const list = rows.filter(p => (filter === 'All' || statusKey(p.status) === filter)
-    && (!q || `${p.reference_number || ''} ${p.notes || ''} ${p.payment_method || ''} ${p.staff_payment_id || ''}`.toLowerCase().includes(q)));
+    && (!q || `${p.reference_number || ''} ${p.notes || ''} ${p.payment_method || ''} ${p.staff_payment_id || ''} ${p.salary_month ? salaryMonthName(p.salary_month) : ''}`.toLowerCase().includes(q)));
   const filtering = filter !== 'All' || !!q;
+  // Listed by the salary month they are for, newest payment first within it.
+  const salaryKey = (p) => p.salary_month || monthKey(p.paid_at);
+  list.sort((a, b) => salaryKey(b).localeCompare(salaryKey(a)) || new Date(b.paid_at) - new Date(a.paid_at));
   const LIMIT = 5;
   const shown = showAll || filtering ? list : list.slice(0, LIMIT);
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['Payout ID', 'Date', 'Reference', 'Notes', 'Method', 'Status', 'Amount (LKR)', 'Recorded by'];
-    const lines = list.map(p => [p.staff_payment_id, isoDay(p.paid_at), p.reference_number, p.notes, humanize(p.payment_method), statusKey(p.status), num(p.amount_paid), p.paid_by_name || p.paid_by_email].map(esc).join(','));
+    const head = ['Payout ID', 'Salary month', 'Date', 'Reference', 'Notes', 'Method', 'Status', 'Amount (LKR)', 'Recorded by'];
+    const lines = list.map(p => [p.staff_payment_id, p.salary_month ? salaryMonthName(p.salary_month) : '', isoDay(p.paid_at), p.reference_number, p.notes, humanize(p.payment_method), statusKey(p.status), num(p.amount_paid), p.paid_by_name || p.paid_by_email].map(esc).join(','));
     const url = URL.createObjectURL(new Blob([[head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = `payouts${staffCode ? `-${staffCode}` : ''}.csv`; a.click(); URL.revokeObjectURL(url);
     flash(`Exported ${list.length} row${list.length !== 1 ? 's' : ''} to CSV`);
@@ -245,6 +249,7 @@ export default function StaffPayoutsTab({
       staff_bank_account_id: detail.staff_bank_account_id || '',
       reference_number: detail.reference_number || '',
       notes: detail.notes || '',
+      salary_month: detail.salary_month || salaryMonthOf(isoDay(detail.paid_at)),
     };
     setVoidForm(emptyVoid);
     setEditForm({ ...emptyEdit, open: true, initial, values: initial });
@@ -383,11 +388,11 @@ export default function StaffPayoutsTab({
                 <div>Date</div><div>Reference</div><div>Method</div><div>Status</div><div className="text-right">Amount (LKR)</div>
               </div>
               {shown.map(p => {
-                const mk = monthKey(p.paid_at);
+                const mk = salaryKey(p);
                 const header = mk !== currentMonth ? (currentMonth = mk, (
                   <div key={`m-${mk}`} className={`${GRID} min-h-[40px] border-b border-slate-200 bg-slate-50 text-[13px] font-bold text-slate-600`}>
-                    <div className="col-span-4">{mk ? monthLabel(mk) : '—'}</div>
-                    <div className="text-right font-semibold tabular-nums">Paid {fmtNum(list.filter(x => monthKey(x.paid_at) === mk && statusKey(x.status) === 'Paid').reduce((n, x) => n + num(x.amount_paid), 0))}</div>
+                    <div className="col-span-4">{mk ? `${monthLabel(mk)} salary` : '—'}</div>
+                    <div className="text-right font-semibold tabular-nums">Paid {fmtNum(list.filter(x => salaryKey(x) === mk && statusKey(x.status) === 'Paid').reduce((n, x) => n + num(x.amount_paid), 0))}</div>
                   </div>
                 )) : null;
                 const st = statusKey(p.status);
@@ -463,6 +468,10 @@ export default function StaffPayoutsTab({
               {editDelta > outstanding && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">The increase is more than the outstanding balance ({rs(outstanding)}).</div>}
             </div>
             <div>
+              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Salary month</div>
+              <SalaryMonthSelect value={ev.salary_month} onChange={(v) => setEdit('salary_month', v)} className={FIELD} />
+            </div>
+            <div>
               <label htmlFor="edit-date" className="text-[13px] font-semibold text-slate-600">Payment date</label>
               <div className="mt-1.5"><DateInput id="edit-date" value={ev.payment_date ?? ''} max={todayISO()} onChange={(e) => setEdit('payment_date', e.target.value)} className={FIELD} required /></div>
             </div>
@@ -526,6 +535,7 @@ export default function StaffPayoutsTab({
                 <EditedAmountBadge record={detail} className="ml-2 mt-1.5" />
               </div>
               <div className="grid grid-cols-2 gap-4">
+                <div className="col-span-2"><Cap>Salary month</Cap><b className="text-slate-900">{salaryMonthName(detail.salary_month)}</b></div>
                 <div><Cap>Paid on</Cap>{fmtDate(detail.paid_at)}{fmtTime(detail.paid_at) ? `, ${fmtTime(detail.paid_at)}` : ''}</div>
                 <div><Cap>Method</Cap>{humanize(detail.payment_method)}</div>
                 <div><Cap>Recorded by</Cap>{detail.paid_by_name || detail.paid_by_email || '—'}</div>

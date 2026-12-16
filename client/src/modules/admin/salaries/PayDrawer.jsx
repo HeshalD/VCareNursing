@@ -3,6 +3,7 @@ import { Loader2, X } from 'lucide-react';
 import apiClient from '../../../api/api';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import Drawer from './Drawer';
+import SalaryMonthSelect, { salaryMonthName } from '../../../components/common/SalaryMonthSelect';
 import { btn, cx } from './drawerUi';
 import { fmt, fmtDate, num, defaultAmount, monthYearFor, PERIODS, METHOD_LABELS } from './salaryUtils';
 
@@ -28,6 +29,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
   const [amount, setAmount] = useState(() => String(defaultAmount(staffList[0])));
   const [amts, setAmts] = useState(() => Object.fromEntries(staffList.map(s => [s.staff_profile_id, String(defaultAmount(s))])));
   const [date, setDate] = useState(todayISO());
+  const [salaryMonth, setSalaryMonth] = useState('');
   const [method, setMethod] = useState('BANK_TRANSFER');
   const [companyId, setCompanyId] = useState('');
   const [ref, setRef] = useState('');
@@ -60,6 +62,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
   const total = single ? amountN : bulkTotal;
 
   const review = () => {
+    if (!salaryMonth) return setErr('Choose which month this salary is for.');
     if (!(total > 0)) return setErr('Enter an amount greater than zero.');
     if (single && amountN > num(s0.current_earnings)) return setErr(`That is more than the total owed (${fmt(num(s0.current_earnings))}).`);
     if (!single) {
@@ -93,6 +96,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
           reference_number: ref || null,
           notes: notes || null,
           month_year: monthYearFor(range),
+          salary_month: salaryMonth,
         });
         onPaid({ paidIds: [s0.staff_profile_id], single: true, amount: amountN, name: s0.full_name, failed: [] });
       } else {
@@ -101,7 +105,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
           amount: parseFloat(amts[s.staff_profile_id]),
           staff_bank_account_id: s.staff_bank_account_id || null,
         }));
-        const res = await apiClient.bulkStaffPayouts(payouts, companyId || null, method, ref || null, notes || null, date);
+        const res = await apiClient.bulkStaffPayouts(payouts, companyId || null, method, ref || null, notes || null, date, salaryMonth);
         const result = Object.fromEntries((res.results || []).map(r => [r.staff_profile_id, r]));
         const failed = rows.filter(s => result[s.staff_profile_id]?.status !== 'success')
           .map(s => ({ name: s.full_name, message: result[s.staff_profile_id]?.message || 'Failed' }));
@@ -149,6 +153,10 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
 
       {!confirming ? (
         <div className="p-5 flex flex-col gap-[18px] overflow-y-auto">
+          <div>
+            <label htmlFor="pay-month" className="text-[13px] font-semibold text-slate-600">Which month is this salary for?</label>
+            <SalaryMonthSelect id="pay-month" value={salaryMonth} onChange={(v) => { setSalaryMonth(v); setErr(''); }} placeholder="Choose a month" className={cx(fieldCls, 'mt-1.5')} />
+          </div>
           {single ? (
             <>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-wrap justify-between gap-3">
@@ -302,6 +310,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
             <div className="text-[13px] text-slate-500">{single ? s0.full_name : `${rows.length} staff`} · on {fmtDate(`${date}T00:00:00`)}</div>
           </div>
           <div className="border border-slate-200 rounded-[10px] overflow-hidden">
+            <Row label="Salary month">{salaryMonthName(salaryMonth)}</Row>
             <Row label="Method">{METHOD_LABELS[method]}</Row>
             {method === 'BANK_TRANSFER' && <Row label="Paying from">{company ? `${company.account_nickname || company.bank_name} · ${company.account_number}` : 'Not specified'}</Row>}
             {method === 'BANK_TRANSFER' && single && payTo && <Row label="Paying to">{payTo.bank_name} {payTo.account_number}</Row>}

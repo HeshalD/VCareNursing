@@ -260,7 +260,7 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                         <tr key={p.staff_payment_id} className="bg-white hover:bg-amber-50/30">
                           <td className="px-4 py-2.5 text-slate-700 text-xs">{METHOD_LABELS[p.payment_method] || p.payment_method}</td>
                           <td className="px-4 py-2.5 text-slate-400 text-xs">
-                            {fmtDate(p.paid_at)}{p.reference_number ? ` · Ref: ${p.reference_number}` : ''}
+                            {fmtDate(p.paid_at)}{p.salary_month ? ` · ${new Date(`${p.salary_month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} salary` : ''}{p.reference_number ? ` · Ref: ${p.reference_number}` : ''}
                           </td>
                           <td className="px-4 py-2.5 text-right font-semibold text-amber-700">− {fmt(p.amount_paid)}</td>
                         </tr>
@@ -334,7 +334,7 @@ const BreakdownModal = ({ staff, onClose, onPay }) => {
                               {METHOD_LABELS[p.payment_method] || p.payment_method || 'Payment'}
                             </span>
                           </div>
-                          <p className="text-sm text-slate-500 mt-1">{fmtDate(p.paid_at)}</p>
+                          <p className="text-sm text-slate-500 mt-1">{fmtDate(p.paid_at)}{p.salary_month ? ` · ${new Date(`${p.salary_month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} salary` : ''}</p>
                           {(p.company_account || p.staff_bank_name) && (
                             <p className="text-xs text-slate-400 mt-1">
                               {p.company_account && <span>{p.company_account}</span>}

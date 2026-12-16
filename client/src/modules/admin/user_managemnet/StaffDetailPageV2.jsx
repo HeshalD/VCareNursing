@@ -62,6 +62,7 @@ import StaffCareTimeline from './StaffCareTimeline';
 import SalaryCorrectModal from './SalaryCorrectModal';
 import StaffPayoutsTab from './StaffPayoutsTab';
 import StaffMoneyStatement from './StaffMoneyStatement';
+import SalaryMonthSelect, { salaryMonthName, salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
 import StaffSwitcherSidebar from './StaffSwitcherSidebar';
 import { dotForAction, ROLE_DOT, fmt as fmtActivityDate, ACTION_TYPE_OPTIONS as ACTIVITY_ACTION_TYPES } from '../activity_log/activityLogConstants';
 import { Tag as ActivityTag, DetailsTable as ActivityDetailsTable } from '../activity_log/activityLogComponents';
@@ -1096,6 +1097,7 @@ const StaffDetailPageV2 = () => {
       setDeductionSubmitting(true);
       await runAdminRequest(() => apiClient.createStaffDeduction(staffProfileId, {
         amount: deductionForm.amount, reason: deductionForm.reason, date: deductionForm.date,
+        salary_month: deductionForm.salary_month || salaryMonthOf(deductionForm.date),
       }));
       setDeductionSuccess('Deduction applied. WhatsApp and SMS sent to staff member.');
       setDeductionForm({ amount: '', reason: '', date: todayISO() });
@@ -1134,6 +1136,7 @@ const StaffDetailPageV2 = () => {
         amount: Number(overAdvanceForm.amount),
         reason: overAdvanceForm.reason.trim(),
         date: overAdvanceForm.date,
+        salary_month: overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date),
         password: overAdvancePassword,
       }));
       setOverAdvanceConfirmOpen(false);
@@ -1156,6 +1159,7 @@ const StaffDetailPageV2 = () => {
       setBonusSubmitting(true);
       await runAdminRequest(() => apiClient.createStaffBonus(staffProfileId, {
         amount: bonusForm.amount, reason: bonusForm.reason, date: bonusForm.date,
+        salary_month: bonusForm.salary_month || salaryMonthOf(bonusForm.date),
       }));
       setBonusSuccess('Bonus applied. WhatsApp and SMS sent to staff member.');
       setBonusForm({ amount: '', reason: '', date: todayISO() });
@@ -2183,6 +2187,8 @@ const StaffDetailPageV2 = () => {
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
                   <DateInput value={deductionForm.date} max={todayISO()} onChange={e => { setDeductionForm(f => ({ ...f, date: e.target.value })); setDeductionError(''); setDeductionSuccess(''); }} className={inputCls} required />
+                  <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
+                  <SalaryMonthSelect value={deductionForm.salary_month || salaryMonthOf(deductionForm.date)} onChange={v => setDeductionForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
@@ -2225,6 +2231,8 @@ const StaffDetailPageV2 = () => {
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
                     <DateInput value={overAdvanceForm.date} max={todayISO()} onChange={e => { setOverAdvanceForm(f => ({ ...f, date: e.target.value })); setOverAdvanceError(''); setOverAdvanceSuccess(''); }} className={inputCls} required />
+                    <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
+                    <SalaryMonthSelect value={overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date)} onChange={v => setOverAdvanceForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
@@ -2341,7 +2349,7 @@ const StaffDetailPageV2 = () => {
           message={(
             <div className="text-left">
               <p className="text-center">
-                You are giving <b>{formatMoney(overAdvanceForm.amount)}</b> to <b>{profile.full_name || 'this staff member'}</b>, dated <b>{overAdvanceForm.date}</b>. They currently have <b>{formatMoney(currentEarnings)}</b> in earnings.
+                You are giving <b>{formatMoney(overAdvanceForm.amount)}</b> to <b>{profile.full_name || 'this staff member'}</b>, dated <b>{overAdvanceForm.date}</b>, as <b>{salaryMonthName(overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date))}</b> salary. They currently have <b>{formatMoney(currentEarnings)}</b> in earnings.
                 This ignores the advance limits and takes their balance to{' '}
                 <b className={currentEarnings - Number(overAdvanceForm.amount) < 0 ? 'text-red-600' : ''}>{formatMoney(currentEarnings - Number(overAdvanceForm.amount))}</b>.
                 Are you sure?
@@ -2406,6 +2414,8 @@ const StaffDetailPageV2 = () => {
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
                   <DateInput value={bonusForm.date} max={todayISO()} onChange={e => { setBonusForm(f => ({ ...f, date: e.target.value })); setBonusError(''); setBonusSuccess(''); }} className={inputCls} required />
+                  <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
+                  <SalaryMonthSelect value={bonusForm.salary_month || salaryMonthOf(bonusForm.date)} onChange={v => setBonusForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>

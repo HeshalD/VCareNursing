@@ -3,6 +3,7 @@
 const bcrypt = require('bcrypt');
 const { pool } = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
+const { toDbMonth, toDbMonthOr } = require('../services/salaryMonth');
 const { parsePaymentDate } = require('../utils/paymentDate');
 const { sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected } = require('../utils/metaWhatsapp');
 const { sendStaffAdvanceApprovedSms, sendStaffAdvanceRejectedSms } = require('../utils/sms');
@@ -548,7 +549,7 @@ const getMySalarySheets = async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT spt.staff_payment_id, spt.amount_paid, spt.payment_method, spt.reference_number,
-              spt.notes, spt.paid_at, spt.status, spt.salary_sheet_url,
+              spt.notes, spt.paid_at, spt.status, spt.salary_sheet_url, to_char(spt.salary_month, 'YYYY-MM') AS salary_month,
               sba.bank_name AS staff_bank_name
        FROM staff_payments_tracking spt
        JOIN staff_profiles sp ON sp.staff_profile_id = spt.staff_profile_id
@@ -620,6 +621,10 @@ const giveOverAdvance = async (req, res) => {
   }
   const entryAt = parsedDate.ledgerTimestamp; // null = now
 
+  let salaryMonth;
+  try { salaryMonth = toDbMonthOr(req.body.salary_month, req.body.date); }
+  catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
+
   const client = await pool.connect();
   try {
     const userRes = await pool.query('SELECT password_hash FROM users WHERE user_id = $1', [req.user.user_id]);
@@ -679,8 +684,8 @@ const giveOverAdvance = async (req, res) => {
     await client.query(
       `INSERT INTO transactions
         (staff_profile_id, category, transaction_type, amount, status, notes,
-         reference_number, created_by, verified_by, created_at)
-       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, COALESCE($6::timestamptz, NOW()))`,
+         reference_number, created_by, verified_by, created_at, salary_month)
+       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, COALESCE($6::timestamptz, NOW()), $7::date)`,
       [
         staffProfileId,
         advanceAmount,
@@ -688,6 +693,7 @@ const giveOverAdvance = async (req, res) => {
         advance.advance_id,
         req.user.user_id,
         entryAt,
+        salaryMonth,
       ]
     );
 
@@ -785,8 +791,13 @@ const correctAdvance = async (req, res) => {
   }
   const hasAmount = amount !== undefined && amount !== null && amount !== '';
   const hasDate = date !== undefined && date !== null && date !== '';
-  if (!hasAmount && !hasDate) {
-    return res.status(400).json({ status: 'error', message: 'Change the amount or the date.' });
+  let newMonth = null;
+  if (req.body?.salary_month) {
+    try { newMonth = toDbMonth(req.body.salary_month); }
+    catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
+  }
+  if (!hasAmount && !hasDate && !newMonth) {
+    return res.status(400).json({ status: 'error', message: 'Change the amount, date or salary month.' });
   }
   let newAmount = null;
   if (hasAmount) {
@@ -830,7 +841,7 @@ const correctAdvance = async (req, res) => {
     const oldDate = oldDateRes.rows[0]?.d || null;
     const dateChanged = hasDate && String(date) !== oldDate;
 
-    if (delta === 0 && !dateChanged) {
+    if (delta === 0 && !dateChanged && !newMonth) {
       await client.query('ROLLBACK');
       return res.status(400).json({ status: 'error', message: 'Nothing changed.' });
     }
@@ -880,6 +891,10 @@ const correctAdvance = async (req, res) => {
     if (dateChanged) {
       txParams.push(String(date));
       txSets.push(`created_at = (($${txParams.length}::date + (created_at AT TIME ZONE 'Asia/Colombo')::time) AT TIME ZONE 'Asia/Colombo')`);
+    }
+    if (newMonth) {
+      txParams.push(newMonth);
+      txSets.push(`salary_month = $${txParams.length}::date`);
     }
     txParams.push(req.user.user_id, actorName, trimmedReason);
     const n = txParams.length;

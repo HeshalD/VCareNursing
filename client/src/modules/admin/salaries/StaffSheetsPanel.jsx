@@ -48,7 +48,7 @@ export default function StaffSheetsPanel({ staff, sheets, highlightId, sendingId
                 )}
                 style={{ gridTemplateColumns: '110px 130px 120px minmax(110px,1fr) 170px auto' }}
               >
-                <div className="font-semibold text-slate-900">{fmtDate(p.paid_at)}</div>
+                <div className="font-semibold text-slate-900">{fmtDate(p.paid_at)}{p.salary_month ? ` · ${new Date(`${p.salary_month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} salary` : ''}</div>
                 <div className={cx('font-bold tabular-nums', voided ? 'line-through text-slate-400' : 'text-slate-900')}>{fmt(p.amount_paid)}</div>
                 <div>{METHOD_LABELS[p.payment_method] || p.payment_method || '—'}</div>
                 <div className="truncate" title={p.reference_number || ''}>{p.reference_number || '—'}</div>

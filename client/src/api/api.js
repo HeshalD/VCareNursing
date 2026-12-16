@@ -1542,7 +1542,7 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
-  async bulkStaffPayouts(payouts, companyBankAccountId, paymentMethod, referenceNumber, notes, paymentDate = null) {
+  async bulkStaffPayouts(payouts, companyBankAccountId, paymentMethod, referenceNumber, notes, paymentDate = null, salaryMonth = null) {
     return this.request('/staff/salaries/bulk-payouts', {
       method: 'POST',
       body: JSON.stringify({
@@ -1552,6 +1552,7 @@ Add the registration fee to the quotation, or settle it from the client page.`);
         reference_number: referenceNumber,
         notes,
         payment_date: paymentDate,
+        salary_month: salaryMonth,
       }),
     });
   }

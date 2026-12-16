@@ -70,7 +70,7 @@ const StaffSalarySheetsPage = () => {
               <tbody className="divide-y divide-slate-100">
                 {sheets.map((s) => (
                   <tr key={s.staff_payment_id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 text-sm text-slate-600 whitespace-nowrap">{formatDate(s.paid_at)}</td>
+                    <td className="px-4 py-3 text-sm text-slate-600 whitespace-nowrap">{formatDate(s.paid_at)}{s.salary_month ? ` · ${new Date(`${s.salary_month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} salary` : ''}</td>
                     <td className="px-4 py-3 text-sm font-semibold text-slate-900 whitespace-nowrap">{formatCurrency(s.amount_paid)}</td>
                     <td className="px-4 py-3 text-sm text-slate-600">
                       {label(s.payment_method)}

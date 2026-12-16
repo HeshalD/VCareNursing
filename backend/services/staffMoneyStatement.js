@@ -21,6 +21,7 @@ async function getMoneyStatement(db, staffProfileId) {
     db.query(
       `SELECT t.transaction_id, t.category::text AS category, t.amount, t.notes, t.created_at, t.reference_number,
               t.original_amount, t.edited_at, t.edited_by_name, t.edit_reason,
+              to_char(COALESCE(t.salary_month, date_trunc('month', t.created_at)::date), 'YYYY-MM') AS salary_month,
               ${ACTOR('COALESCE(t.created_by, t.verified_by)')} AS by_name
        FROM transactions t
        WHERE t.staff_profile_id = $1 AND t.status::text = 'COMPLETED'
@@ -30,7 +31,8 @@ async function getMoneyStatement(db, staffProfileId) {
     db.query(
       `SELECT p.staff_payment_id, p.amount_paid, p.status::text AS status, p.payment_method::text AS payment_method,
               p.reference_number, p.notes, p.paid_at, p.period_from::text AS period_from, p.period_to::text AS period_to,
-              p.voided_at, p.voided_by_name, p.void_reason, ${ACTOR('p.paid_by')} AS by_name
+              p.voided_at, p.voided_by_name, p.void_reason, ${ACTOR('p.paid_by')} AS by_name,
+              to_char(COALESCE(p.salary_month, date_trunc('month', p.paid_at)::date), 'YYYY-MM') AS salary_month
        FROM staff_payments_tracking p WHERE p.staff_profile_id = $1`,
       [staffProfileId]
     ),
@@ -63,6 +65,7 @@ async function getMoneyStatement(db, staffProfileId) {
       amount: round2(t.amount),
       note: t.notes || null,
       by: t.by_name || null,
+      salary_month: t.salary_month,
       from_payout: fromPayout.get(t.transaction_id) || null,
       advance_id: t.category === 'STAFF_ADVANCE' ? t.reference_number : null,
       edited_at: t.edited_at,
@@ -94,6 +97,7 @@ async function getMoneyStatement(db, staffProfileId) {
       note: [p.reference_number, p.notes].filter(Boolean).join(' · ') || null,
       by: p.by_name || null,
       method: p.payment_method,
+      salary_month: p.salary_month,
       period_from: p.period_from,
       period_to: p.period_to,
       voided: p.status === 'VOIDED',
@@ -116,8 +120,13 @@ async function getMoneyStatement(db, staffProfileId) {
   };
   totals.unexplained = round2(totals.balance - (totals.earned + totals.bonuses - totals.deductions - totals.advances - totals.paid));
 
+  const paidByMonth = {};
+  entries.filter((e) => e.type === 'PAYOUT' && !e.voided)
+    .forEach((e) => { paidByMonth[e.salary_month] = round2((paidByMonth[e.salary_month] || 0) + e.amount); });
+
   return {
     totals,
+    paid_by_month: Object.keys(paidByMonth).sort().map((month) => ({ month, amount: paidByMonth[month] })),
     months: months.rows.map((m) => ({ month: m.month, days: m.days, amount: round2(m.amount) })),
     entries,
   };

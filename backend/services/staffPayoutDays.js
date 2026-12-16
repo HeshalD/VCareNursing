@@ -389,7 +389,7 @@ async function runBackfill(executor) {
 
 // ── Ledger lines (no notifications) ──────────────────────────────────────────
 
-async function postBonusLine(client, { staffProfileId, amount, reason, userId, at = null }) {
+async function postBonusLine(client, { staffProfileId, amount, reason, userId, at = null, salaryMonth = null }) {
   await client.query(
     `UPDATE staff_profiles SET current_earnings = COALESCE(current_earnings, 0) + $1 WHERE staff_profile_id = $2`,
     [amount, staffProfileId]
@@ -400,9 +400,9 @@ async function postBonusLine(client, { staffProfileId, amount, reason, userId, a
     [amount, staffProfileId]
   );
   const tx = await client.query(
-    `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-     VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW())) RETURNING transaction_id`,
-    [staffProfileId, amount, reason, userId, at]
+    `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at, salary_month)
+     VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()), $6::date) RETURNING transaction_id`,
+    [staffProfileId, amount, reason, userId, at, salaryMonth]
   );
   const txId = tx.rows[0].transaction_id;
   await client.query(
@@ -413,7 +413,7 @@ async function postBonusLine(client, { staffProfileId, amount, reason, userId, a
   return txId;
 }
 
-async function postDeductionLine(client, { staffProfileId, amount, reason, userId, at = null }) {
+async function postDeductionLine(client, { staffProfileId, amount, reason, userId, at = null, salaryMonth = null }) {
   // A deduction larger than the balance leaves it negative (recovered from later earnings),
   // same as the stand-alone deduction screen.
   await client.query(
@@ -426,9 +426,9 @@ async function postDeductionLine(client, { staffProfileId, amount, reason, userI
     [amount, staffProfileId]
   );
   const tx = await client.query(
-    `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-     VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW())) RETURNING transaction_id`,
-    [staffProfileId, amount, reason, userId, at]
+    `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at, salary_month)
+     VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()), $6::date) RETURNING transaction_id`,
+    [staffProfileId, amount, reason, userId, at, salaryMonth]
   );
   const txId = tx.rows[0].transaction_id;
   await client.query(
@@ -589,17 +589,17 @@ async function recordPayoutByDays(client, ctx) {
   // ── 4. bonus / deduction / rounding lines ──
   const lineRows = [];
   for (const l of bonusLines) {
-    const txId = await postBonusLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at });
+    const txId = await postBonusLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at, salaryMonth: payment.salaryMonth });
     lineRows.push({ kind: 'BONUS', amount: l.amount, reason: l.reason, txId });
   }
   for (const l of deductionLines) {
-    const txId = await postDeductionLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at });
+    const txId = await postDeductionLine(client, { staffProfileId, amount: l.amount, reason: l.reason, userId: actor.userId, at: l.at, salaryMonth: payment.salaryMonth });
     lineRows.push({ kind: 'DEDUCTION', amount: -l.amount, reason: l.reason, txId });
   }
   if (roundingAmt !== 0) {
     const txId = roundingAmt > 0
-      ? await postBonusLine(client, { staffProfileId, amount: roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null })
-      : await postDeductionLine(client, { staffProfileId, amount: -roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null });
+      ? await postBonusLine(client, { staffProfileId, amount: roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null, salaryMonth: payment.salaryMonth })
+      : await postDeductionLine(client, { staffProfileId, amount: -roundingAmt, reason: 'Rounding adjustment', userId: actor.userId, at: payment.ledgerTimestamp || null, salaryMonth: payment.salaryMonth });
     lineRows.push({ kind: 'ROUNDING', amount: roundingAmt, reason: 'Rounding adjustment', txId });
   }
 
@@ -625,11 +625,11 @@ async function recordPayoutByDays(client, ctx) {
     [ids]
   );
   const payIns = await client.query(
-    `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11, $12) RETURNING staff_payment_id`,
+    `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to, salary_month)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11, $12, $13) RETURNING staff_payment_id`,
     [staffProfileId, payment.companyAccountId, payment.staffAccountId || null, transactionId, payAmount, payment.method,
      payment.reference || null, payment.notes || null, actor.userId, payment.ledgerTimestamp,
-     periodRes.rows[0].from_day, periodRes.rows[0].to_day]
+     periodRes.rows[0].from_day, periodRes.rows[0].to_day, payment.salaryMonth]
   );
   const staffPaymentId = payIns.rows[0].staff_payment_id;
 

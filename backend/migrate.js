@@ -3872,6 +3872,13 @@ async function runMigration() {
     await db.query(`CREATE INDEX IF NOT EXISTS idx_staff_payout_lines_payment ON staff_payout_lines (staff_payment_id)`);
   }
 
+  // Salary month on payouts / bonuses / deductions / advances (services/salaryMonth.js).
+  {
+    const { ensureSalaryMonth } = require('./services/salaryMonth');
+    const added = await ensureSalaryMonth(db);
+    if (added.length) console.log(`Salary month added to: ${added.join(', ')}`);
+  }
+
   // How much of each staff advance each payout has taken off (see services/staffPayoutDays.js).
   {
     const { ensureAdvanceRecoveries } = require('./services/staffPayoutDays');

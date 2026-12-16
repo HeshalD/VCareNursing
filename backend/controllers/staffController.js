@@ -11,6 +11,7 @@ const { generateAndUploadSalarySheet } = require('../utils/salaryPdf');
 const { creditRecruiterForStaff } = require('../services/recruiterService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
+const { toDbMonth, toDbMonthOr } = require('../services/salaryMonth');
 const payoutDays = require('../services/staffPayoutDays');
 const { toE164, toE164ListWithNames, isValidPhone } = require('../utils/phone');
 const { isValidNic, normalizeNic, NIC_FORMAT_MESSAGE } = require('../utils/nic');
@@ -51,11 +52,20 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
     if (!staffRes.rows.length || !staffRes.rows[0].mobile_number) return;
     const staff = staffRes.rows[0];
 
+    // The sheet is for the payout's salary month, whatever date it was paid on.
+    if (staffPaymentId) {
+        const sm = await db.query(`SELECT to_char(salary_month, 'YYYY-MM') AS m FROM staff_payments_tracking WHERE staff_payment_id = $1`, [staffPaymentId]);
+        if (sm.rows[0]?.m) {
+            const [year, month] = sm.rows[0].m.split('-').map(Number);
+            monthYear = { year, month };
+        }
+    }
+
     const params = [staffProfileId];
     let plainMonthFilter = '';
     if (monthYear) {
         params.push(monthYear.year, monthYear.month);
-        plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3`;
+        plainMonthFilter = `AND COALESCE(salary_month, date_trunc('month', created_at)::date) = make_date($2::int, $3::int, 1)`;
     }
 
     // Salary goes by the day worked; bonuses/deductions/advances by the date made.
@@ -89,7 +99,7 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
             SELECT amount_paid, paid_at, payment_method, reference_number
             FROM staff_payments_tracking
             WHERE staff_profile_id = $1
-              AND EXTRACT(YEAR FROM paid_at) = $2 AND EXTRACT(MONTH FROM paid_at) = $3
+              AND COALESCE(salary_month, date_trunc('month', paid_at)::date) = make_date($2::int, $3::int, 1)
               AND staff_payment_id != $4
               AND status IS DISTINCT FROM 'VOIDED'
             ORDER BY paid_at
@@ -109,20 +119,14 @@ async function _sendSalaryPayoutNotifications(staffProfileId, payoutAmount, paym
                 FROM transactions
                 WHERE staff_profile_id = $1
                   AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
-                  AND (
-                      EXTRACT(YEAR  FROM created_at)::int < $2
-                   OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
-                  )
+                  AND COALESCE(salary_month, date_trunc('month', created_at)::date) < make_date($2::int, $3::int, 1)
             `, [staffProfileId, monthYear.year, monthYear.month]),
             db.query(`
                 SELECT COALESCE(SUM(amount_paid), 0) AS pre_payouts
                 FROM staff_payments_tracking
                 WHERE staff_profile_id = $1
                   AND status IS DISTINCT FROM 'VOIDED'
-                  AND (
-                      EXTRACT(YEAR  FROM paid_at)::int < $2
-                   OR (EXTRACT(YEAR  FROM paid_at)::int = $2 AND EXTRACT(MONTH FROM paid_at)::int < $3)
-                  )
+                  AND COALESCE(salary_month, date_trunc('month', paid_at)::date) < make_date($2::int, $3::int, 1)
             `, [staffProfileId, monthYear.year, monthYear.month]),
         ]);
         const pre = preTxnRes.rows[0];
@@ -225,13 +229,15 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     if (!payout.mobile_number) throw new Error('Staff member has no mobile number');
 
     const paidAt = new Date(payout.paid_at);
-    const monthYear = { year: paidAt.getFullYear(), month: paidAt.getMonth() + 1 };
+    const salaryRes = await db.query(`SELECT to_char(COALESCE(salary_month, date_trunc('month', paid_at)::date), 'YYYY-MM') AS m FROM staff_payments_tracking WHERE staff_payment_id = $1`, [staffPaymentId]);
+    const [salaryYear, salaryMonthNo] = salaryRes.rows[0].m.split('-').map(Number);
+    const monthYear = { year: salaryYear, month: salaryMonthNo };
     const label = `${_MONTH_NAMES[monthYear.month - 1]} ${monthYear.year}`;
     const paymentDate = paidAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const lkrFmt = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 2 });
 
     const params = [payout.staff_profile_id, monthYear.year, monthYear.month];
-    const plainMonthFilter = `AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3`;
+    const plainMonthFilter = `AND COALESCE(salary_month, date_trunc('month', created_at)::date) = make_date($2::int, $3::int, 1)`;
 
     const [breakdownRows, deductionsRes, advancesRes, bonusesRes] = await Promise.all([
         getSalaryBreakdown(db, payout.staff_profile_id, monthYear),
@@ -243,7 +249,7 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
     const priorPayoutsRes = await db.query(`
         SELECT amount_paid FROM staff_payments_tracking
         WHERE staff_profile_id = $1
-          AND EXTRACT(YEAR FROM paid_at) = $2 AND EXTRACT(MONTH FROM paid_at) = $3
+          AND COALESCE(salary_month, date_trunc('month', paid_at)::date) = make_date($2::int, $3::int, 1)
           AND staff_payment_id != $4
           AND status IS DISTINCT FROM 'VOIDED'
         ORDER BY paid_at
@@ -259,14 +265,14 @@ async function _sendNotificationForPayoutId(staffPaymentId) {
             FROM transactions
             WHERE staff_profile_id = $1
               AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
-              AND (EXTRACT(YEAR FROM created_at)::int < $2 OR (EXTRACT(YEAR FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3))
+              AND COALESCE(salary_month, date_trunc('month', created_at)::date) < make_date($2::int, $3::int, 1)
         `, [payout.staff_profile_id, monthYear.year, monthYear.month]),
         db.query(`
             SELECT COALESCE(SUM(amount_paid), 0) AS pre_payouts
             FROM staff_payments_tracking
             WHERE staff_profile_id = $1
               AND status IS DISTINCT FROM 'VOIDED'
-              AND (EXTRACT(YEAR FROM paid_at)::int < $2 OR (EXTRACT(YEAR FROM paid_at)::int = $2 AND EXTRACT(MONTH FROM paid_at)::int < $3))
+              AND COALESCE(salary_month, date_trunc('month', paid_at)::date) < make_date($2::int, $3::int, 1)
         `, [payout.staff_profile_id, monthYear.year, monthYear.month]),
     ]);
 
@@ -1057,7 +1063,7 @@ exports.getPayouts = async (req, res) => {
                          spt.staff_bank_account_id, spt.paid_at, spt.status, spt.created_at,
                          spt.voided_at, spt.voided_by_name, spt.void_reason,
                          spt.original_amount, spt.edited_at, spt.edited_by_name, spt.edit_reason, spt.edit_count,
-                         spt.period_from::text AS period_from, spt.period_to::text AS period_to,
+                         spt.period_from::text AS period_from, spt.period_to::text AS period_to, to_char(spt.salary_month, 'YYYY-MM') AS salary_month,
                          (SELECT COUNT(*)::int FROM staff_daily_attendance sda WHERE sda.paid_out_payout_id = spt.staff_payment_id) AS day_count
             FROM staff_payments_tracking spt
             LEFT JOIN users u ON spt.paid_by = u.user_id
@@ -2139,6 +2145,7 @@ exports.createStaffPayout = async (req, res) => {
 
             // A CASH payout is physical cash paid out of the till — route it to Petty Cash.
             const resolvedCompanyBankAccountId = await resolveBankAccountId(payment_method, company_bank_account_id);
+            const salaryMonth = toDbMonth(req.body.salary_month);
 
             // Insert into transactions ledger
             const insertTrans = await client.query(
@@ -2151,10 +2158,10 @@ exports.createStaffPayout = async (req, res) => {
 
             // Insert into staff_payments_tracking for audit
             const insertPayment = await client.query(
-                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date, $12::date)
+                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to, salary_month)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date, $12::date, $13::date)
                  RETURNING staff_payment_id`,
-                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null]
+                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null, salaryMonth]
             );
             const staffPaymentId = insertPayment.rows[0].staff_payment_id;
             // Keep the unsettled-days list in step: this payout covers the oldest days it can.
@@ -2185,8 +2192,9 @@ exports.createStaffPayout = async (req, res) => {
             return res.status(201).json({ status: 'success', message: 'Payout recorded', data: { transaction_id } });
 
         } catch (error) {
-            console.error('createStaffPayout Error:', error);
             try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+            if (error.httpStatus) return res.status(error.httpStatus).json({ status: 'error', message: error.message });
+            console.error('createStaffPayout Error:', error);
             return res.status(500).json({ status: 'error', message: 'Server error while recording payout' });
         } finally {
             client.release();
@@ -2400,7 +2408,7 @@ const _changeStaffEntry = (mode) => async (req, res) => {
             ? await entries.voidEntry(client, { staffProfileId: staff_profile_id, transactionId: transaction_id })
             : await entries.editEntry(client, {
                 staffProfileId: staff_profile_id, transactionId: transaction_id,
-                amount: body.amount, date: body.date, note: body.note, reason,
+                amount: body.amount, date: body.date, note: body.note, salaryMonth: body.salary_month, reason,
                 actor: { userId: req.user.user_id, name: actorName },
             });
         await client.query('COMMIT');
@@ -2478,6 +2486,9 @@ exports.createStaffPayoutByDays = async (req, res) => {
     }
     const parsedDate = parsePaymentDate(b.payment_date);
     if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error });
+    let salaryMonth;
+    try { salaryMonth = toDbMonth(b.salary_month); }
+    catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
 
     const can = {
         correct: await userHasPermission(req.user, 'BOOKING_CORRECT_AMOUNT'),
@@ -2511,7 +2522,7 @@ exports.createStaffPayoutByDays = async (req, res) => {
             rounding: Number(b.rounding) || 0,
             expectedAmount: b.expected_amount,
             payment: {
-                method, companyAccountId, staffAccountId: b.staff_bank_account_id || null,
+                salaryMonth, method, companyAccountId, staffAccountId: b.staff_bank_account_id || null,
                 reference: b.reference_number ? String(b.reference_number).trim() : null,
                 notes: b.notes ? String(b.notes).trim() : null,
                 ledgerTimestamp: parsedDate.ledgerTimestamp,
@@ -2643,6 +2654,12 @@ exports.editStaffPayout = async (req, res) => {
         if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error });
     }
 
+    let newSalaryMonth = null; // null = unchanged
+    if (body.salary_month !== undefined) {
+        try { newSalaryMonth = toDbMonth(body.salary_month); }
+        catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
+    }
+
     try {
         const userRes = await db.query('SELECT password_hash FROM users WHERE user_id = $1', [req.user.user_id]);
         const hash = userRes.rows[0]?.password_hash;
@@ -2749,6 +2766,10 @@ exports.editStaffPayout = async (req, res) => {
         note('staff_bank_account_id', p.staff_bank_account_id, newStaffAccount);
         note('reference_number', p.reference_number, newRef);
         note('notes', p.notes, newNotes);
+        if (newSalaryMonth) {
+            const cur = await client.query(`SELECT to_char(salary_month, 'YYYY-MM') AS m FROM staff_payments_tracking WHERE staff_payment_id = $1`, [p.staff_payment_id]);
+            note('salary_month', cur.rows[0]?.m, newSalaryMonth.slice(0, 7));
+        }
         if (dateChanged) changes.payment_date = { from: oldDay, to: parsedDate.paymentDate };
         if (!Object.keys(changes).length) throw fail(400, 'Nothing was changed.');
 
@@ -2803,6 +2824,16 @@ exports.editStaffPayout = async (req, res) => {
             [p.staff_payment_id, newAmount, newMethod, newCompanyAccount, newStaffAccount, newRef, newNotes, dateChanged ? newPaidAt : null,
              req.user.user_id, actorName, trimmedReason]
         );
+
+        if (changes.salary_month) {
+            await client.query(`UPDATE staff_payments_tracking SET salary_month = $2::date WHERE staff_payment_id = $1`, [p.staff_payment_id, newSalaryMonth]);
+            // Bonuses / deductions / rounding entered on this payout move with it.
+            await client.query(
+                `UPDATE transactions SET salary_month = $2::date
+                 WHERE transaction_id IN (SELECT transaction_id FROM staff_payout_lines WHERE staff_payment_id = $1 AND voided_at IS NULL)`,
+                [p.staff_payment_id, newSalaryMonth]
+            );
+        }
 
         await client.query('COMMIT');
         result = { p, newAmount, newMethod, newRef, newNotes, newPaidAt, delta, earningsBefore, earningsAfter, changes, staffName: profileRes.rows[0].full_name };
@@ -2883,6 +2914,10 @@ exports.createStaffDeduction = async (req, res) => {
     if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error.replace('payment_date', 'date') });
     const entryAt = parsedDate.ledgerTimestamp; // null = now
 
+    let salaryMonth;
+    try { salaryMonth = toDbMonthOr(req.body.salary_month, date); }
+    catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
+
     const client = await db.pool.connect();
     try {
         await client.query('BEGIN');
@@ -2924,10 +2959,10 @@ exports.createStaffDeduction = async (req, res) => {
         );
 
         const insertTrans = await client.query(
-            `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-             VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()))
+            `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at, salary_month)
+             VALUES ($1, 'STAFF_DEDUCTION', $2, 'DEBIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()), $6::date)
              RETURNING transaction_id`,
-            [staff_profile_id, deductionAmount, trimmedReason, req.user.user_id, entryAt]
+            [staff_profile_id, deductionAmount, trimmedReason, req.user.user_id, entryAt, salaryMonth]
         );
         const transaction_id = insertTrans.rows[0].transaction_id;
 
@@ -3041,6 +3076,10 @@ exports.createStaffBonus = async (req, res) => {
     if (parsedDate.error) return res.status(400).json({ status: 'error', message: parsedDate.error.replace('payment_date', 'date') });
     const entryAt = parsedDate.ledgerTimestamp; // null = now
 
+    let salaryMonth;
+    try { salaryMonth = toDbMonthOr(req.body.salary_month, date); }
+    catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
+
     const client = await db.pool.connect();
     try {
         await client.query('BEGIN');
@@ -3080,10 +3119,10 @@ exports.createStaffBonus = async (req, res) => {
         );
 
         const insertTrans = await client.query(
-            `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at)
-             VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()))
+            `INSERT INTO transactions (staff_profile_id, category, amount, transaction_type, notes, created_by, verified_by, status, created_at, salary_month)
+             VALUES ($1, 'STAFF_BONUS', $2, 'CREDIT', $3, $4, $4, 'COMPLETED', COALESCE($5::timestamptz, NOW()), $6::date)
              RETURNING transaction_id`,
-            [staff_profile_id, bonusAmount, trimmedReason, req.user.user_id, entryAt]
+            [staff_profile_id, bonusAmount, trimmedReason, req.user.user_id, entryAt, salaryMonth]
         );
         const transaction_id = insertTrans.rows[0].transaction_id;
 
@@ -5169,7 +5208,7 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
             FROM staff_payments_tracking
             WHERE staff_profile_id = $1
               AND status IS DISTINCT FROM 'VOIDED'
-              AND EXTRACT(YEAR FROM paid_at) = $2 AND EXTRACT(MONTH FROM paid_at) = $3
+              AND COALESCE(salary_month, date_trunc('month', paid_at)::date) = make_date($2::int, $3::int, 1)
             ORDER BY paid_at
         `, [staff_profile_id, parseInt(year), parseInt(month)]);
 
@@ -5184,20 +5223,14 @@ exports.getStaffMonthlyEarnings = async (req, res) => {
                 FROM transactions
                 WHERE staff_profile_id = $1
                   AND category IN ('STAFF_BONUS', 'STAFF_DEDUCTION', 'STAFF_ADVANCE')
-                  AND (
-                      EXTRACT(YEAR  FROM created_at)::int < $2
-                   OR (EXTRACT(YEAR  FROM created_at)::int = $2 AND EXTRACT(MONTH FROM created_at)::int < $3)
-                  )
+                  AND COALESCE(salary_month, date_trunc('month', created_at)::date) < make_date($2::int, $3::int, 1)
             `, [staff_profile_id, parseInt(year), parseInt(month)]),
             db.query(`
                 SELECT COALESCE(SUM(amount_paid), 0) AS pre_payouts
                 FROM staff_payments_tracking
                 WHERE staff_profile_id = $1
                   AND status IS DISTINCT FROM 'VOIDED'
-                  AND (
-                      EXTRACT(YEAR  FROM paid_at)::int < $2
-                   OR (EXTRACT(YEAR  FROM paid_at)::int = $2 AND EXTRACT(MONTH FROM paid_at)::int < $3)
-                  )
+                  AND COALESCE(salary_month, date_trunc('month', paid_at)::date) < make_date($2::int, $3::int, 1)
             `, [staff_profile_id, parseInt(year), parseInt(month)]),
         ]);
 
@@ -5256,6 +5289,7 @@ exports.getSalarySheetLedger = async (req, res) => {
                 spt.voided_at,
                 spt.voided_by_name,
                 spt.void_reason,
+                to_char(spt.salary_month, 'YYYY-MM') AS salary_month,
                 sp.full_name AS staff_name,
                 sp.designation,
                 ba.account_nickname AS company_account,
@@ -5287,6 +5321,10 @@ exports.bulkStaffPayouts = async (req, res) => {
         return res.status(400).json({ status: 'error', message: parsedDate.error });
     }
     const ledgerTimestamp = parsedDate.ledgerTimestamp;
+
+    let salaryMonth;
+    try { salaryMonth = toDbMonth(req.body.salary_month); }
+    catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
 
     const bulkPaymentMethod = payment_method || 'BANK_TRANSFER';
     if (!_VALID_PAYOUT_METHODS.includes(bulkPaymentMethod)) {
@@ -5354,10 +5392,10 @@ exports.bulkStaffPayouts = async (req, res) => {
             const transaction_id = insertTrans.rows[0].transaction_id;
 
             const insertBulkPayment = await client.query(
-                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW())
+                `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, salary_month)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date)
                  RETURNING staff_payment_id`,
-                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, bulkPaymentMethod, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp]
+                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, bulkPaymentMethod, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, salaryMonth]
             );
             const bulkStaffPaymentId = insertBulkPayment.rows[0].staff_payment_id;
             await payoutDays.settleDaysOldestFirst(client, staff_profile_id, payoutAmount, bulkStaffPaymentId);

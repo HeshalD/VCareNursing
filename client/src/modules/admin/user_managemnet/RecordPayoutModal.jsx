@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Landmark, Loader2, X } from 'lucide-react';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
+import SalaryMonthSelect, { salaryMonthName, salaryMonthOptions } from '../../../components/common/SalaryMonthSelect';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const num = (v) => Number(v || 0);
@@ -90,7 +91,7 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
 );
 
 const ROUND_STEPS = [10, 50, 100, 500, 1000];
-const STEPS = [['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']];
+const STEPS = [['month', 'Salary month'], ['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']];
 const FRESH_ROUND = { kind: 'none', step: 100, exact: '' };
 
 /**
@@ -110,7 +111,8 @@ export default function RecordPayoutModal({
   can = { rates: false, bonus: false, deduction: false },
 }) {
   const [data, setData] = useState({ loading: true, error: '', days: [], paidDays: [], advances: [], carry: 0, earnings: 0, awaiting: 0 });
-  const [step, setStep] = useState('days');
+  const [step, setStep] = useState('month');
+  const [salaryMonth, setSalaryMonth] = useState('');
   const [selected, setSelected] = useState(() => new Set());
   const [lastClicked, setLastClicked] = useState(null);
   const [edits, setEdits] = useState({});               // attendance_id → new amount for that day
@@ -149,7 +151,7 @@ export default function RecordPayoutModal({
       setLastClicked(null); setEdits({}); setAssignRates({});
       setRateOpen(false); setPicked(new Set()); setLastPicked(null); setRateInput(''); setRateFuture(false); setRateMsg(''); setRateReason('');
       setIncludeCarry(true); setBonuses([]); setDeductions([]); setRound(FRESH_ROUND);
-      setStep('days'); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false); setConfirmRatesOpen(false); setRatesSaved('');
+      setStep('month'); setSalaryMonth(''); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false); setConfirmRatesOpen(false); setRatesSaved('');
     } catch (e) {
       setData(d => ({ ...d, loading: false, error: e?.message || 'Could not load the days.' }));
     }
@@ -343,7 +345,16 @@ export default function RecordPayoutModal({
   const removeLine = (setter, i) => setter(list => list.filter((_, idx) => idx !== i));
 
   // ── validation, navigation ──
-  const validate = (stage) => {
+  // Picking the month ticks the credited days up to the end of it; later days are left owed.
+  const pickMonth = (key) => {
+    setSalaryMonth(key); setError(''); setLastClicked(null);
+    setSelected(new Set(days.filter(d => d.status === 'CREDITED' && String(d.service_date).slice(0, 7) <= key).map(d => d.attendance_id)));
+  };
+  // `target` is the index of the step being entered (0 month, 1 days, 2 adjust, 3 pay, 4 submit).
+  const validate = (target) => {
+    if (!salaryMonth) return 'Choose which month this salary is for.';
+    const stage = target - 1;
+    if (stage < 1) return '';
     if (!selDays.length) return 'Tick at least one day to pay.';
     if (overBalance) return `The ticked days come to more than the outstanding balance (${rs(earningsAfterDays)}). Include the ${advanceTotal ? 'advance' : '“already paid” line'}, or pay fewer days.`;
     if (stage < 2) return '';
@@ -369,7 +380,7 @@ export default function RecordPayoutModal({
   };
 
   const submit = async () => {
-    const m = validate(3);
+    const m = validate(4);
     if (m) { setError(m); return; }
     setSubmitting(true); setError('');
     try {
@@ -388,13 +399,15 @@ export default function RecordPayoutModal({
         payment_date: pay.date,
         reference_number: pay.reference.trim() || null,
         notes: pay.notes.trim() || null,
+        salary_month: salaryMonth,
       });
       setDone({ total, n: selDays.length, date: pay.date, paymentId: res?.data?.staff_payment_id ?? null });
       setStep('done');
     } catch (e) {
       const msg = e?.message || 'Failed to record the payout.';
       setError(msg);
-      if (/day|balance|changed|already paid|reload/i.test(msg)) setStep('days');
+      if (/salary month|which month/i.test(msg)) setStep('month');
+      else if (/day|balance|changed|already paid|reload/i.test(msg)) setStep('days');
       else if (/reason|bonus|deduction|date|total must/i.test(msg)) setStep('adjust');
       bodyRef.current?.scrollTo?.({ top: 0 });
     } finally {
@@ -760,7 +773,7 @@ export default function RecordPayoutModal({
     <Card className="mt-6 flex flex-col items-center gap-2.5 px-6 py-14 text-center">
       <CheckCircle2 className="h-14 w-14 text-emerald-600" aria-hidden="true" />
       <div className="text-2xl font-bold text-slate-900">{rs(done.total)} paid</div>
-      <div className="max-w-md text-[13px] text-slate-500">{plural(done.n, 'day')} paid to {staffName || 'the staff member'} on {dLong(done.date)}. The salary sheet is generated but not sent.</div>
+      <div className="max-w-md text-[13px] text-slate-500">{plural(done.n, 'day')} paid to {staffName || 'the staff member'} on {dLong(done.date)} as {salaryMonthName(salaryMonth)} salary. The salary sheet is generated but not sent.</div>
       {sheet.msg && <div role="status" className="text-[13px] font-semibold text-slate-700">{sheet.msg}</div>}
       <div className="mt-2.5 flex gap-2">
         {onSendSheet && done.paymentId && <Btn disabled={sheet.busy} onClick={sendSheet}>{sheet.busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Send salary sheet</Btn>}
@@ -802,6 +815,16 @@ export default function RecordPayoutModal({
             <div className="flex items-center justify-center gap-2 py-24 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />Loading the days…</div>
           ) : data.error ? (
             <Card className="border-dashed p-10 text-center"><div className="font-semibold text-slate-700">{data.error}</div><Btn className="mt-3" onClick={reload}>Try again</Btn></Card>
+          ) : step === 'month' ? (
+            <Card className="p-6">
+              <div className="text-lg font-semibold text-slate-900">Which month is this salary for?</div>
+              <div className="mt-1 text-[13px] text-slate-500">This labels the payout. The payment date is chosen later and can be in another month.</div>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                {[...salaryMonthOptions()].reverse().map(k => (
+                  <Btn key={k} tone={salaryMonth === k ? 'primary' : undefined} aria-pressed={salaryMonth === k} onClick={() => pickMonth(k)}>{salaryMonthName(k)}</Btn>
+                ))}
+              </div>
+            </Card>
           ) : step === 'days' ? stepDays : step === 'adjust' ? stepAdjust : step === 'pay' ? stepPay : stepDone}
         </div>
 
@@ -815,13 +838,13 @@ export default function RecordPayoutModal({
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><Cap>Payout total</Cap>
+              <div><Cap>{salaryMonth ? `${salaryMonthName(salaryMonth)} salary · payout total` : 'Payout total'}</Cap>
                 <div className="flex flex-wrap items-baseline gap-3"><span className="text-2xl font-bold tabular-nums text-slate-900">{rs(total)}</span><span className="text-[13px] text-slate-500">{totalSub}</span></div></div>
               <div className="flex gap-2.5">
                 {idx > 0 && <Btn disabled={submitting} onClick={() => { setStep(order[idx - 1]); setError(''); }}>Back</Btn>}
-                <Btn tone="primary" className="min-w-[150px]" disabled={submitting || nSel === 0} onClick={() => (step === 'pay' ? submit() : goStep(order[idx + 1]))}>
+                <Btn tone="primary" className="min-w-[150px]" disabled={submitting || (step === 'month' ? !salaryMonth : nSel === 0)} onClick={() => (step === 'pay' ? submit() : goStep(order[idx + 1]))}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {submitting ? 'Recording…' : step === 'days' ? 'Next: Adjust' : step === 'adjust' ? 'Next: Pay' : 'Confirm payout'}
+                  {submitting ? 'Recording…' : step === 'month' ? 'Next: Choose days' : step === 'days' ? 'Next: Adjust' : step === 'adjust' ? 'Next: Pay' : 'Confirm payout'}
                 </Btn>
               </div>
             </div>

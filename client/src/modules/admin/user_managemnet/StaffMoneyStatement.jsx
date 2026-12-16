@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import { Btn, Drawer, FIELD } from './StaffPayoutsTab';
+import SalaryMonthSelect, { salaryMonthName, salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
 
 const num = (v) => Number(v || 0);
 const rs = (n) => `Rs. ${Math.abs(num(n)).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -47,7 +48,7 @@ function EntryDrawer({ entry, onClose, onEditEntry, onVoidEntry, onEditAdvance, 
   const onEdit = advance ? (entry.advance_id && onEditAdvance) : onEditEntry;
   const onVoid = advance ? (entry.advance_id && onVoidAdvance) : onVoidEntry;
   const [mode, setMode] = useState('view');
-  const [form, setForm] = useState({ amount: String(entry.amount), date: isoDay(entry.date), note: entry.note || '', reason: '', password: '' });
+  const [form, setForm] = useState({ amount: String(entry.amount), date: isoDay(entry.date), note: entry.note || '', month: entry.salary_month || salaryMonthOf(isoDay(entry.date)), reason: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setError(''); };
@@ -65,6 +66,7 @@ function EntryDrawer({ entry, onClose, onEditEntry, onVoidEntry, onEditAdvance, 
         if (Number(form.amount) !== entry.amount) changes.amount = Number(form.amount);
         if (form.date !== isoDay(entry.date)) changes.date = form.date;
         if (!advance && form.note.trim() !== (entry.note || '')) changes.note = form.note.trim();
+        if (form.month !== entry.salary_month) changes.salary_month = form.month;
         if (!advance) changes.password = form.password;
         await (advance ? onEdit(entry.advance_id, changes) : onEdit(entry.id, changes));
       }
@@ -95,6 +97,7 @@ function EntryDrawer({ entry, onClose, onEditEntry, onVoidEntry, onEditAdvance, 
     <Drawer open onClose={onClose} label={`${label} details`} title={`${label} · ${rs(entry.amount)}`} subtitle={fmtDate(entry.date)} footer={footer}>
       <div>
         <div>{entry.note || 'No note'}</div>
+        {entry.salary_month && <div className="text-[13px] font-semibold">{salaryMonthName(entry.salary_month)} salary</div>}
         <div className="text-[13px] text-slate-500">Added by {entry.by || 'not recorded'}</div>
         {entry.edited_at && <div className="text-[13px] text-amber-700">Edited by {entry.edited_by || 'unknown'} on {fmtDate(entry.edited_at)}: {entry.edit_reason}{entry.original_amount !== null && ` (was ${rs(entry.original_amount)})`}</div>}
         {entry.from_payout && <div className="text-[13px] text-slate-500">Entered on the payout of {fmtDate(entry.from_payout.paid_at)}. That payout’s amount stays as it is; only the balance changes.</div>}
@@ -103,6 +106,7 @@ function EntryDrawer({ entry, onClose, onEditEntry, onVoidEntry, onEditAdvance, 
       {mode === 'edit' && (
         <>
           <Field label="Amount (LKR)"><input type="number" min="0.01" step="0.01" data-autofocus onWheel={(e) => e.target.blur()} value={form.amount} onChange={set('amount')} className={FIELD} /></Field>
+          <Field label="Salary month"><SalaryMonthSelect value={form.month} onChange={(v) => { setForm((f) => ({ ...f, month: v })); setError(''); }} className={FIELD} /></Field>
           <Field label="Date"><DateInput value={form.date} max={todayISO()} onChange={set('date')} className={FIELD} /></Field>
           {!advance && <Field label="Note"><input type="text" value={form.note} onChange={set('note')} className={FIELD} /></Field>}
         </>
@@ -157,6 +161,12 @@ export default function StaffMoneyStatement({ load, refreshKey, onOpenPayout, on
           {t.unexplained !== 0 && <div className="text-amber-700"><Line label="Not explained by any record" value={t.unexplained} sign={t.unexplained > 0 ? '+' : ''} /></div>}
           <Line label={t.balance < 0 ? 'Staff owes the company' : 'Still owed to staff'} value={t.balance} strong />
         </div>
+        {data.paid_by_month?.length > 0 && (
+          <details className="mt-3 max-w-md" open>
+            <summary className="cursor-pointer text-[13px] font-semibold text-blue-600">Paid out by salary month</summary>
+            {data.paid_by_month.map((m) => <Line key={m.month} label={`${salaryMonthName(m.month)} salary`} value={m.amount} />)}
+          </details>
+        )}
         {data.months.length > 0 && (
           <details className="mt-3 max-w-md">
             <summary className="cursor-pointer text-[13px] font-semibold text-blue-600">Salary earned by month</summary>
@@ -186,6 +196,7 @@ export default function StaffMoneyStatement({ load, refreshKey, onOpenPayout, on
               <div className="w-24 shrink-0 tabular-nums">{fmtDate(e.date)}</div>
               <div className="min-w-0 flex-1">
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${e.voided ? 'bg-slate-200 text-slate-600' : type.cls}`}>{e.voided ? 'Voided payout' : type.label}</span>
+                {e.salary_month && <span className="ml-2 rounded-full border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-600">{salaryMonthName(e.salary_month, 'short')} salary</span>}
                 {e.note && <span className="ml-2 break-words">{e.note}</span>}
                 {e.edited_at && <span className="ml-2 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700">Edited</span>}
                 <div className="mt-1 text-[13px] text-slate-500">
