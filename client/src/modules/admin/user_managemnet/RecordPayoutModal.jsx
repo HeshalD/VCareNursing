@@ -1,5 +1,6 @@
 // Record payout — a 3-step wizard: Choose days → Adjust (optional) → Pay.
-// Step 1 ticks the days to pay on a calendar (only ticked days are paid, the rest stay owed).
+// Step 1 picks the salary month this payout is labelled with, then ticks the days to pay on a calendar
+// (only ticked days are paid, the rest stay owed).
 // Step 2 is optional: change daily rates (several rates in one payout), bonuses, deductions, rounding.
 // Step 3 takes the payment details and shows a summary. Everything is sent in one request
 // (POST /staff/:id/payouts/by-days) and commits together.
@@ -8,7 +9,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Landmark, Loader2, X } from 'lucide-react';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
-import SalaryMonthSelect, { salaryMonthName, salaryMonthOptions } from '../../../components/common/SalaryMonthSelect';
+import SalaryMonthSelect, { currentSalaryMonth, salaryMonthName } from '../../../components/common/SalaryMonthSelect';
+import PayoutMonthFinance from './PayoutMonthFinance';
+import { Dialog } from './payoutUi';
+import { useFocusTrap } from './payoutFormat';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const num = (v) => Number(v || 0);
@@ -91,7 +95,7 @@ const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
 );
 
 const ROUND_STEPS = [10, 50, 100, 500, 1000];
-const STEPS = [['month', 'Salary month'], ['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']];
+const STEPS = [['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']];
 const FRESH_ROUND = { kind: 'none', step: 100, exact: '' };
 
 /**
@@ -108,11 +112,19 @@ const FRESH_ROUND = { kind: 'none', step: 100, exact: '' };
 export default function RecordPayoutModal({
   open, onClose, staffName = '', staffCode = '', loadDays, onSubmit, onSendSheet = null, onSaveRates = null,
   companyBankAccounts = [], bankAccounts = [], onAddBankAccount = null,
-  can = { rates: false, bonus: false, deduction: false },
+  can = { rates: false, bonus: false, deduction: false }, loadStatement = null,
 }) {
   const [data, setData] = useState({ loading: true, error: '', days: [], paidDays: [], advances: [], carry: 0, earnings: 0, awaiting: 0 });
-  const [step, setStep] = useState('month');
-  const [salaryMonth, setSalaryMonth] = useState('');
+  const [step, setStep] = useState('days');
+  const [salaryMonth, setSalaryMonth] = useState(currentSalaryMonth);
+  const [statement, setStatement] = useState({ loading: true, data: null, error: '' });
+  // The month's figures. A failure here never blocks recording a payout.
+  const refreshStatement = () => {
+    if (!loadStatement) return;
+    loadStatement()
+      .then(d => setStatement({ loading: false, data: d, error: '' }))
+      .catch(e => setStatement({ loading: false, data: null, error: e?.message || 'Could not load the month’s figures.' }));
+  };
   const [selected, setSelected] = useState(() => new Set());
   const [lastClicked, setLastClicked] = useState(null);
   const [edits, setEdits] = useState({});               // attendance_id → new amount for that day
@@ -128,7 +140,8 @@ export default function RecordPayoutModal({
   const [bonuses, setBonuses] = useState([]);
   const [deductions, setDeductions] = useState([]);
   const [round, setRound] = useState(FRESH_ROUND);
-  const [pay, setPay] = useState({ date: todayISO(), method: 'BANK_TRANSFER', companyId: '', staffId: '', reference: '', notes: '' });
+  const freshPay = () => ({ date: todayISO(), method: 'BANK_TRANSFER', companyId: companyBankAccounts.length === 1 ? companyBankAccounts[0].account_id : '', staffId: bankAccounts.length === 1 ? bankAccounts[0].staff_bank_account_id : '', reference: '', notes: '' });
+  const [pay, setPay] = useState(freshPay);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -137,11 +150,16 @@ export default function RecordPayoutModal({
   const [ratesSaved, setRatesSaved] = useState('');
   const [done, setDone] = useState(null);               // { total, n, date, paymentId }
   const [sheet, setSheet] = useState({ busy: false, msg: '' });
-  const bodyRef = useRef(null);
+  const overlayRef = useRef(null);
   const dialogRef = useRef(null);
 
   const reload = useCallback(async () => {
     setData(d => ({ ...d, loading: true, error: '' }));
+    // The month figures and the payment details start fresh too, so "Record another payout" never
+    // shows the figures or the details of the last payout.
+    setStatement(s => ({ ...s, loading: true }));
+    refreshStatement();
+    setPay(freshPay());
     try {
       const res = await loadDays();
       const days = res?.days || [];
@@ -151,17 +169,16 @@ export default function RecordPayoutModal({
       setLastClicked(null); setEdits({}); setAssignRates({});
       setRateOpen(false); setPicked(new Set()); setLastPicked(null); setRateInput(''); setRateFuture(false); setRateMsg(''); setRateReason('');
       setIncludeCarry(true); setBonuses([]); setDeductions([]); setRound(FRESH_ROUND);
-      setStep('month'); setSalaryMonth(''); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false); setConfirmRatesOpen(false); setRatesSaved('');
+      setStep('days'); setSalaryMonth(currentSalaryMonth()); setError(''); setDone(null); setSheet({ busy: false, msg: '' }); setDiscardOpen(false); setConfirmRatesOpen(false); setRatesSaved('');
     } catch (e) {
       setData(d => ({ ...d, loading: false, error: e?.message || 'Could not load the days.' }));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadDays]);
 
   useEffect(() => {
     if (!open) return;
-    setPay({ date: todayISO(), method: 'BANK_TRANSFER', companyId: companyBankAccounts.length === 1 ? companyBankAccounts[0].account_id : '', staffId: bankAccounts.length === 1 ? bankAccounts[0].staff_bank_account_id : '', reference: '', notes: '' });
     reload();
-    setTimeout(() => dialogRef.current?.focus(), 0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -224,7 +241,6 @@ export default function RecordPayoutModal({
   const earningsAfterDays = r2(data.earnings + creditAdj);
   const overBalance = r2(daysTotal + carryIncl) > earningsAfterDays + 0.009;
   const unticked = sortedDays.filter(d => !selected.has(d.attendance_id));
-  const outstandingAfter = Math.max(r2(earningsAfterDays + bonusTotal - deductionTotal + rounding - total), 0);
 
   const dirty = useMemo(() => {
     const init = days.filter(d => d.status === 'CREDITED').map(d => d.attendance_id).sort().join('|');
@@ -238,15 +254,8 @@ export default function RecordPayoutModal({
     if (step !== 'done' && dirty) setDiscardOpen(true); else onClose();
   }, [submitting, step, dirty, onClose]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      if (confirmRatesOpen) { if (!savingRates) setConfirmRatesOpen(false); } else if (discardOpen) setDiscardOpen(false); else requestClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, discardOpen, confirmRatesOpen, savingRates, requestClose]);
+  // Focus moves in, Tab stays inside, Escape asks to close. The two small dialogs on top own their own keys.
+  useFocusTrap(dialogRef, open, { onEscape: requestClose });
 
   // ── step 1 actions ──
   const setMany = (ids, on) => { setSelected(prev => { const n = new Set(prev); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n; }); setError(''); };
@@ -314,6 +323,11 @@ export default function RecordPayoutModal({
     if (!rateReason.trim()) { setError('Enter a reason for the rate change.'); return; }
     setError(''); setConfirmRatesOpen(true);
   };
+  // The small "Save rates without paying" link: open the rate panel with its reason box if the reason is missing.
+  const saveWithoutPaying = () => {
+    if (!rateReason.trim()) { setRateOpen(true); setError('Enter a reason for the rate change.'); return; }
+    askSaveRates();
+  };
   const saveRates = async () => {
     setSavingRates(true); setError('');
     const savedIds = creditedChanged.map(d => d.attendance_id);
@@ -324,6 +338,7 @@ export default function RecordPayoutModal({
         reason: rateReason.trim(),
       });
       // Reload the days so the new amounts become the current rates; keep everything else as it is.
+      refreshStatement();
       const res = await loadDays();
       const fresh = res?.days || [];
       const ids = new Set(fresh.map(d => d.attendance_id));
@@ -345,15 +360,14 @@ export default function RecordPayoutModal({
   const removeLine = (setter, i) => setter(list => list.filter((_, idx) => idx !== i));
 
   // ── validation, navigation ──
-  // Picking the month ticks the credited days up to the end of it; later days are left owed.
+  // "Tick credited days up to the end of {month}": the later days are left owed.
   const pickMonth = (key) => {
     setSalaryMonth(key); setError(''); setLastClicked(null);
     setSelected(new Set(days.filter(d => d.status === 'CREDITED' && String(d.service_date).slice(0, 7) <= key).map(d => d.attendance_id)));
   };
-  // `target` is the index of the step being entered (0 month, 1 days, 2 adjust, 3 pay, 4 submit).
-  const validate = (target) => {
+  // `stage` is the index of the step being entered (0 days, 1 adjust, 2 pay, 3 submit).
+  const validate = (stage) => {
     if (!salaryMonth) return 'Choose which month this salary is for.';
-    const stage = target - 1;
     if (stage < 1) return '';
     if (!selDays.length) return 'Tick at least one day to pay.';
     if (overBalance) return `The ticked days come to more than the outstanding balance (${rs(earningsAfterDays)}). Include the ${advanceTotal ? 'advance' : '“already paid” line'}, or pay fewer days.`;
@@ -366,6 +380,8 @@ export default function RecordPayoutModal({
     if (stage < 3) return '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(pay.date || '') || pay.date > todayISO()) return 'Enter a payment date that is not in the future.';
     if (pay.method === 'BANK_TRANSFER' && !pay.companyId) return 'Choose the company account the transfer is paid from.';
+    // With two or more accounts the money has to go to one of them; with one it is chosen for you.
+    if (pay.method === 'BANK_TRANSFER' && bankAccounts.length >= 2 && !pay.staffId) return 'Choose the staff account the money is paid to.';
     return '';
   };
   const order = STEPS.map(s => s[0]);
@@ -376,11 +392,11 @@ export default function RecordPayoutModal({
       for (let k = idx + 1; k <= ti; k += 1) { const m = validate(k); if (m) { setError(m); return; } }
     }
     setStep(to); setError('');
-    bodyRef.current?.scrollTo?.({ top: 0 });
+    overlayRef.current?.scrollTo?.({ top: 0 });
   };
 
   const submit = async () => {
-    const m = validate(4);
+    const m = validate(3);
     if (m) { setError(m); return; }
     setSubmitting(true); setError('');
     try {
@@ -395,21 +411,20 @@ export default function RecordPayoutModal({
         expected_amount: total,
         payment_method: pay.method,
         company_bank_account_id: pay.method === 'CASH' ? null : pay.companyId || null,
-        staff_bank_account_id: pay.staffId || null,
+        staff_bank_account_id: pay.method === 'CASH' ? null : pay.staffId || null,
         payment_date: pay.date,
         reference_number: pay.reference.trim() || null,
         notes: pay.notes.trim() || null,
         salary_month: salaryMonth,
       });
-      setDone({ total, n: selDays.length, date: pay.date, paymentId: res?.data?.staff_payment_id ?? null });
+      setDone({ total, n: selDays.length, date: pay.date, month: salaryMonth, paymentId: res?.data?.staff_payment_id ?? null });
       setStep('done');
     } catch (e) {
       const msg = e?.message || 'Failed to record the payout.';
       setError(msg);
-      if (/salary month|which month/i.test(msg)) setStep('month');
-      else if (/day|balance|changed|already paid|reload/i.test(msg)) setStep('days');
+      if (/salary month|which month|day|balance|changed|already paid|reload/i.test(msg)) setStep('days');
       else if (/reason|bonus|deduction|date|total must/i.test(msg)) setStep('adjust');
-      bodyRef.current?.scrollTo?.({ top: 0 });
+      overlayRef.current?.scrollTo?.({ top: 0 });
     } finally {
       setSubmitting(false);
     }
@@ -427,7 +442,7 @@ export default function RecordPayoutModal({
   const noStaffBank = bankAccounts.length === 0;
   const companyAccounts = companyBankAccounts.filter(a => !a.is_petty_cash);
   const nSel = selDays.length;
-  const totalSub = `${advanceIncl ? `${fmtNum(daysTotal)} − ${fmtNum(advanceIncl)} advance · ` : ''}${plural(nSel, 'day')}${unticked.length ? ` · ${unticked.length} left owed` : ' · nothing left owed'} · outstanding ${rs(outstandingAfter)} after`;
+  const totalSub = `${plural(nSel, 'day')} · ${unticked.length ? `${unticked.length} left owed` : 'nothing left owed'} · ${salaryMonthName(salaryMonth, 'short')} salary`;
   const creditedCount = days.filter(d => d.status === 'CREDITED').length;
   const undecidedCount = days.length - creditedCount;
   const todayIso = todayISO();
@@ -514,6 +529,16 @@ export default function RecordPayoutModal({
   // ── step bodies ──
   const stepDays = (
     <>
+      <Card className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-[18px] py-3.5">
+        <div>
+          <div className="text-sm font-semibold text-slate-900">Which month’s salary is this payout for?</div>
+          <div className="text-[13px] text-slate-500">Separate from the payment date. It decides which month the payout counts against.</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SalaryMonthSelect id="rp-salary-month" value={salaryMonth} onChange={(v) => { setSalaryMonth(v); setError(''); }} className="h-9 min-w-[170px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900" />
+          <Btn tone="ghost" small disabled={!days.length} onClick={() => pickMonth(salaryMonth)}>Tick credited days up to end of {salaryMonthName(salaryMonth)}</Btn>
+        </div>
+      </Card>
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <div className="text-base font-semibold text-slate-900">Which days are you paying?</div>
@@ -597,7 +622,10 @@ export default function RecordPayoutModal({
         <Card className="px-4 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div><div className="text-[15px] font-semibold text-slate-900">Change the daily rate</div><div className="text-[13px] text-slate-500">{rateSub}</div></div>
-            <Btn small onClick={() => { setRateOpen(o => !o); setRateMsg(''); }}>{rateOpen ? 'Close' : changedDays.length ? 'Edit rates' : 'Change rates'}</Btn>
+            <div className="flex items-center gap-2">
+              {hasSavableRates && <Btn tone="ghost" small onClick={saveWithoutPaying}>Save rates without paying</Btn>}
+              <Btn small onClick={() => { setRateOpen(o => !o); setRateMsg(''); }}>{rateOpen ? 'Close' : changedDays.length ? 'Edit rates' : 'Change rates'}</Btn>
+            </div>
           </div>
           {rateOpen && (
             <div className="mt-3.5 flex flex-col gap-3.5">
@@ -695,7 +723,7 @@ export default function RecordPayoutModal({
     </>
   );
 
-  const summaryLines = [{ k: `Days (${nSel}) at the original rates`, v: rs(baseTotal), cls: 'text-slate-700' }];
+  const summaryLines = [{ k: 'Salary month', v: salaryMonthName(salaryMonth), cls: 'font-semibold text-slate-900' }, { k: `Days (${nSel}) at the original rates`, v: rs(baseTotal), cls: 'text-slate-700' }];
   if (daysTotal !== baseTotal) summaryLines.push({ k: `Rate change on ${plural(selDays.filter(isChanged).length, 'day')}`, v: signedRs(r2(daysTotal - baseTotal)), cls: 'text-amber-800' });
   if (assignChanges.length) summaryLines.push({ k: `Future rate updated on ${plural(assignChanges.length, 'booking')}`, v: '', cls: 'text-amber-800' });
   if (advanceIncl) summaryLines.push({ k: `Advance given ${advanceGiven}`, v: signedRs(-advanceIncl), cls: 'text-violet-700' });
@@ -723,14 +751,14 @@ export default function RecordPayoutModal({
                 : <AccountCards items={companyAccounts} selected={pay.companyId} idKey="account_id" labelFn={companyLabel} onSelect={(id) => { setPay(p => ({ ...p, companyId: id })); setError(''); }} />}
             </div>
           )}
-          <div>
+          {pay.method !== 'CASH' && <div>
             <div className="mb-1 text-xs font-semibold text-slate-600">Pay to (staff account)</div>
             {noStaffBank ? (
               <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-500">This staff member has no bank account.
                 {onAddBankAccount && <Btn small onClick={() => { onClose(); onAddBankAccount(); }}><Landmark className="h-4 w-4" aria-hidden="true" />Add bank account</Btn>}
               </div>
             ) : <AccountCards items={bankAccounts} selected={pay.staffId} idKey="staff_bank_account_id" labelFn={staffLabel} onSelect={(id) => setPay(p => ({ ...p, staffId: id }))} />}
-          </div>
+          </div>}
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div><Label htmlFor="pay-ref">Reference (optional)</Label><input id="pay-ref" type="text" value={pay.reference} onChange={(e) => setPay(p => ({ ...p, reference: e.target.value }))} placeholder="TRF or receipt number" className={FIELD} /></div>
             <div><Label htmlFor="pay-notes">Notes (optional)</Label><input id="pay-notes" type="text" value={pay.notes} onChange={(e) => setPay(p => ({ ...p, notes: e.target.value }))} placeholder="Anything worth remembering" className={FIELD} /></div>
@@ -773,22 +801,23 @@ export default function RecordPayoutModal({
     <Card className="mt-6 flex flex-col items-center gap-2.5 px-6 py-14 text-center">
       <CheckCircle2 className="h-14 w-14 text-emerald-600" aria-hidden="true" />
       <div className="text-2xl font-bold text-slate-900">{rs(done.total)} paid</div>
-      <div className="max-w-md text-[13px] text-slate-500">{plural(done.n, 'day')} paid to {staffName || 'the staff member'} on {dLong(done.date)} as {salaryMonthName(salaryMonth)} salary. The salary sheet is generated but not sent.</div>
+      <div className="max-w-md text-[13px] text-slate-500">{plural(done.n, 'day')} paid to {staffName || 'the staff member'} on {dLong(done.date)} as {salaryMonthName(done.month)} salary. The salary sheet is generated but not sent.</div>
       {sheet.msg && <div role="status" className="text-[13px] font-semibold text-slate-700">{sheet.msg}</div>}
-      <div className="mt-2.5 flex gap-2">
+      <div className="mt-2.5 flex flex-wrap justify-center gap-2">
         {onSendSheet && done.paymentId && <Btn disabled={sheet.busy} onClick={sendSheet}>{sheet.busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}Send salary sheet</Btn>}
-        <Btn onClick={onClose}>Close</Btn>
-        <Btn tone="primary" onClick={reload}>Record another payout</Btn>
+        <Btn onClick={reload}>Record another payout</Btn>
+        <Btn tone="primary" onClick={onClose}>Back to payouts</Btn>
       </div>
     </Card>
   );
 
   return (
     <>
-      <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 z-40 bg-slate-900/40" onClick={requestClose} />
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Record payout" className="fixed inset-x-3 inset-y-3 z-50 mx-auto flex max-w-[1100px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xl outline-none sm:inset-y-6">
+      {/* The whole window scrolls as one; the header and footer stick to the top and bottom of the screen. */}
+      <div ref={overlayRef} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 px-3" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Record payout" className="mx-auto my-3 flex min-h-[calc(100vh-1.5rem)] max-w-[1100px] flex-col rounded-xl border border-slate-200 bg-slate-50 shadow-2xl outline-none sm:my-6 sm:min-h-[calc(100vh-3rem)]">
         {/* header + step bar */}
-        <div className="border-b border-slate-200 bg-white px-6 pb-3.5 pt-4">
+        <div className="sticky top-0 z-20 rounded-t-xl border-b border-slate-200 bg-white px-6 pb-3.5 pt-4">
           <div className="flex items-center justify-between gap-3">
             <div><div className="text-lg font-semibold text-slate-900">Record payout</div><div className="text-[13px] text-slate-500">{[staffName, staffCode].filter(Boolean).join(' · ')}</div></div>
             <Btn onClick={requestClose}><X className="h-4 w-4" aria-hidden="true" />Close</Btn>
@@ -810,27 +839,21 @@ export default function RecordPayoutModal({
         </div>
 
         {/* body */}
-        <div ref={bodyRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5 text-sm text-slate-700">
+        <div className="flex flex-1 flex-col gap-4 px-6 py-5 text-sm text-slate-700">
+          {loadStatement && !data.loading && !data.error && step !== 'done' && (
+            <PayoutMonthFinance month={salaryMonth} statement={statement} balance={data.earnings}
+              pending={{ dayChanges: r2(earningsAfterDays - data.earnings), bonus: bonusTotal, deduction: deductionTotal, rounding, total, after: r2(earningsAfterDays + bonusTotal - deductionTotal + rounding - total) }} />
+          )}
           {data.loading ? (
             <div className="flex items-center justify-center gap-2 py-24 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />Loading the days…</div>
           ) : data.error ? (
             <Card className="border-dashed p-10 text-center"><div className="font-semibold text-slate-700">{data.error}</div><Btn className="mt-3" onClick={reload}>Try again</Btn></Card>
-          ) : step === 'month' ? (
-            <Card className="p-6">
-              <div className="text-lg font-semibold text-slate-900">Which month is this salary for?</div>
-              <div className="mt-1 text-[13px] text-slate-500">This labels the payout. The payment date is chosen later and can be in another month.</div>
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                {[...salaryMonthOptions()].reverse().map(k => (
-                  <Btn key={k} tone={salaryMonth === k ? 'primary' : undefined} aria-pressed={salaryMonth === k} onClick={() => pickMonth(k)}>{salaryMonthName(k)}</Btn>
-                ))}
-              </div>
-            </Card>
           ) : step === 'days' ? stepDays : step === 'adjust' ? stepAdjust : step === 'pay' ? stepPay : stepDone}
         </div>
 
         {/* footer */}
         {!data.loading && !data.error && step !== 'done' && (
-          <div className="border-t border-slate-200 bg-white px-6 py-3">
+          <div className="sticky bottom-0 z-20 rounded-b-xl border-t border-slate-200 bg-white px-6 py-3 shadow-[0_-6px_16px_rgba(15,23,42,0.06)]">
             {error && (
               <div role="alert" className="mb-2.5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-semibold text-red-700">
                 <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" /><span className="flex-1">{error}</span>
@@ -838,46 +861,47 @@ export default function RecordPayoutModal({
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><Cap>{salaryMonth ? `${salaryMonthName(salaryMonth)} salary · payout total` : 'Payout total'}</Cap>
+              <div><Cap>Payout total</Cap>
                 <div className="flex flex-wrap items-baseline gap-3"><span className="text-2xl font-bold tabular-nums text-slate-900">{rs(total)}</span><span className="text-[13px] text-slate-500">{totalSub}</span></div></div>
               <div className="flex gap-2.5">
                 {idx > 0 && <Btn disabled={submitting} onClick={() => { setStep(order[idx - 1]); setError(''); }}>Back</Btn>}
-                <Btn tone="primary" className="min-w-[150px]" disabled={submitting || (step === 'month' ? !salaryMonth : nSel === 0)} onClick={() => (step === 'pay' ? submit() : goStep(order[idx + 1]))}>
+                <Btn tone="primary" className="min-w-[150px]" disabled={submitting || nSel === 0} onClick={() => (step === 'pay' ? submit() : goStep(order[idx + 1]))}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {submitting ? 'Recording…' : step === 'month' ? 'Next: Choose days' : step === 'days' ? 'Next: Adjust' : step === 'adjust' ? 'Next: Pay' : 'Confirm payout'}
+                  {submitting ? 'Recording…' : step === 'days' ? 'Next: Adjust' : step === 'adjust' ? 'Next: Pay' : 'Confirm payout'}
                 </Btn>
               </div>
             </div>
           </div>
         )}
       </div>
+      </div>
 
       {confirmRatesOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4">
-          <div role="dialog" aria-modal="true" aria-label="Confirm rate changes" className="w-full max-w-[480px] rounded-xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <div className="text-lg font-semibold text-slate-900">Confirm these rate changes?</div>
-            <div className="mt-1 text-[13px] text-slate-500">They are saved right away and no payout is recorded. You can still pay afterwards.</div>
+        <Dialog label="Save rates without paying" width={480} onClose={() => { if (!savingRates) setConfirmRatesOpen(false); }}>
+          <div>
+            <div className="text-lg font-semibold text-slate-900">Save these rates now?</div>
+            <div className="mt-1 text-[13px] text-slate-500">Nothing is paid. The rate changes are saved to the days straight away, and you can pay later.</div>
             <ul className="mt-3 space-y-1 rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700">
               {appliedGroups.filter(g => g.list.some(d => d.status === 'CREDITED')).map(g => <li key={g.rate}><b className="tabular-nums">{rs(g.rate)}</b> per day · {plural(g.list.filter(d => d.status === 'CREDITED').length, 'day')} <span className="text-slate-500">({runs(g.list.filter(d => d.status === 'CREDITED')).map(x => `${rangeLabel(x.from, x.to)}${bookingCodes.length > 1 ? ` ${x.bk}` : ''}`).join(', ')})</span></li>)}
               {futureChanges.map(f => <li key={f.id}>Future days for <b>{f.bk}</b> will use <b className="tabular-nums">{rs(f.rate)}</b></li>)}
               <li className="text-slate-500">Reason: {rateReason}</li>
             </ul>
             <div className="mt-4 flex justify-end gap-2">
-              <Btn disabled={savingRates} onClick={() => setConfirmRatesOpen(false)}>Cancel</Btn>
-              <Btn tone="primary" disabled={savingRates} onClick={saveRates}>{savingRates && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{savingRates ? 'Saving…' : 'Yes, confirm changes'}</Btn>
+              <Btn disabled={savingRates} onClick={() => setConfirmRatesOpen(false)}>Not yet</Btn>
+              <Btn tone="primary" disabled={savingRates} onClick={saveRates}>{savingRates && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{savingRates ? 'Saving…' : 'Save rates'}</Btn>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {discardOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4">
-          <div role="dialog" aria-modal="true" aria-label="Discard changes" className="w-full max-w-[440px] rounded-xl border border-slate-200 bg-white p-5 shadow-2xl">
+        <Dialog label="Discard changes" width={440} onClose={() => setDiscardOpen(false)}>
+          <div>
             <div className="text-lg font-semibold text-slate-900">Discard changes?</div>
             <div className="mt-1 text-[13px] text-slate-500">Your ticked days, adjustments and payment details have not been saved.</div>
             <div className="mt-4 flex justify-end gap-2"><Btn onClick={() => setDiscardOpen(false)}>Keep editing</Btn><Btn tone="danger" onClick={() => { setDiscardOpen(false); onClose(); }}>Discard</Btn></div>
           </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

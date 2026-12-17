@@ -5,6 +5,7 @@ const { pool } = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
 const { toDbMonth, toDbMonthOr } = require('../services/salaryMonth');
 const { parsePaymentDate } = require('../utils/paymentDate');
+const { resolveBankAccountId } = require('../utils/pettyCash');
 const { sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected } = require('../utils/metaWhatsapp');
 const { sendStaffAdvanceApprovedSms, sendStaffAdvanceRejectedSms } = require('../utils/sms');
 
@@ -150,8 +151,26 @@ const requestAdvance = async (req, res) => {
 
 // POST /api/staff-wallet/approve-advance/:advanceId
 // Admin approves an advance — debits the wallet
+// How an advance is paid. The account is stamped on the money-out ledger row, which is what takes
+// the amount off that account's balance. Cash comes out of petty cash.
+async function advancePayment(body) {
+  const fail = (message) => Object.assign(new Error(message), { httpStatus: 400 });
+  const method = body?.payment_method;
+  if (!['BANK_TRANSFER', 'CHEQUE', 'CASH'].includes(method)) throw fail('Choose how the advance is paid.');
+  const chosen = method === 'CASH' ? null : body.company_bank_account_id || null;
+  if (method === 'BANK_TRANSFER' && !chosen) throw fail('Choose the company account the advance is paid from.');
+  if (chosen) {
+    const acc = await pool.query('SELECT 1 FROM bank_accounts WHERE account_id = $1 AND is_active IS NOT FALSE', [chosen]);
+    if (!acc.rows.length) throw fail('Company account not found.');
+  }
+  return { method, accountId: await resolveBankAccountId(method, chosen) };
+}
+
 const approveAdvance = async (req, res) => {
   const { advanceId } = req.params;
+  let payment;
+  try { payment = await advancePayment(req.body); }
+  catch (e) { return res.status(e.httpStatus || 500).json({ status: 'error', message: e.message }); }
   const client = await pool.connect();
 
   try {
@@ -214,14 +233,16 @@ const approveAdvance = async (req, res) => {
     await client.query(
       `INSERT INTO transactions
         (staff_profile_id, category, transaction_type, amount, status, notes,
-         reference_number, created_by, verified_by, created_at)
-       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, NOW())`,
+         reference_number, created_by, verified_by, created_at, payment_method, bank_account_id)
+       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, NOW(), $6, $7)`,
       [
         advance.staff_profile_id,
         advance.amount_requested,
         `Salary advance approved by ${reviewerName}`,
         advance.advance_id,
         req.user.user_id,
+        payment.method,
+        payment.accountId,
       ]
     );
 
@@ -625,6 +646,10 @@ const giveOverAdvance = async (req, res) => {
   try { salaryMonth = toDbMonthOr(req.body.salary_month, req.body.date); }
   catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
 
+  let payment;
+  try { payment = await advancePayment(req.body); }
+  catch (e) { return res.status(e.httpStatus || 500).json({ status: 'error', message: e.message }); }
+
   const client = await pool.connect();
   try {
     const userRes = await pool.query('SELECT password_hash FROM users WHERE user_id = $1', [req.user.user_id]);
@@ -684,8 +709,8 @@ const giveOverAdvance = async (req, res) => {
     await client.query(
       `INSERT INTO transactions
         (staff_profile_id, category, transaction_type, amount, status, notes,
-         reference_number, created_by, verified_by, created_at, salary_month)
-       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, COALESCE($6::timestamptz, NOW()), $7::date)`,
+         reference_number, created_by, verified_by, created_at, salary_month, payment_method, bank_account_id)
+       VALUES ($1, 'STAFF_ADVANCE', 'DEBIT', $2, 'COMPLETED', $3, $4, $5, $5, COALESCE($6::timestamptz, NOW()), $7::date, $8, $9)`,
       [
         staffProfileId,
         advanceAmount,
@@ -694,6 +719,8 @@ const giveOverAdvance = async (req, res) => {
         req.user.user_id,
         entryAt,
         salaryMonth,
+        payment.method,
+        payment.accountId,
       ]
     );
 
@@ -796,7 +823,12 @@ const correctAdvance = async (req, res) => {
     try { newMonth = toDbMonth(req.body.salary_month); }
     catch (e) { return res.status(400).json({ status: 'error', message: e.message }); }
   }
-  if (!hasAmount && !hasDate && !newMonth) {
+  let newPayment = null;
+  if (req.body?.payment_method) {
+    try { newPayment = await advancePayment(req.body); }
+    catch (e) { return res.status(e.httpStatus || 500).json({ status: 'error', message: e.message }); }
+  }
+  if (!hasAmount && !hasDate && !newMonth && !newPayment) {
     return res.status(400).json({ status: 'error', message: 'Change the amount, date or salary month.' });
   }
   let newAmount = null;
@@ -841,7 +873,7 @@ const correctAdvance = async (req, res) => {
     const oldDate = oldDateRes.rows[0]?.d || null;
     const dateChanged = hasDate && String(date) !== oldDate;
 
-    if (delta === 0 && !dateChanged && !newMonth) {
+    if (delta === 0 && !dateChanged && !newMonth && !newPayment) {
       await client.query('ROLLBACK');
       return res.status(400).json({ status: 'error', message: 'Nothing changed.' });
     }
@@ -895,6 +927,10 @@ const correctAdvance = async (req, res) => {
     if (newMonth) {
       txParams.push(newMonth);
       txSets.push(`salary_month = $${txParams.length}::date`);
+    }
+    if (newPayment) {
+      txParams.push(newPayment.method, newPayment.accountId);
+      txSets.push(`payment_method = $${txParams.length - 1}`, `bank_account_id = $${txParams.length}`);
     }
     txParams.push(req.user.user_id, actorName, trimmedReason);
     const n = txParams.length;

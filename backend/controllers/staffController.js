@@ -2161,7 +2161,7 @@ exports.createStaffPayout = async (req, res) => {
                 `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, period_from, period_to, salary_month)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date, $12::date, $13::date)
                  RETURNING staff_payment_id`,
-                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null, salaryMonth]
+                [staff_profile_id, resolvedCompanyBankAccountId, payment_method === 'CASH' ? null : staff_bank_account_id || null, transaction_id, payoutAmount, payment_method || null, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, period_from || null, period_to || null, salaryMonth]
             );
             const staffPaymentId = insertPayment.rows[0].staff_payment_id;
             // Keep the unsettled-days list in step: this payout covers the oldest days it can.
@@ -2522,7 +2522,7 @@ exports.createStaffPayoutByDays = async (req, res) => {
             rounding: Number(b.rounding) || 0,
             expectedAmount: b.expected_amount,
             payment: {
-                salaryMonth, method, companyAccountId, staffAccountId: b.staff_bank_account_id || null,
+                salaryMonth, method, companyAccountId, staffAccountId: method === 'CASH' ? null : b.staff_bank_account_id || null,
                 reference: b.reference_number ? String(b.reference_number).trim() : null,
                 notes: b.notes ? String(b.notes).trim() : null,
                 ledgerTimestamp: parsedDate.ledgerTimestamp,
@@ -2748,6 +2748,8 @@ exports.editStaffPayout = async (req, res) => {
                 if (!sAcc.rows.length) throw fail(400, "That bank account doesn't belong to this staff member");
             }
         }
+
+        if (newMethod === 'CASH') newStaffAccount = null;
 
         const newRef = body.reference_number !== undefined ? (String(body.reference_number || '').trim() || null) : p.reference_number;
         const newNotes = body.notes !== undefined ? (String(body.notes || '').trim() || null) : p.notes;
@@ -5395,7 +5397,7 @@ exports.bulkStaffPayouts = async (req, res) => {
                 `INSERT INTO staff_payments_tracking (staff_profile_id, company_bank_account_id, staff_bank_account_id, transaction_id, amount_paid, payment_method, reference_number, notes, paid_by, paid_at, status, created_at, salary_month)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()), 'COMPLETED', NOW(), $11::date)
                  RETURNING staff_payment_id`,
-                [staff_profile_id, resolvedCompanyBankAccountId, staff_bank_account_id || null, transaction_id, payoutAmount, bulkPaymentMethod, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, salaryMonth]
+                [staff_profile_id, resolvedCompanyBankAccountId, bulkPaymentMethod === 'CASH' ? null : staff_bank_account_id || null, transaction_id, payoutAmount, bulkPaymentMethod, reference_number || null, notes || null, req.user.user_id, ledgerTimestamp, salaryMonth]
             );
             const bulkStaffPaymentId = insertBulkPayment.rows[0].staff_payment_id;
             await payoutDays.settleDaysOldestFirst(client, staff_profile_id, payoutAmount, bulkStaffPaymentId);

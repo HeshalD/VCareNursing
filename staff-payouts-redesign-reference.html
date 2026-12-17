@@ -1,0 +1,1598 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff payouts redesign (reference)</title>
+<style>
+
+body{margin:0;background:#f1f5f9;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 16px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}.btn.redf{background:#dc2626;border-color:#dc2626;color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.dg{border-color:transparent;background:transparent;color:#b91c1c;padding:0 8px}.btn.dg:hover{background:#fef2f2}.btn.sm{height:30px;padding:0 12px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}.field.r{text-align:right;font-variant-numeric:tabular-nums}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;white-space:nowrap}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}
+.tile{position:relative;height:58px;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;font-family:inherit}.tile:hover{filter:brightness(.97)}
+.grid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.fi{animation:fi .18s ease-out}@media (prefers-reduced-motion:reduce){.fi{animation:none}}
+
+a.btn{text-decoration:none}
+.vio{background:#f5f3ff;color:#6d28d9}
+.row{display:grid;align-items:center;column-gap:16px;padding:0 20px}
+.rowb{width:100%;text-align:left;background:#fff;border:0;border-top:1px solid #f1f5f9;font:inherit;color:inherit;min-height:64px}.rowb:hover{background:#f8fafc}
+.th{min-height:38px;background:#f8fafc;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}
+.tab{font-variant-numeric:tabular-nums}
+
+.dd{height:36px;min-width:170px;display:inline-flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;background:#fff;font:inherit;font-size:14px;color:#0f172a;cursor:pointer}.dd:hover{border-color:#94a3b8}.dd:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.ddl{position:absolute;top:calc(100% + 4px);left:0;z-index:31;min-width:100%;max-height:260px;overflow-y:auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:4px;white-space:nowrap}
+.ddo{display:block;width:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:14px;color:#334155;padding:8px 12px;border-radius:6px;cursor:pointer}.ddo:hover{background:#f1f5f9}.ddo.sel{background:#eff6ff;color:#1d4ed8;font-weight:600}
+
+
+
+body{margin:0;background:#f1f5f9;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#0f172a;font-size:14px}
+*{box-sizing:border-box}button,input{font-family:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 16px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:14px;font-weight:600;white-space:nowrap}.btn:hover{background:#f1f5f9}.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.btn.pri:hover{background:#1d4ed8}.btn.redf{background:#dc2626;border-color:#dc2626;color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:#1d4ed8}.btn.ghost:hover{background:#eff6ff}.btn.dg{border-color:transparent;background:transparent;color:#b91c1c;padding:0 8px}.btn.dg:hover{background:#fef2f2}.btn.sm{height:30px;padding:0 12px;font-size:13px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+.field{height:40px;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;font-size:14px;background:#fff;outline:none;color:#0f172a}.field:focus{border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}.field.r{text-align:right;font-variant-numeric:tabular-nums}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;white-space:nowrap}.chip:hover{background:#f1f5f9}.chip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.ok{background:#ecfdf5;color:#047857}.bad{background:#fef2f2;color:#b91c1c}.warn{background:#fffbeb;color:#b45309}.mute{background:#f1f5f9;color:#475569}.info{background:#eff6ff;color:#1d4ed8}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.cap{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.sub{font-size:13px;color:#64748b}
+.lbl{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px}
+.tile{position:relative;height:58px;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;font-family:inherit}.tile:hover{filter:brightness(.97)}
+.grid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@keyframes fi{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.fi{animation:fi .18s ease-out}@media (prefers-reduced-motion:reduce){.fi{animation:none}}
+.dd{height:36px;min-width:170px;display:inline-flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #cbd5e1;border-radius:8px;padding:0 12px;background:#fff;font:inherit;font-size:14px;color:#0f172a;cursor:pointer}.dd:hover{border-color:#94a3b8}.dd:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.ddl{position:absolute;top:calc(100% + 4px);left:0;z-index:31;min-width:100%;max-height:260px;overflow-y:auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:4px;white-space:nowrap}
+.ddo{display:block;width:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:14px;color:#334155;padding:8px 12px;border-radius:6px;cursor:pointer}.ddo:hover{background:#f1f5f9}.ddo.sel{background:#eff6ff;color:#1d4ed8;font-weight:600}
+
+*{animation:none!important}
+.rbar{position:sticky;top:0;z-index:100;background:#0f172a;color:#cbd5e1;display:flex;gap:6px;align-items:center;padding:8px 16px;font:13px/1.2 system-ui,sans-serif}
+.rnav{border:0;border-radius:6px;padding:6px 12px;background:transparent;color:#cbd5e1;font:inherit;font-weight:600;cursor:pointer}.rnav.on{background:#2563eb;color:#fff}
+</style></head>
+<body>
+<!-- Visual + behaviour reference only. Re-implement in React/Tailwind with the real components; do not copy this runtime. All data is sample data. The top bar only switches between the four screens. Links to other screens (Record payout, Back to payouts) also switch. -->
+<div class="rbar"><b style="margin-right:8px;color:#fff">Reference</b><button type="button" class="rnav" data-go="Payouts">Payouts tab</button><button type="button" class="rnav" data-go="Record">Record payout</button><button type="button" class="rnav" data-go="Bonuses">Bonuses tab</button><button type="button" class="rnav" data-go="Deductions">Deductions tab</button></div>
+<div class="screen" id="scr-Payouts" ><div id="app-Payouts"></div></div>
+<script type="text/html" id="tpl-Payouts">
+<div style="max-width:1280px;margin:0 auto;padding:24px 28px 40px;display:flex;flex-direction:column;gap:16px">
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div style="position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none"><div class="fi" role="status" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.25)">{{ toastMsg }}</div></div></sc-if>
+
+  <!-- header -->
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;position:relative">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Payouts</h1><div class="sub" style="margin-top:2px">Dilani Rathnayake · ST-0031 · everything paid to this staff member</div></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button type="button" class="btn" aria-expanded="{{ thr.open }}" onClick="{{ thr.toggle }}">Advance threshold · {{ thr.label }}</button>
+      <button type="button" class="btn" onClick="{{ exportCsv }}">Export CSV</button>
+      <a class="btn pri" href="Record.dc.html">+ Record payout</a>
+    </div>
+    <sc-if value="{{ thr.open }}" hint-placeholder-val="{{ false }}">
+      <div class="card fi" style="position:absolute;right:0;top:48px;z-index:20;width:360px;padding:16px;box-shadow:0 12px 32px rgba(15,23,42,.16);display:flex;flex-direction:column;gap:10px">
+        <div><div style="font-size:14px;font-weight:600">Advance threshold</div><div class="sub">Minimum accrued balance before Dilani can request an advance.</div></div>
+        <div style="display:flex;gap:8px"><input class="field r" type="text" inputmode="decimal" aria-label="Advance threshold (LKR)" value="{{ thr.val }}" onChange="{{ thr.onVal }}"><button type="button" class="btn pri" onClick="{{ thr.save }}">Save</button><button type="button" class="btn" onClick="{{ thr.toggle }}">Cancel</button></div>
+      </div>
+    </sc-if>
+  </div>
+
+  <!-- balance + stats -->
+  <div class="card" style="padding:20px 24px;display:flex;flex-wrap:wrap;gap:20px 48px;align-items:center">
+    <div style="min-width:280px">
+      <div class="cap">Owed now</div>
+      <div style="display:flex;align-items:center;gap:14px;margin-top:4px;flex-wrap:wrap"><span class="tab" style="font-size:34px;font-weight:700;color:{{ B.owedColor }}">{{ B.owed }}</span><sc-if value="{{ B.canPay }}" hint-placeholder-val="{{ true }}"><a class="btn pri sm" href="Record.dc.html">Pay now</a></sc-if><sc-if value="{{ B.paidUp }}" hint-placeholder-val="{{ false }}"><span class="pill ok">All paid up</span></sc-if></div>
+      <div class="sub" style="margin-top:4px;max-width:320px">Salary earned, plus bonuses, minus deductions, advances and payouts. Nothing is taken off twice.</div>
+    </div>
+    <div style="width:1px;height:64px;background:#e2e8f0"></div>
+    <div><div class="cap">All-time paid</div><div class="tab" style="font-size:24px;font-weight:700;margin-top:4px">{{ B.allPaid }}</div></div>
+    <div><div class="cap">Paid this month</div><div class="tab" style="font-size:24px;font-weight:700;margin-top:4px">{{ B.thisMonth }}</div></div>
+    <div><div class="cap">Last payout</div><div style="font-size:15px;font-weight:600;margin-top:8px">{{ B.last }}</div></div>
+  </div>
+
+  <!-- by month -->
+  <div class="card" style="overflow:hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px 12px;flex-wrap:wrap">
+      <div><div style="font-size:16px;font-weight:600">By salary month</div><div class="sub">How each month adds up. Click a month to show only its entries below.</div></div>
+      <sc-if value="{{ BM.filtering }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn ghost sm" onClick="{{ BM.clear }}">Show all months</button></sc-if>
+    </div>
+    <div style="overflow-x:auto"><div style="min-width:860px">
+      <div class="row th" style="grid-template-columns:1.5fr .6fr 1fr 1fr 1fr 1fr 1fr 1fr"><div>Salary month</div><div style="text-align:right">Days</div><div style="text-align:right">Earned</div><div style="text-align:right">Bonuses</div><div style="text-align:right">Deductions</div><div style="text-align:right">Advances</div><div style="text-align:right">Paid</div><div style="text-align:right">Left</div></div>
+      <sc-for list="{{ BM.rows }}" as="r" hint-placeholder-count="2">
+        <button type="button" class="row rowb tab" aria-pressed="{{ r.on }}" style="grid-template-columns:1.5fr .6fr 1fr 1fr 1fr 1fr 1fr 1fr;min-height:52px;{{ r.st }}" onClick="{{ r.go }}">
+          <div style="font-weight:600;color:#0f172a">{{ r.name }}</div><div style="text-align:right">{{ r.days }}</div><div style="text-align:right">{{ r.earned }}</div><div style="text-align:right;color:#047857">{{ r.bonus }}</div><div style="text-align:right;color:#b91c1c">{{ r.ded }}</div><div style="text-align:right;color:#6d28d9">{{ r.adv }}</div><div style="text-align:right;color:#1d4ed8">{{ r.paid }}</div><div style="text-align:right;font-weight:700;color:{{ r.leftColor }}">{{ r.left }}</div>
+        </button>
+      </sc-for>
+      <sc-if value="{{ BM.canMore }}" hint-placeholder-val="{{ false }}"><button type="button" class="row rowb" style="grid-template-columns:1fr;min-height:40px;justify-items:center;color:#1d4ed8;font-weight:600;font-size:13px" onClick="{{ BM.toggleMore }}">{{ BM.moreLabel }}</button></sc-if>
+      <div class="row tab" style="grid-template-columns:1.5fr .6fr 1fr 1fr 1fr 1fr 1fr 1fr;min-height:52px;border-top:2px solid #cbd5e1;background:#f8fafc;font-weight:700"><div>All time</div><div style="text-align:right">{{ BM.tot.days }}</div><div style="text-align:right">{{ BM.tot.earned }}</div><div style="text-align:right;color:#047857">{{ BM.tot.bonus }}</div><div style="text-align:right;color:#b91c1c">{{ BM.tot.ded }}</div><div style="text-align:right;color:#6d28d9">{{ BM.tot.adv }}</div><div style="text-align:right;color:#1d4ed8">{{ BM.tot.paid }}</div><div style="text-align:right;color:{{ B.owedColor }}">{{ BM.tot.left }}</div></div>
+    </div></div>
+  </div>
+
+  <!-- ledger -->
+  <div class="card" style="overflow:hidden">
+    <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px;border-bottom:1px solid #e2e8f0">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div><div style="font-size:16px;font-weight:600">Everything recorded</div><div class="sub">Payouts, bonuses, deductions and advances. Click a row to view, edit or void it.</div></div>
+        <input class="field" style="width:300px" type="text" aria-label="Search entries" placeholder="Search reference, reason, method…" value="{{ L.q }}" onChange="{{ L.onQ }}">
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ L.types }}" as="t" hint-placeholder-count="5"><button type="button" class="chip {{ t.cls }}" aria-pressed="{{ t.on }}" onClick="{{ t.go }}">{{ t.label }} · {{ t.n }}</button></sc-for></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="cap">Month</span><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ L.months.open }}" onClick="{{ L.months.toggle }}"><span>{{ L.months.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ L.months.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ L.months.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ L.months.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div>
+      </div>
+    </div>
+    <div style="overflow-x:auto"><div style="min-width:900px">
+      <div class="row th" style="grid-template-columns:96px 1fr 130px 150px 140px"><div>Date</div><div>Entry</div><div>Method</div><div>Recorded by</div><div style="text-align:right">Amount (LKR)</div></div>
+      <sc-for list="{{ L.groups }}" as="g" hint-placeholder-count="2">
+        <div class="row" style="grid-template-columns:1fr auto;min-height:42px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:13px">
+          <div style="font-weight:700;color:#334155">{{ g.title }}</div><div class="tab" style="color:#475569">Earned <b>{{ g.earned }}</b> · Paid <b>{{ g.paid }}</b> · Left <b style="color:{{ g.leftColor }}">{{ g.left }}</b></div>
+        </div>
+        <sc-for list="{{ g.items }}" as="e" hint-placeholder-count="3">
+          <button type="button" class="row rowb" style="grid-template-columns:96px 1fr 130px 150px 140px;padding-top:10px;padding-bottom:10px;{{ e.rowStyle }}" aria-label="Open {{ e.typeLabel }} {{ e.plain }}" onClick="{{ e.go }}">
+            <div class="tab" style="color:#334155"><div style="font-weight:600">{{ e.d }}</div><div class="sub" style="font-size:12px">{{ e.y }}</div></div>
+            <div style="min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill {{ e.typeCls }}" style="font-size:12px;padding:2px 9px">{{ e.typeLabel }}</span><span style="font-weight:600;color:#0f172a">{{ e.desc }}</span><sc-if value="{{ e.edited }}" hint-placeholder-val="{{ false }}"><span class="pill warn" style="font-size:11px;padding:1px 7px">Edited</span></sc-if></div><sc-if value="{{ e.hasMeta }}" hint-placeholder-val="{{ true }}"><div class="sub" style="margin-top:2px">{{ e.meta }}</div></sc-if></div>
+            <div style="color:#475569">{{ e.method }}</div>
+            <div style="color:#475569">{{ e.by }}</div>
+            <div style="{{ e.amtStyle }}">{{ e.amt }}</div>
+          </button>
+        </sc-for>
+      </sc-for>
+      <sc-if value="{{ L.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:40px 20px;text-align:center;color:#64748b">No entries match.<button type="button" class="btn sm" style="margin-left:10px" onClick="{{ L.clear }}">Clear filters</button></div></sc-if>
+    </div></div>
+    <div class="sub" style="padding:10px 20px;border-top:1px solid #f1f5f9">Voided entries stay on record but are never counted in the totals.</div>
+  </div>
+
+  <sc-if value="{{ DR.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-label="Close" tabindex="-1" onClick="{{ DR.close }}" style="position:fixed;inset:0;z-index:40;border:0;background:rgba(15,23,42,.38)"></button>
+    <div role="dialog" aria-modal="true" aria-label="{{ DR.title }}" class="fi" style="position:fixed;top:0;right:0;bottom:0;z-index:50;width:100%;max-width:480px;background:#fff;box-shadow:-12px 0 40px rgba(15,23,42,.18);display:flex;flex-direction:column">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid #e2e8f0">
+        <div><div style="font-size:16px;font-weight:600">{{ DR.title }}</div><div class="sub">{{ DR.sub }}</div></div>
+        <button type="button" class="btn sm" onClick="{{ DR.close }}">Close</button>
+      </div>
+      <div style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px;font-size:14px;color:#334155">
+
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <div>
+            <div class="cap">Amount</div>
+            <div style="font-size:30px;font-weight:700;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums">{{ DR.amountBig }}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill {{ DR.typeCls }}">{{ DR.typeLabel }}</span><span class="pill {{ DR.pillCls }}">{{ DR.pillLabel }}</span><sc-if value="{{ DR.edited }}" hint-placeholder-val="{{ false }}"><span class="pill warn">Edited</span></sc-if></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px">
+            <sc-for list="{{ DR.rows }}" as="r" hint-placeholder-count="5"><div><div class="cap">{{ r.k }}</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ r.v }}</div></div></sc-for>
+          </div>
+          <sc-if value="{{ DR.hasAcc }}" hint-placeholder-val="{{ true }}">
+            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+              <div style="padding:10px 14px"><div class="cap">From (company)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.fromLine }}</div></div>
+              <sc-if value="{{ DR.hasTo }}" hint-placeholder-val="{{ true }}"><div style="padding:10px 14px;border-top:1px solid #f1f5f9"><div class="cap">To (staff)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.toLine }}</div></div></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasNote }}" hint-placeholder-val="{{ true }}"><div><div class="cap">Notes</div><div style="margin-top:2px">{{ DR.noteText }}</div></div></sc-if>
+          <sc-if value="{{ DR.hasDays }}" hint-placeholder-val="{{ false }}">
+            <div><div class="cap" style="margin-bottom:6px">{{ DR.daysTitle }}</div>
+              <div style="border:1px solid #e2e8f0;border-radius:10px;max-height:210px;overflow-y:auto">
+                <sc-for list="{{ DR.days }}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px;border-top:1px solid #f1f5f9;font-size:13px"><span><b style="color:#0f172a">{{ x.d }}</b> · {{ x.line }}</span><span class="tab">{{ x.amt }}</span></div></sc-for>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasEditInfo }}" hint-placeholder-val="{{ false }}"><div class="warn" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.editInfo }}</div></sc-if>
+          <sc-if value="{{ DR.hasVoidInfo }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 14px"><div class="cap">Voided</div><div style="margin-top:2px">{{ DR.voidInfo }}</div><div class="sub" style="margin-top:2px">{{ DR.voidReason }}</div></div></sc-if>
+        </sc-if>
+
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Amount (LKR)</span><input class="field r" style="font-size:18px;font-weight:600" type="text" inputmode="decimal" aria-label="Amount" value="{{ DR.fAmount }}" onChange="{{ DR.onAmount }}"></div></sc-if>
+          <sc-if value="{{ DR.amountLocked }}" hint-placeholder-val="{{ false }}"><div class="mute" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.preview }}</div></sc-if>
+          <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ DR.smChips.open }}" onClick="{{ DR.smChips.toggle }}"><span>{{ DR.smChips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ DR.smChips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ DR.smChips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ DR.smChips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+          <div style="width:200px"><span class="lbl">{{ DR.dateLabel }}</span><input class="field" type="text" aria-label="Date" placeholder="YYYY-MM-DD" value="{{ DR.fDate }}" onChange="{{ DR.onDate }}"></div>
+          <sc-if value="{{ DR.showMethod }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ DR.methods }}" as="c" hint-placeholder-count="3"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showCo }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid from (company account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showSt }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid to (staff account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.sts }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showRef }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div><span class="lbl">Reference</span><input class="field" type="text" aria-label="Reference" value="{{ DR.fRef }}" onChange="{{ DR.onRef }}"></div><div><span class="lbl">Notes</span><input class="field" type="text" aria-label="Notes" value="{{ DR.fNotes }}" onChange="{{ DR.onNotes }}"></div></div></sc-if>
+          <sc-if value="{{ DR.showNote }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Note</span><input class="field" type="text" aria-label="Note" value="{{ DR.fNote }}" onChange="{{ DR.onNote }}"></div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><sc-if value="{{ DR.hasPreview }}" hint-placeholder-val="{{ false }}"><div class="info" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.preview }}</div></sc-if></sc-if>
+          <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#92400e">The record is changed in place and marked “Edited”. Company account balances follow automatically.</div>
+            <div><span class="lbl">Reason for the change</span><input class="field" type="text" aria-label="Reason for the change" placeholder="e.g. Typed 45,000 instead of 54,000" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <div style="border:1px solid #fecaca;background:#fef2f2;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#991b1b;line-height:1.5">{{ DR.voidWarn }}</div>
+            <div><span class="lbl">Reason</span><input class="field" type="text" aria-label="Reason" placeholder="e.g. Entered twice / wrong staff member" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display:flex;gap:10px;padding:14px 20px;border-top:1px solid #e2e8f0">
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ DR.canSheet }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.sheet }}">Send salary sheet</button></sc-if>
+          <sc-if value="{{ DR.canAct }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" style="flex:1" onClick="{{ DR.startEdit }}">Edit</button><button type="button" class="btn" style="flex:1;color:#b91c1c;border-color:#fecaca" onClick="{{ DR.startVoid }}">Void</button></sc-if>
+        </sc-if>
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn pri" style="flex:1" onClick="{{ DR.save }}">Save changes</button></sc-if>
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn redf" style="flex:1" onClick="{{ DR.confirmVoid }}">Confirm void</button></sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+
+</script>
+<script>
+(function(){
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.initData();
+    this.state = { es: this.seed(), dr: null, toast: '', type: 'ALL', month: 'ALL', q: '', thr: 15000, thrIn: '15000', thrOpen: false };
+  }
+  initData() {
+    this.today = '2026-12-17';
+    this.admin = 'Nimal Fernando';
+    this.MN = { '2026-11': 'November 2026', '2026-12': 'December 2026', '2027-01': 'January 2027' };
+    this.MS = { '2026-11': 'Nov 2026', '2026-12': 'Dec 2026', '2027-01': 'Jan 2027' };
+    this.smOpts = ['2027-01', '2026-12', '2026-11'];
+    this.earned = { '2026-11': { days: 27, amount: 189000 }, '2026-12': { days: 5, amount: 42500 } };
+    this.cos = [{ id: 'c1', main: 'Sampath Bank', line: 'Operations · •••• 4821' }, { id: 'c2', main: 'Bank of Ceylon', line: 'Payroll · •••• 7730' }];
+    this.sts = [{ id: 's1', main: 'Commercial Bank', line: 'D. Rathnayake · •••• 2208' }, { id: 's2', main: "People's Bank", line: 'D. Rathnayake · •••• 9114' }];
+    this.METH = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash (petty cash)' };
+    this.TYPE = { PAYOUT: { label: 'Payout', cls: 'info', sign: -1 }, BONUS: { label: 'Bonus', cls: 'ok', sign: 1 }, DEDUCTION: { label: 'Deduction', cls: 'bad', sign: -1 }, ADVANCE: { label: 'Advance', cls: 'vio', sign: -1 } };
+  }
+  seed() {
+    return [
+      { id: 'b2', type: 'BONUS', date: '2026-12-05', amount: 4500, note: 'Festival bonus', by: this.admin, sm: '2026-12' },
+      { id: 'p2', type: 'PAYOUT', date: '2026-12-03', amount: 50000, note: 'Cash payout', by: this.admin, sm: '2026-11', method: 'CASH', voided: true, vby: this.admin, vat: '2026-12-03', vreason: 'Entered twice by mistake' },
+      { id: 'p1', type: 'PAYOUT', date: '2026-12-02', amount: 98000, note: 'First half of November', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', st: 's1', ref: 'TRF-88231', notes: 'First half of November', from: '2026-11-02', to: '2026-11-15', days: 14 },
+      { id: 'a1', type: 'ADVANCE', date: '2026-11-25', amount: 10000, note: 'Medical advance', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', code: 'ADV-0044' },
+      { id: 'b1', type: 'BONUS', date: '2026-11-20', amount: 5000, note: 'Performance bonus', by: this.admin, sm: '2026-11' },
+      { id: 'd1', type: 'DEDUCTION', date: '2026-11-12', amount: 1500, note: 'Uniform deposit', by: this.admin, sm: '2026-11', edited: true, orig: 1000, editBy: 'Kumari Silva', editAt: '2026-11-13', editReason: 'Deposit is 1,500, not 1,000' },
+    ];
+  }
+  dd(key, items) { const mo = () => this.state.mo || {}; const cur = items.find((i) => i.on) || items[0]; return { label: cur ? cur.label : '', open: !!mo()[key], toggle: () => this.setState({ mo: Object.assign({}, mo(), { [key]: !mo()[key] }) }), opts: items.map((i) => ({ label: i.label, on: !!i.on, cls: i.on ? 'sel' : '', go: () => { this.setState({ mo: Object.assign({}, mo(), { [key]: false }) }); i.go(); } })) }; }
+  r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  fn(n) { const x = Number(n || 0); return x.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 }); }
+  rs(n) { return 'Rs. ' + this.fn(n); }
+  MON() { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
+  P(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
+  dShort(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1]; }
+  dLong(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1] + ' ' + p.y; }
+  rangeLabel(a, b) { if (a === b) return this.dShort(a); const p = this.P(a), q = this.P(b); return p.m === q.m ? p.d + '–' + q.d + ' ' + this.MON()[p.m - 1] : this.dShort(a) + ' – ' + this.dShort(b); }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  calc() {
+    const es = this.state.es, live = es.filter((e) => !e.voided), r2 = (n) => this.r2(n);
+    const ms = [...new Set([...Object.keys(this.earned), ...es.map((e) => e.sm)])].sort().reverse();
+    const sum = (m, t) => r2(live.filter((e) => e.sm === m && e.type === t).reduce((a, e) => a + e.amount, 0));
+    const rows = ms.map((m) => { const w = this.earned[m] || { days: 0, amount: 0 }; const x = { m, name: this.MN[m], days: w.days, earned: w.amount, bonus: sum(m, 'BONUS'), ded: sum(m, 'DEDUCTION'), adv: sum(m, 'ADVANCE'), paid: sum(m, 'PAYOUT') }; x.left = r2(x.earned + x.bonus - x.ded - x.adv - x.paid); return x; });
+    const tot = rows.reduce((a, x) => ({ days: a.days + x.days, earned: a.earned + x.earned, bonus: a.bonus + x.bonus, ded: a.ded + x.ded, adv: a.adv + x.adv, paid: a.paid + x.paid }), { days: 0, earned: 0, bonus: 0, ded: 0, adv: 0, paid: 0 });
+    tot.left = r2(tot.earned + tot.bonus - tot.ded - tot.adv - tot.paid);
+    const payouts = live.filter((e) => e.type === 'PAYOUT').sort((a, b) => (a.date < b.date ? 1 : -1));
+    const thisMonth = r2(payouts.filter((e) => e.date.slice(0, 7) === this.today.slice(0, 7)).reduce((a, e) => a + e.amount, 0));
+    return { rows, tot, owed: tot.left, last: payouts[0] || null, thisMonth, allPaid: tot.paid };
+  }
+  rowVM(e) {
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE';
+    let meta = '';
+    if (pay) meta = (e.days ? e.days + ' days · ' + this.rangeLabel(e.from, e.to) : 'Cash payout') + (e.ref ? ' · ' + e.ref : '');
+    else if (adv) meta = e.code + ' · ' + this.METH[e.method] + (e.co ? ' from ' + this.cos.find((c) => c.id === e.co).main : '');
+    const pos = T.sign > 0;
+    return { id: e.id, d: this.dShort(e.date), y: this.P(e.date).y, typeLabel: e.voided ? 'Voided ' + T.label.toLowerCase() : T.label, typeCls: e.voided ? 'mute' : T.cls, sm: this.MS[e.sm] + ' salary', smShort: this.MS[e.sm],
+      desc: e.note || (pay ? 'Payout' : 'No note'), meta, hasMeta: !!meta, by: e.by, method: pay ? this.METH[e.method] : '', edited: !!e.edited && !e.voided, voided: !!e.voided, isOver: !!e.over,
+      statusLabel: e.voided ? 'Voided' : e.edited ? 'Edited' : 'Applied', statusCls: e.voided ? 'mute' : e.edited ? 'warn' : 'ok',
+      amt: (pos ? '+ ' : '− ') + this.rs(e.amount), plain: this.rs(e.amount), amtStyle: 'text-align:right;font-weight:600;font-variant-numeric:tabular-nums;' + (e.voided ? 'color:#94a3b8;text-decoration:line-through' : pos ? 'color:#047857' : 'color:#0f172a'),
+      rowStyle: e.voided ? 'opacity:.75' : '', go: () => this.setState({ dr: { id: e.id, mode: 'view', form: {}, reason: '', pw: '', err: '' } }) };
+  }
+  accSt(on) { return 'display:block;width:100%;text-align:left;border-radius:10px;padding:9px 14px;font-family:inherit;' + (on ? 'border:1.5px solid #2563eb;background:#eff6ff' : 'border:1px solid #cbd5e1;background:#fff'); }
+  drawer() {
+    const s = this.state, d = s.dr, set = (p) => this.setState(p), rs = (n) => this.rs(n);
+    const e = d && s.es.find((x) => x.id === d.id);
+    if (!e) return { open: false, close: () => {} };
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE', f = d.form, C = this.calc();
+    const patch = (p) => set({ dr: { ...this.state.dr, ...p } });
+    const setF = (p) => patch({ form: { ...this.state.dr.form, ...p }, err: '' });
+    const close = () => set({ dr: null });
+    const amt = parseFloat(f.amount);
+    const rows = [{ k: 'Salary month', v: this.MN[e.sm] }, { k: pay ? 'Paid on' : 'Date', v: this.dLong(e.date) }];
+    if (pay || adv) rows.push({ k: 'Method', v: this.METH[e.method] });
+    rows.push({ k: 'Recorded by', v: e.by || '—' });
+    if (pay) { rows.push({ k: 'Reference', v: e.ref || '—' }); if (e.from) rows.push({ k: 'For work days', v: this.dShort(e.from) + ' – ' + this.dLong(e.to) }); }
+    if (adv) rows.push({ k: 'Advance code', v: e.code });
+    const accLine = (list, id) => { const a = list.find((x) => x.id === id); return a ? a.main + ' · ' + a.line : '—'; };
+    const hasAcc = (pay || adv) && e.method !== 'CASH';
+    const days = pay && e.days ? Array.from({ length: e.days }, (_, i) => { const p = this.P(e.from); const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + i)).toISOString().slice(0, 10); return { d: this.dShort(dt), line: 'BK-0412 · Mrs. Kamala Perera', amt: this.fn(7000) }; }) : [];
+    // ----- edit -----
+    const startEdit = () => patch({ mode: 'edit', err: '', reason: '', pw: '', form: { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' } });
+    const startVoid = () => patch({ mode: 'void', err: '', reason: '', pw: '' });
+    const back = () => patch({ mode: 'view', err: '' });
+    const preview = (() => {
+      if (pay) return e.days ? 'This payout covers ' + e.days + ' days, so its amount can’t be changed. To change the days, void it and record a new one.' : '';
+      if (!(amt > 0) || amt === e.amount) return '';
+      const eff = this.r2((T.sign > 0 ? 1 : -1) * (amt - e.amount));
+      return 'Owed now goes from ' + rs(C.owed) + ' to ' + rs(this.r2(C.owed + eff)) + '.';
+    })();
+    const save = () => {
+      const st = this.state.dr, F = st.form, a = parseFloat(F.amount);
+      const err = (() => {
+        if (!pay && !(a > 0)) return 'Enter an amount greater than zero. To cancel it, void it instead.';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(F.date) || F.date > this.today) return 'Enter a date that is not in the future.';
+        if ((pay || adv) && F.method === 'BANK_TRANSFER' && !F.co) return 'Choose the company account the transfer was paid from.';
+        const o = { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' };
+        const keys = pay ? ['date', 'sm', 'method', 'co', 'st', 'ref', 'notes'] : adv ? ['date', 'sm', 'method', 'co', 'amount'] : ['date', 'sm', 'note', 'amount'];
+        const same = keys.every((k) => String(F[k] ?? '') === String(o[k]));
+        if (same) return 'Nothing has been changed.';
+        if (!st.reason.trim()) return 'Enter a reason for the change.';
+        if (!adv && !st.pw) return 'Enter your password to confirm.';
+        return '';
+      })();
+      if (err) { patch({ err }); return; }
+      const es = this.state.es.map((x) => { if (x.id !== e.id) return x; const n = { ...x, date: F.date, sm: F.sm };
+        if (!pay && a !== x.amount) { n.orig = x.orig !== undefined ? x.orig : x.amount; n.amount = this.r2(a); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        if (!pay && !adv) n.note = F.note.trim();
+        if (pay || adv) { n.method = F.method; n.co = F.method === 'CASH' ? '' : F.co; }
+        if (pay) { n.st = F.method === 'CASH' ? '' : F.st; n.ref = F.ref.trim(); n.notes = F.notes.trim(); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        return n; });
+      set({ es, dr: { ...this.state.dr, mode: 'view', err: '', reason: '', pw: '' } });
+      this.tst(pay ? 'Payout updated · salary sheet regenerated' : T.label + ' updated');
+    };
+    const confirmVoid = () => {
+      const st = this.state.dr;
+      if (!st.reason.trim()) { patch({ err: pay ? 'Enter a reason for voiding this payout.' : 'Enter a reason.' }); return; }
+      if (!adv && !st.pw) { patch({ err: 'Enter your password to confirm.' }); return; }
+      set({ es: this.state.es.map((x) => (x.id === e.id ? { ...x, voided: true, vby: this.admin, vat: this.today, vreason: st.reason.trim() } : x)), dr: null });
+      this.tst(rs(e.amount) + ' ' + T.label.toLowerCase() + ' voided');
+    };
+    const mk = (list, key, idKey) => list.map((a) => ({ main: a.main, line: a.line, on: f[key] === a.id, st: this.accSt(f[key] === a.id), go: () => setF({ [key]: a.id }) }));
+    return { open: true, close, title: T.label + ' · ' + rs(e.amount), sub: this.dLong(e.date) + (pay ? ' · ' + e.id.toUpperCase() : ''),
+      isView: d.mode === 'view', isEdit: d.mode === 'edit', isVoid: d.mode === 'void', isPayout: pay, isEntry: !pay, isAdv: adv,
+      amountBig: rs(e.amount), pillLabel: e.voided ? 'Voided' : 'Recorded', pillCls: e.voided ? 'mute' : 'ok', typeLabel: T.label, typeCls: T.cls, edited: !!e.edited && !e.voided, rows,
+      hasNote: !!(e.note || e.notes), noteText: e.notes || e.note, hasAcc, fromLine: pay || adv ? accLine(this.cos, e.co) : '', hasTo: pay && e.method !== 'CASH', toLine: pay ? accLine(this.sts, e.st) : '',
+      hasEditInfo: !!e.edited && !e.voided, editInfo: 'Edited by ' + (e.editBy || 'unknown') + ' on ' + (e.editAt ? this.dLong(e.editAt) : '—') + ': ' + (e.editReason || '') + (e.orig !== undefined ? ' (was ' + rs(e.orig) + ')' : ''),
+      hasVoidInfo: !!e.voided, voidInfo: 'Voided by ' + (e.vby || 'unknown') + ' on ' + (e.vat ? this.dLong(e.vat) : '—'), voidReason: e.vreason || '—',
+      hasDays: days.length > 0, daysTitle: 'Days in this payout (' + days.length + ')', days,
+      canSheet: pay && !e.voided, sheet: () => this.tst('Salary sheet sent on WhatsApp'), canAct: !e.voided, startEdit, startVoid, back,
+      showAmount: !pay, fAmount: f.amount, onAmount: (ev) => setF({ amount: ev.target.value.replace(/[^0-9.]/g, '') }), amountLocked: pay && !!e.days, preview, hasPreview: !!preview,
+      fDate: f.date, onDate: (ev) => setF({ date: ev.target.value }), dateLabel: pay ? 'Payment date' : 'Date',
+      smChips: this.dd('dr', this.smOpts.map((k) => ({ label: this.MS[k], on: f.sm === k, cls: f.sm === k ? 'on' : '', go: () => setF({ sm: k }) }))),
+      showNote: !pay && !adv, fNote: f.note, onNote: (ev) => setF({ note: ev.target.value }),
+      showMethod: pay || adv, methods: Object.keys(this.METH).map((k) => ({ label: this.METH[k], cls: f.method === k ? 'on' : '', go: () => setF({ method: k }) })),
+      showCo: (pay || adv) && f.method !== 'CASH', cos: mk(this.cos, 'co'), showSt: pay && f.method !== 'CASH', sts: mk(this.sts, 'st'),
+      showRef: pay, fRef: f.ref, onRef: (ev) => setF({ ref: ev.target.value }), fNotes: f.notes, onNotes: (ev) => setF({ notes: ev.target.value }),
+      reason: d.reason, onReason: (ev) => patch({ reason: ev.target.value, err: '' }), hasPw: !adv, pw: d.pw, onPw: (ev) => patch({ pw: ev.target.value, err: '' }),
+      hasErr: !!d.err, err: d.err, save, confirmVoid,
+      voidWarn: pay ? rs(e.amount) + ' goes back into the outstanding balance and is removed from the company account’s ledger. The salary sheet already sent on WhatsApp is not recalled. Only void a payout that was recorded wrongly or never sent.' : (T.sign > 0 ? rs(e.amount) + ' comes off the balance.' : rs(e.amount) + ' goes back to the balance.') + ' It stays on record as voided and is not counted.' };
+  }
+
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), fn = (n) => this.fn(n), C = this.calc();
+    const B = { owed: rs(C.owed), owedColor: C.owed > 0 ? '#b45309' : '#0f172a', canPay: C.owed > 0, paidUp: C.owed <= 0, allPaid: rs(C.allPaid), thisMonth: rs(C.thisMonth), last: C.last ? this.dShort(C.last.date) + ' · ' + rs(C.last.amount) : 'No payouts yet' };
+    const thr = { open: s.thrOpen, label: rs(s.thr), toggle: () => set({ thrOpen: !this.state.thrOpen, thrIn: String(this.state.thr) }), val: s.thrIn, onVal: (e) => set({ thrIn: e.target.value.replace(/[^0-9.]/g, '') }),
+      save: () => { const v = parseFloat(this.state.thrIn); if (!(v >= 0)) return; set({ thr: v, thrOpen: false }); this.tst('Advance threshold updated'); } };
+    const pick = (m) => set({ month: this.state.month === m ? 'ALL' : m });
+    const BM = { filtering: s.month !== 'ALL', clear: () => set({ month: 'ALL' }),
+      canMore: C.rows.length > 6, moreLabel: s.bmAll ? 'Show latest 6 months' : 'Show all ' + C.rows.length + ' months', toggleMore: () => set({ bmAll: !this.state.bmAll }),
+      rows: (s.bmAll ? C.rows : C.rows.slice(0, 6).concat(C.rows.slice(6).filter((r) => r.m === s.month))).map((r) => ({ name: r.name, days: r.days, earned: fn(r.earned), bonus: r.bonus ? '+ ' + fn(r.bonus) : '—', ded: r.ded ? '− ' + fn(r.ded) : '—', adv: r.adv ? '− ' + fn(r.adv) : '—', paid: r.paid ? '− ' + fn(r.paid) : '—', left: fn(r.left), leftColor: r.left > 0 ? '#b45309' : '#0f172a', on: s.month === r.m,
+        st: s.month === r.m ? 'background:#eff6ff;box-shadow:inset 3px 0 0 #2563eb' : '', go: () => pick(r.m) })),
+      tot: { days: C.tot.days, earned: fn(C.tot.earned), bonus: '+ ' + fn(C.tot.bonus), ded: '− ' + fn(C.tot.ded), adv: '− ' + fn(C.tot.adv), paid: '− ' + fn(C.tot.paid), left: fn(C.tot.left) } };
+    // ledger
+    const q = s.q.trim().toLowerCase();
+    const inMonth = (e) => s.month === 'ALL' || e.sm === s.month;
+    const inQ = (e) => !q || [e.note, e.notes, e.ref, e.code, e.by, this.METH[e.method], this.TYPE[e.type].label].filter(Boolean).join(' ').toLowerCase().includes(q);
+    const base = s.es.filter((e) => inMonth(e) && inQ(e));
+    const cnt = (t) => (t === 'ALL' ? base.length : t === 'VOIDED' ? base.filter((e) => e.voided).length : base.filter((e) => e.type === t && !e.voided).length);
+    const show = (e) => (s.type === 'ALL' ? true : s.type === 'VOIDED' ? !!e.voided : e.type === s.type && !e.voided);
+    const list = base.filter(show);
+    const sms = [...new Set(list.map((e) => e.sm))].sort().reverse();
+    const groups = sms.map((m) => { const r = C.rows.find((x) => x.m === m) || { earned: 0, paid: 0, left: 0 };
+      return { title: this.MN[m] + ' salary', earned: fn(r.earned), paid: fn(r.paid), left: fn(r.left), leftColor: r.left > 0 ? '#b45309' : '#0f172a', items: list.filter((e) => e.sm === m).sort((a, b) => (a.date < b.date ? 1 : -1)).map((e) => this.rowVM(e)) }; });
+    const TY = [['ALL', 'All'], ['PAYOUT', 'Payouts'], ['BONUS', 'Bonuses'], ['DEDUCTION', 'Deductions'], ['ADVANCE', 'Advances'], ['VOIDED', 'Voided']];
+    const L = { q: s.q, onQ: (e) => set({ q: e.target.value }), empty: list.length === 0, clear: () => set({ q: '', type: 'ALL', month: 'ALL' }), groups,
+      types: TY.filter((t) => t[0] !== 'VOIDED' || cnt('VOIDED') > 0 || s.type === 'VOIDED').map((t) => ({ label: t[1], n: cnt(t[0]), on: s.type === t[0], cls: s.type === t[0] ? 'on' : '', go: () => set({ type: t[0] }) })),
+      months: this.dd('led', [['ALL', 'All time'], ...C.rows.map((r) => [r.m, this.MS[r.m]])].map((t) => ({ label: t[1], on: s.month === t[0], cls: s.month === t[0] ? 'on' : '', go: () => set({ month: t[0] }) }))) };
+    return { hasToast: !!s.toast, toastMsg: s.toast, B, thr, BM, L, DR: this.drawer(), exportCsv: () => this.tst('Exported ' + list.length + ' row' + (list.length === 1 ? '' : 's') + ' to CSV') };
+  }
+}
+
+const comp=new Component(),app=document.getElementById('app-Payouts'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl-Payouts').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+window.__render_Payouts=render;render();
+})();
+</script><div class="screen" id="scr-Record" hidden><div id="app-Record"></div></div>
+<script type="text/html" id="tpl-Record">
+
+<div style="max-width:1100px;margin:0 auto;padding:20px 24px 24px">
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div style="position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none"><div class="fi" role="status" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.25)">{{ toastMsg }}</div></div></sc-if>
+
+  <div class="card" style="display:flex;flex-direction:column;background:#f8fafc;box-shadow:0 20px 50px rgba(15,23,42,.12)">
+    <!-- header + stepper -->
+    <div style="position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid #e2e8f0;padding:16px 24px 14px;border-radius:12px 12px 0 0">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div><div style="font-size:18px;font-weight:600">Record payout</div><div class="sub" style="margin-top:2px">Dilani Rathnayake · ST-0031</div></div>
+        <button type="button" class="btn" onClick="{{ close }}">Close</button>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:14px">
+        <sc-for list="{{ steps }}" as="p" hint-placeholder-count="3">
+          <button type="button" aria-current="{{ p.cur }}" style="{{ p.st }}" onClick="{{ p.go }}"><span style="{{ p.dot }}"><sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if><sc-if value="{{ p.notDone }}" hint-placeholder-val="{{ true }}">{{ p.n }}</sc-if></span><span style="font-size:14px;font-weight:600">{{ p.label }}</span></button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="padding:20px 24px 28px;display:flex;flex-direction:column;gap:16px">
+
+      <!-- ===== STEP 1: DAYS ===== -->
+      <sc-if value="{{ isDays }}" hint-placeholder-val="{{ true }}">
+        <div class="card" style="padding:14px 18px;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between">
+          <div><div style="font-size:14px;font-weight:600">Which month's salary is this payout for?</div><div class="sub">Separate from the payment date. It decides which month the payout counts against.</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ SMR.chips.open }}" onClick="{{ SMR.chips.toggle }}"><span>{{ SMR.chips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ SMR.chips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ SMR.chips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ SMR.chips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div><button type="button" class="btn ghost sm" onClick="{{ SMR.tick }}">{{ SMR.tickLabel }}</button></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <div><div style="font-size:16px;font-weight:600">Which days are you paying?</div><div class="sub" style="margin-top:2px">Tick the days. Days you leave unticked stay owed.</div></div>
+          <div style="display:flex;gap:8px"><button type="button" class="chip" onClick="{{ allCred }}">All credited</button><button type="button" class="chip" onClick="{{ none }}">None</button></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:#475569;align-items:center">
+          <sc-for list="{{ books }}" as="b" hint-placeholder-count="2"><span><span style="display:inline-block;width:8px;height:8px;border-radius:99px;background:{{ b.dot }}"></span> {{ b.code }} · {{ b.client }}</span></sc-for>
+          <span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #fcd34d;background:#fffbeb;vertical-align:-2px"></span> Needs confirming (ticking confirms and pays it)</span>
+          <span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px dashed #94a3b8;background:#f8fafc;vertical-align:-2px"></span> No time logged yet</span>
+        </div>
+        <div class="card" style="padding:18px;display:flex;flex-wrap:wrap;gap:24px">
+          <sc-for list="{{ months }}" as="m" hint-placeholder-count="2">
+            <div style="flex:1 1 380px;min-width:0">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px"><div><span style="font-size:15px;font-weight:600">{{ m.label }}</span><span class="sub" style="margin-left:8px">{{ m.tickText }}</span></div><button type="button" class="btn ghost sm" onClick="{{ m.go }}">{{ m.goLabel }}</button></div>
+              <div class="grid7" style="margin-bottom:4px"><span class="cap" style="text-align:center;font-size:11px">Mon</span><span class="cap" style="text-align:center;font-size:11px">Tue</span><span class="cap" style="text-align:center;font-size:11px">Wed</span><span class="cap" style="text-align:center;font-size:11px">Thu</span><span class="cap" style="text-align:center;font-size:11px">Fri</span><span class="cap" style="text-align:center;font-size:11px">Sat</span><span class="cap" style="text-align:center;font-size:11px">Sun</span></div>
+              <div class="grid7">
+                <sc-for list="{{ m.cells }}" as="c" hint-placeholder-count="35">
+                  <div style="min-width:0">
+                    <sc-if value="{{ c.isBlank }}" hint-placeholder-val="{{ false }}"><div style="height:58px"></div></sc-if>
+                    <sc-if value="{{ c.isPlain }}" hint-placeholder-val="{{ false }}"><div style="height:58px;padding:6px 8px;font-size:13px;color:#94a3b8">{{ c.n }}</div></sc-if>
+                    <sc-if value="{{ c.isTile }}" hint-placeholder-val="{{ true }}">
+                      <button type="button" class="tile" style="{{ c.st }}" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" disabled="{{ c.off }}" onClick="{{ c.go }}">
+                        <span style="display:flex;justify-content:space-between;align-items:center;width:100%"><span style="display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700"><span style="width:7px;height:7px;border-radius:99px;background:{{ c.dot }}"></span>{{ c.n }}</span>
+                          <sc-if value="{{ c.on }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if></span>
+                        <span style="font-size:12px;font-variant-numeric:tabular-nums;color:{{ c.ac }};font-weight:{{ c.aw }}">{{ c.amt }}</span>
+                      </button>
+                    </sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <sc-if value="{{ CY.on }}" hint-placeholder-val="{{ true }}">
+          <div style="border:1px solid #ddd6fe;background:#f5f3ff;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+            <div><div style="font-size:14px;font-weight:600;color:#4c1d95">{{ CY.title }}</div><div class="sub" style="color:#6d28d9">{{ CY.note }}</div></div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="font-size:15px;font-weight:600;color:#4c1d95;font-variant-numeric:tabular-nums">{{ CY.amt }}</span><button type="button" class="chip {{ CY.cls }}" onClick="{{ CY.toggle }}">{{ CY.label }}</button></div>
+          </div>
+        </sc-if>
+      </sc-if>
+
+      <sc-if value="{{ SMR.showFig }}" hint-placeholder-val="{{ true }}">
+        <div class="card" style="overflow:hidden;flex:none">
+          <button type="button" aria-expanded="{{ SMR.figOpen }}" onClick="{{ SMR.figToggle }}" style="width:100%;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border:0;background:#fff;font:inherit;cursor:pointer;color:#0f172a"><span style="font-size:14px;font-weight:600">Month figures <span class="sub" style="font-weight:400">· owed now {{ SMR.owed }}</span></span><span style="color:#1d4ed8;font-size:13px;font-weight:600">{{ SMR.figLabel }}</span></button>
+          <sc-if value="{{ SMR.figOpen }}" hint-placeholder-val="{{ false }}">
+            <div style="border-top:1px solid #e2e8f0;font-size:13px;font-variant-numeric:tabular-nums">
+              <div style="display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr 1fr;gap:8px;padding:8px 18px;background:#f8fafc;color:#64748b;font-weight:600;font-size:12px"><div>Month</div><div style="text-align:right">Earned</div><div style="text-align:right">Bonus / ded.</div><div style="text-align:right">Advances</div><div style="text-align:right">Paid</div><div style="text-align:right">Left</div></div>
+              <sc-for list="{{ SMR.rows }}" as="r" hint-placeholder-count="2"><div style="display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr 1fr;gap:8px;padding:8px 18px;border-top:1px solid #f1f5f9;{{ r.st }}"><div style="font-weight:600">{{ r.name }}</div><div style="text-align:right">{{ r.earned }}</div><div style="text-align:right">{{ r.adj }}</div><div style="text-align:right">{{ r.adv }}</div><div style="text-align:right">{{ r.paid }}</div><div style="text-align:right;font-weight:700">{{ r.left }}</div></div></sc-for>
+              <div style="padding:10px 18px;border-top:1px solid #e2e8f0;background:#f8fafc;color:#334155">This payout: <b>{{ SMR.thisPay }}</b> against {{ SMR.smName }} · owed now goes from <b>{{ SMR.owed }}</b> to <b>{{ SMR.after }}</b>.</div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <!-- ===== STEP 2: ADJUST ===== -->
+      <sc-if value="{{ isAdjust }}" hint-placeholder-val="{{ false }}">
+        <div><div style="font-size:16px;font-weight:600">Anything to change?</div><div class="sub" style="margin-top:2px">All optional. Most payouts need none of these, so you can press Next.</div></div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Change the daily rate</div><div class="sub">{{ AJ.rateSub }}</div></div><div style="display:flex;gap:8px;align-items:center"><sc-if value="{{ SRV.show }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn ghost sm" onClick="{{ SRV.open }}">Save rates without paying</button></sc-if><button type="button" class="btn sm" onClick="{{ AJ.rateToggle }}">{{ AJ.rateBtn }}</button></div></div>
+          <sc-if value="{{ AJ.rateOpen }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:13px;font-weight:600;color:#334155">1. Tick the days that share a rate <span class="sub" style="font-weight:400">(Shift-click picks a range)</span></div><div style="display:flex;gap:8px"><button type="button" class="btn ghost sm" onClick="{{ AJ.pickAll }}">All days</button><button type="button" class="btn ghost sm" onClick="{{ AJ.pickNone }}">Clear</button></div></div>
+              <sc-for list="{{ AJ.groups }}" as="g" hint-placeholder-count="2">
+                <div>
+                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px"><span style="width:8px;height:8px;border-radius:99px;background:{{ g.dot }}"></span><b>{{ g.bk }}</b><span class="sub">{{ g.client }}</span><button type="button" class="btn ghost sm" onClick="{{ g.go }}">{{ g.goLabel }}</button></div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px">
+                    <sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="8">
+                      <button type="button" style="{{ c.st }}" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" onClick="{{ c.go }}"><span style="font-size:13px;font-weight:700">{{ c.d }}</span><span style="font-size:12px;font-variant-numeric:tabular-nums;color:{{ c.ac }};font-weight:{{ c.aw }}">{{ c.r }}</span></button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+              <div style="border-top:1px solid #e2e8f0;padding-top:14px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+                <div style="width:190px"><span class="lbl">2. New rate per day (Rs.)</span><input class="field r" type="text" aria-label="New rate per day" placeholder="e.g. 9000" value="{{ AJ.rin }}" onChange="{{ AJ.onRin }}"></div>
+                <button type="button" class="chip {{ AJ.futCls }}" aria-pressed="{{ AJ.futOn }}" onClick="{{ AJ.toggleFut }}">Also use for future days</button>
+                <button type="button" class="btn pri" disabled="{{ AJ.applyOff }}" onClick="{{ AJ.apply }}">{{ AJ.applyLabel }}</button>
+              </div>
+              <sc-if value="{{ AJ.hasMsg }}" hint-placeholder-val="{{ false }}"><div class="sub" style="color:#b91c1c">{{ AJ.msg }}</div></sc-if>
+              <sc-if value="{{ AJ.hasApplied }}" hint-placeholder-val="{{ false }}">
+                <div><div class="cap" style="margin-bottom:6px">Rate changes so far</div>
+                  <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+                    <sc-for list="{{ AJ.applied }}" as="a" hint-placeholder-count="2"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px"><div><b style="font-variant-numeric:tabular-nums">{{ a.rate }}</b> <span class="sub">per day · {{ a.count }}</span><div class="sub" style="margin-top:2px">{{ a.ranges }}</div></div><button type="button" class="btn dg sm" onClick="{{ a.undo }}">Undo</button></div></sc-for>
+                    <sc-for list="{{ AJ.futs }}" as="a" hint-placeholder-count="1"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px;background:#fffbeb"><span>Future days for <b>{{ a.bk }}</b> will use <b style="font-variant-numeric:tabular-nums">{{ a.rate }}</b></span><button type="button" class="btn dg sm" onClick="{{ a.undo }}">Undo</button></div></sc-for>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ AJ.needReason }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Reason for the rate changes (required)</span><input class="field" type="text" aria-label="Reason for the rate change" placeholder="e.g. Agreed a higher rate for night care this month" value="{{ AJ.reason }}" onChange="{{ AJ.onReason }}"></div></sc-if>
+            </div>
+          </sc-if>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Add a bonus</div><div class="sub">{{ BN.sub }}</div></div><button type="button" class="btn sm" onClick="{{ BN.add }}">+ Add bonus</button></div>
+          <sc-for list="{{ BN.lines }}" as="l" hint-placeholder-count="1"><div style="display:flex;gap:8px;margin-top:12px"><input class="field r" style="width:130px" type="text" aria-label="Bonus amount" placeholder="Rs." value="{{ l.amt }}" onChange="{{ l.onAmt }}"><input class="field" type="text" aria-label="Bonus reason" placeholder="Reason" value="{{ l.reason }}" onChange="{{ l.onReason }}"><button type="button" class="btn dg" aria-label="Remove bonus" onClick="{{ l.rm }}">Remove</button></div></sc-for>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Add a deduction</div><div class="sub">{{ DD.sub }}</div></div><button type="button" class="btn sm" onClick="{{ DD.add }}">+ Add deduction</button></div>
+          <sc-for list="{{ DD.lines }}" as="l" hint-placeholder-count="1"><div style="display:flex;gap:8px;margin-top:12px"><input class="field r" style="width:130px" type="text" aria-label="Deduction amount" placeholder="Rs." value="{{ l.amt }}" onChange="{{ l.onAmt }}"><input class="field" type="text" aria-label="Deduction reason" placeholder="Reason" value="{{ l.reason }}" onChange="{{ l.onReason }}"><button type="button" class="btn dg" aria-label="Remove deduction" onClick="{{ l.rm }}">Remove</button></div></sc-for>
+        </div>
+
+        <div class="card" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-size:15px;font-weight:600">Round the total</div><div class="sub">{{ RD.sub }}</div></div></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><sc-for list="{{ RD.kinds }}" as="k" hint-placeholder-count="5"><button type="button" class="chip {{ k.cls }}" onClick="{{ k.go }}">{{ k.label }}</button></sc-for></div>
+          <sc-if value="{{ RD.showStep }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="sub">to the nearest</span><sc-for list="{{ RD.steps }}" as="k" hint-placeholder-count="5"><button type="button" class="chip {{ k.cls }}" onClick="{{ k.go }}">{{ k.label }}</button></sc-for></div></sc-if>
+          <sc-if value="{{ RD.showExact }}" hint-placeholder-val="{{ false }}"><div style="margin-top:10px;width:200px"><span class="lbl">Pay exactly (Rs.)</span><input class="field r" type="text" aria-label="Exact amount" value="{{ RD.exact }}" onChange="{{ RD.onExact }}"></div></sc-if>
+        </div>
+      </sc-if>
+
+      <!-- ===== STEP 3: PAY ===== -->
+      <sc-if value="{{ isPay }}" hint-placeholder-val="{{ false }}">
+        <div><div style="font-size:16px;font-weight:600">Payment details</div><div class="sub" style="margin-top:2px">Then check the summary and confirm.</div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+          <div class="card" style="flex:1 1 440px;min-width:0;padding:18px;display:flex;flex-direction:column;gap:16px">
+            <div style="display:flex;flex-wrap:wrap;gap:16px"><div style="width:170px"><span class="lbl">Payment date</span><input class="field" type="text" aria-label="Payment date" placeholder="YYYY-MM-DD" value="{{ PY.date }}" onChange="{{ PY.onDate }}"></div>
+              <div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ PY.methods }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div></div>
+            <sc-if value="{{ PY.needCo }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Pay from (company account) <span style="color:#b45309">{{ PY.coHint }}</span></span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ PY.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+            <div><span class="lbl">Pay to (staff account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ PY.sts }}" as="a" hint-placeholder-count="1"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div><span class="lbl">Reference (optional)</span><input class="field" type="text" aria-label="Reference" placeholder="TRF or receipt number" value="{{ PY.ref }}" onChange="{{ PY.onRef }}"></div><div><span class="lbl">Notes (optional)</span><input class="field" type="text" aria-label="Notes" placeholder="Anything worth remembering" value="{{ PY.notes }}" onChange="{{ PY.onNotes }}"></div></div>
+          </div>
+
+          <div class="card" style="flex:1 1 360px;max-width:420px;min-width:0;padding:18px;display:flex;flex-direction:column;gap:14px">
+            <div><div class="cap">You are paying</div><div style="font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px">{{ SM.total }}</div><div class="sub">to Dilani Rathnayake on {{ SM.date }}</div></div>
+            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+              <sc-for list="{{ SM.lines }}" as="l" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-top:1px solid #f1f5f9;font-size:13px;color:{{ l.col }}"><span>{{ l.k }}</span><span style="font-variant-numeric:tabular-nums;white-space:nowrap">{{ l.v }}</span></div></sc-for>
+            </div>
+            <div><div class="cap" style="margin-bottom:6px">Days being paid</div>
+              <sc-for list="{{ SM.paid }}" as="g" hint-placeholder-count="2"><div style="margin-bottom:8px"><div style="display:flex;gap:6px;align-items:center;font-size:13px"><span style="width:8px;height:8px;border-radius:99px;background:{{ g.dot }}"></span><b>{{ g.bk }}</b><span class="sub">{{ g.count }}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><sc-for list="{{ g.ranges }}" as="r" hint-placeholder-count="2"><span class="pill info">{{ r.label }}</span></sc-for></div></div></sc-for>
+            </div>
+            <div><div class="cap" style="margin-bottom:6px">Still owed after this</div>
+              <sc-if value="{{ SM.noLeft }}" hint-placeholder-val="{{ false }}"><div class="sub">Nothing. Every payable day is being paid.</div></sc-if>
+              <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ SM.left }}" as="r" hint-placeholder-count="2"><span class="pill warn">{{ r.label }}</span></sc-for></div>
+            </div>
+            <sc-if value="{{ SM.hasReason }}" hint-placeholder-val="{{ false }}"><div class="warn" style="border-radius:8px;padding:8px 10px;font-size:12px"><b>Rate change reason:</b> {{ SM.reason }}</div></sc-if>
+            <div class="sub">The salary sheet is generated but not sent. You can send it afterwards.</div>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ===== DONE ===== -->
+      <sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+        <div class="card" style="padding:56px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:30px">
+          <div style="width:52px;height:52px;border-radius:99px;background:#059669;display:flex;align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+          <div style="font-size:24px;font-weight:700">{{ DN.title }}</div>
+          <div class="sub" style="max-width:460px">{{ DN.text }}</div>
+          <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn" onClick="{{ DN.sheet }}">Send salary sheet</button><button type="button" class="btn" onClick="{{ DN.again }}">Record another payout</button><a class="btn pri" href="Payouts.dc.html">Back to payouts</a></div>
+        </div>
+      </sc-if>
+    </div>
+
+    <!-- footer -->
+    <sc-if value="{{ hasFooter }}" hint-placeholder-val="{{ true }}">
+      <div style="position:sticky;bottom:0;z-index:20;background:#fff;border-top:1px solid #e2e8f0;padding:12px 24px;box-shadow:0 -6px 16px rgba(15,23,42,.06);border-radius:0 0 12px 12px">
+        <sc-if value="{{ hasErr }}" hint-placeholder-val="{{ false }}"><div class="bad" role="alert" style="border:1px solid #fecaca;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;margin-bottom:10px">{{ err }}</div></sc-if>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+          <div><span class="cap">Payout total</span><div style="display:flex;gap:12px;align-items:baseline"><span style="font-size:24px;font-weight:700;font-variant-numeric:tabular-nums">{{ total }}</span><span class="sub">{{ totalSub }}</span></div></div>
+          <div style="display:flex;gap:10px"><sc-if value="{{ hasBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" disabled="{{ busy }}" onClick="{{ back }}">Back</button></sc-if><button type="button" class="btn pri" style="min-width:150px" disabled="{{ nextOff }}" onClick="{{ next }}">{{ nextLabel }}</button></div>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+</div>
+
+<sc-if value="{{ SRV.isOpen }}" hint-placeholder-val="{{ false }}">
+  <div style="position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.45);padding:16px"><div role="dialog" aria-modal="true" aria-label="Save rates without paying" class="card fi" style="max-width:440px;width:100%;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(15,23,42,.3)">
+    <div style="font-size:17px;font-weight:600">Save these rates now?</div>
+    <div style="font-size:14px;color:#334155;line-height:1.5">{{ SRV.text }} Nothing is paid. The rate changes are saved to the days, and you can pay later.</div>
+    <div style="display:flex;justify-content:flex-end;gap:10px"><button type="button" class="btn" onClick="{{ SRV.cancel }}">Not yet</button><button type="button" class="btn pri" onClick="{{ SRV.confirm }}">Save rates</button></div>
+  </div></div>
+</sc-if>
+<sc-if value="{{ dgOpen }}" hint-placeholder-val="{{ false }}">
+  <div style="position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px"><div class="card fi" role="dialog" aria-modal="true" aria-label="Discard changes" style="width:min(440px,100%);padding:20px 22px;box-shadow:0 20px 50px rgba(15,23,42,.25)">
+    <div style="font-size:18px;font-weight:600">Discard changes?</div><div class="sub" style="margin-top:4px">Your ticked days, adjustments and payment details have not been saved.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px"><button type="button" class="btn" onClick="{{ dgKeep }}">Keep editing</button><button type="button" class="btn redf" onClick="{{ dgDiscard }}">Discard</button></div>
+  </div></div>
+</sc-if>
+</script>
+<script>
+(function(){
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  dd(key, items) { const mo = () => this.state.mo || {}; const cur = items.find((i) => i.on) || items[0]; return { label: cur ? cur.label : '', open: !!mo()[key], toggle: () => this.setState({ mo: Object.assign({}, mo(), { [key]: !mo()[key] }) }), opts: items.map((i) => ({ label: i.label, on: !!i.on, cls: i.on ? 'sel' : '', go: () => { this.setState({ mo: Object.assign({}, mo(), { [key]: false }) }); i.go(); } })) }; }
+  constructor(...a) {
+    super(...a);
+    this.bk = { 'BK-0412': { client: 'Mrs. Kamala Perera', rate: 7000, color: '#2563eb' }, 'BK-0420': { client: 'Mr. Ashan Silva', rate: 8500, color: '#7c3aed' } };
+    const days = [], add = (iso, b, status, amount) => days.push({ id: 'a' + iso.replace(/-/g, ''), date: iso, bk: b, status, amount });
+    for (let d = 16; d <= 29; d++) { if (d === 24) continue; add('2026-11-' + String(d).padStart(2, '0'), 'BK-0412', 'CREDITED', 7000); }
+    for (let d = 1; d <= 8; d++) { if (d === 4) continue; add('2026-12-0' + d, 'BK-0420', d >= 7 ? 'UNDECIDED' : 'CREDITED', 8500); }
+    this.days = days; this.carry = -2000; this.today = '2026-12-17'; this.MN = { '2026-11': 'November 2026', '2026-12': 'December 2026', '2027-01': 'January 2027' }; this.MS = { '2026-11': 'Nov 2026', '2026-12': 'Dec 2026', '2027-01': 'Jan 2027' };
+    this.earn = days.filter((d) => d.status === 'CREDITED').reduce((s, d) => s + d.amount, 0) + this.carry;
+    this.cos = [{ id: 'c1', main: 'Sampath Bank', line: 'Operations · •••• 4821' }, { id: 'c2', main: 'Bank of Ceylon', line: 'Payroll · •••• 7730' }];
+    this.sts = [{ id: 's1', main: 'Commercial Bank', line: 'D. Rathnayake · •••• 2208' }];
+    this.state = this.fresh();
+  }
+  fresh() {
+    const sel = {}; this.days.forEach((d) => { if (d.status === 'CREDITED') sel[d.id] = true; });
+    return { step: 'days', sel, last: null, ov: {}, futr: {}, ropen: false, rsel: {}, rlast: null, rin: '', rfut: false, rmsg: '', reason: '', carry: true, bon: [], ded: [], round: { kind: 'none', step: 100, exact: '' },
+      sm: '2026-12', mfig: false, sconf: false, pay: { date: '2026-12-17', method: 'BANK_TRANSFER', co: '', st: 's1', ref: '', notes: '' }, err: '', busy: false, toast: '', dg: false, doneInfo: null };
+  }
+  r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  rs(n) { const x = Number(n || 0); return 'Rs. ' + x.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 }); }
+  sg(n) { return (n < 0 ? '−' : '+') + ' ' + this.rs(Math.abs(n)); }
+  P(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
+  MON() { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
+  dShort(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1]; }
+  dLong(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1] + ' ' + p.y; }
+  wd(iso) { const p = this.P(iso); return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7]; }
+  mLabel(key) { const [y, m] = key.split('-').map(Number); return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1] + ' ' + y; }
+  nextDay(iso) { const p = this.P(iso); return new Date(Date.UTC(p.y, p.m - 1, p.d + 1)).toISOString().slice(0, 10); }
+  rangeLabel(a, b) { if (a === b) return this.dShort(a); const p = this.P(a), q = this.P(b); return p.m === q.m ? p.d + '–' + q.d + ' ' + this.MON()[p.m - 1] : this.dShort(a) + ' – ' + this.dShort(b); }
+  runs(list) {
+    const out = []; let cur = null;
+    list.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((d) => {
+      if (cur && cur.bk === d.bk && this.nextDay(cur.to) === d.date) { cur.to = d.date; cur.days.push(d); } else { cur = { bk: d.bk, from: d.date, to: d.date, days: [d] }; out.push(cur); }
+    });
+    return out;
+  }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  calc() {
+    const s = this.state, days = this.days, BK = this.bk, r2 = (n) => this.r2(n), rs = (n) => this.rs(n);
+    const amountOf = (d) => (s.sel[d.id] && s.ov[d.id] !== undefined ? s.ov[d.id] : d.amount);
+    const isCh = (d) => amountOf(d) !== d.amount;
+    const selDays = days.filter((d) => s.sel[d.id]);
+    const changedCredited = selDays.filter((d) => d.status === 'CREDITED' && isCh(d));
+    const assignChanges = Object.keys(s.futr).filter((b) => r2(s.futr[b]) !== BK[b].rate && selDays.some((d) => d.bk === b));
+    const needsReason = changedCredited.length > 0 || assignChanges.length > 0;
+    const baseTotal = r2(selDays.reduce((a, d) => a + d.amount, 0)), daysTotal = r2(selDays.reduce((a, d) => a + amountOf(d), 0));
+    const carryIncl = s.carry ? this.carry : 0;
+    const bon = s.bon.filter((l) => Number(l.amt || 0) > 0 || String(l.reason || '').trim()), ded = s.ded.filter((l) => Number(l.amt || 0) > 0 || String(l.reason || '').trim());
+    const bonusTotal = r2(bon.reduce((a, l) => a + Number(l.amt || 0), 0)), dedTotal = r2(ded.reduce((a, l) => a + Number(l.amt || 0), 0));
+    const computed = r2(daysTotal + carryIncl + bonusTotal - dedTotal);
+    let rounding = 0; const R = s.round, st = Number(R.step) || 1;
+    if (R.kind !== 'none') { let t = computed; if (R.kind === 'down') t = Math.floor(computed / st) * st; else if (R.kind === 'up') t = Math.ceil(computed / st) * st; else if (R.kind === 'nearest') t = Math.round(computed / st) * st; else if (R.kind === 'exact') t = R.exact === '' ? computed : Number(R.exact) || 0; rounding = r2(t - computed); }
+    const total = r2(computed + rounding);
+    const creditAdj = r2(selDays.reduce((a, d) => a + (d.status === 'CREDITED' ? amountOf(d) - d.amount : amountOf(d)), 0));
+    const earningsAfterDays = r2(this.earn + creditAdj);
+    const overBalance = r2(daysTotal + carryIncl) > earningsAfterDays + 0.009;
+    const validate = (stage) => {
+      if (!selDays.length) return 'Tick at least one day to pay.';
+      if (overBalance) return 'The ticked days come to more than the outstanding balance (' + rs(earningsAfterDays) + '). Include the “already paid” line, or pay fewer days.';
+      if (stage < 2) return '';
+      if (needsReason && !String(s.reason).trim()) return 'Enter a reason for the rate change.';
+      if ([...bon, ...ded].some((l) => !(Number(l.amt || 0) > 0) || !String(l.reason || '').trim())) return 'Each bonus or deduction needs an amount and a reason.';
+      if (!(total > 0)) return 'The payout total must be more than zero.';
+      if (stage < 3) return '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s.pay.date) || s.pay.date > this.today) return 'Enter a payment date (YYYY-MM-DD) that is not in the future.';
+      if (s.pay.method === 'BANK_TRANSFER' && !s.pay.co) return 'Choose the company account the transfer is paid from.';
+      return '';
+    };
+    return { s, amountOf, isCh, selDays, changedCredited, assignChanges, needsReason, baseTotal, daysTotal, carryIncl, bon, ded, bonusTotal, dedTotal, computed, rounding, total, earningsAfterDays, overBalance, validate };
+  }
+  renderVals() {
+    const C = this.calc(), s = C.s, set = (p) => this.setState(p), rs = (n) => this.rs(n), sg = (n) => this.sg(n), BK = this.bk, days = this.days;
+    const ORDER = ['days', 'adjust', 'pay'], idx = ORDER.indexOf(s.step), stage = idx + 1;
+    const goStep = (to) => { const st = this.state, ti = ORDER.indexOf(to), ci = ORDER.indexOf(st.step); if (ti > ci) { const m = this.calc().validate(ci + 1); if (m) { set({ err: m }); return; } } set({ step: to, err: '' }); };
+
+    // ----- stepper -----
+    const steps = [['days', 'Choose days'], ['adjust', 'Adjust (optional)'], ['pay', 'Pay']].map((p, i) => { const cur = s.step === p[0], done = s.step === 'done' || i < idx;
+      return { n: i + 1, label: p[1], done, notDone: !done, cur: cur ? 'step' : 'false', go: () => goStep(p[0]),
+        st: 'flex:1;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;font-family:inherit;text-align:left;' + (cur ? 'border:1.5px solid #2563eb;background:#eff6ff;color:#1e3a8a' : done ? 'border:1px solid #bbf7d0;background:#f0fdf4;color:#166534' : 'border:1px solid #e2e8f0;background:#fff;color:#64748b'),
+        dot: 'width:24px;height:24px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none;' + (done ? 'background:#059669;color:#fff' : cur ? 'background:#2563eb;color:#fff' : 'background:#e2e8f0;color:#64748b') }; });
+
+    // ----- step 1: calendar -----
+    const setSel = (ids, on) => { const sel = { ...this.state.sel }; ids.forEach((id) => { if (on) sel[id] = true; else delete sel[id]; }); set({ sel, err: '' }); };
+    const sorted = days.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const clickDay = (d, e) => { const st = this.state;
+      if (e && e.shiftKey && st.last) { const i = sorted.findIndex((x) => x.id === st.last), j = sorted.findIndex((x) => x.id === d.id); if (i >= 0 && j >= 0) { const sel = { ...st.sel }; sorted.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => { sel[x.id] = true; }); set({ sel, last: d.id, err: '' }); return; } }
+      const sel = { ...st.sel }; if (sel[d.id]) delete sel[d.id]; else sel[d.id] = true; set({ sel, last: d.id, err: '' }); };
+    const mkeys = [...new Set(days.map((d) => d.date.slice(0, 7)))], byDate = {}; days.forEach((d) => { byDate[d.date] = d; });
+    const months = mkeys.map((key) => {
+      const md = days.filter((d) => d.date.slice(0, 7) === key), n = md.filter((d) => s.sel[d.id]).length, sum = md.filter((d) => s.sel[d.id]).reduce((a, d) => a + C.amountOf(d), 0), all = n === md.length;
+      const [y, m] = key.split('-').map(Number), first = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, dim = new Date(Date.UTC(y, m, 0)).getUTCDate(), cells = [];
+      for (let i = 0; i < first; i++) cells.push({ isBlank: true, isPlain: false, isTile: false });
+      for (let nn = 1; nn <= dim; nn++) {
+        const iso = key + '-' + String(nn).padStart(2, '0'), d = byDate[iso];
+        if (!d && iso === this.today) { cells.push({ isBlank: false, isPlain: false, isTile: true, n: nn, on: false, off: true, aria: nn + ' ' + this.mLabel(key) + ', no time logged yet', dot: '#cbd5e1', st: 'background:#f8fafc;border:1px dashed #94a3b8;color:#64748b;cursor:not-allowed', amt: 'today', ac: '#64748b', aw: 500, go: () => {} }); continue; }
+        if (!d) { cells.push({ isBlank: false, isPlain: true, isTile: false, n: nn }); continue; }
+        const on = !!s.sel[d.id], u = d.status === 'UNDECIDED', ch = C.isCh(d) && on;
+        const st = on ? (u ? 'background:#fef3c7;border:2px solid #d97706;color:#78350f' : 'background:#eff6ff;border:2px solid #2563eb;color:#1e3a8a') : (u ? 'background:#fffbeb;border:1px solid #fcd34d;color:#92400e' : 'background:#fff;border:1px solid #cbd5e1;color:#0f172a');
+        cells.push({ isBlank: false, isPlain: false, isTile: true, n: nn, on, off: false, dot: BK[d.bk].color, aria: this.wd(iso) + ' ' + this.dLong(iso) + ', ' + d.bk + ', ' + (u ? 'needs confirming, ' : '') + rs(C.amountOf(d)), st, amt: rs(C.amountOf(d)).replace('Rs. ', ''), ac: ch ? '#b45309' : (u ? '#92400e' : '#475569'), aw: ch ? 700 : 500, go: (e) => clickDay(d, e) });
+      }
+      return { label: this.mLabel(key), tickText: n + ' of ' + md.length + ' ticked' + (n ? ' · ' + rs(sum) : ''), goLabel: all ? 'Clear month' : 'Select month', go: () => setSel(md.map((d) => d.id), !all), cells };
+    });
+    const books = Object.keys(BK).map((k) => ({ code: k, client: BK[k].client, dot: BK[k].color }));
+    const CY = { on: this.carry !== 0, title: this.carry < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', note: this.carry < 0 ? 'Part of an earlier day was already paid. This takes it off the payout.' : 'Owed but not part of any day above.', amt: s.carry ? sg(this.carry) : '—', cls: s.carry ? 'on' : '', label: s.carry ? 'Included' : 'Excluded', toggle: () => set({ carry: !this.state.carry, err: '' }) };
+
+    // ----- step 2: adjust -----
+    const lineVm = (key, sub) => ({ add: () => set({ [key]: this.state[key].concat([{ amt: '', reason: '' }]) }), sub: s[key].length ? s[key].length + ' added' : sub,
+      lines: s[key].map((l, i) => ({ amt: l.amt, reason: l.reason, onAmt: (e) => set({ [key]: this.state[key].map((x, j) => (j === i ? { ...x, amt: e.target.value.replace(/[^0-9.]/g, '') } : x)), err: '' }), onReason: (e) => set({ [key]: this.state[key].map((x, j) => (j === i ? { ...x, reason: e.target.value } : x)), err: '' }), rm: () => set({ [key]: this.state[key].filter((x, j) => j !== i) }) })) });
+    const BN = lineVm('bon', 'Added to this payout and to earnings'), DD = lineVm('ded', 'Taken off this payout and off earnings');
+    const rates = [...new Set(C.selDays.map((d) => d.amount))].sort((a, b) => a - b);
+    const rsel = {}; C.selDays.forEach((d) => { if (s.rsel[d.id]) rsel[d.id] = true; });
+    const nPick = Object.keys(rsel).length, chg = C.selDays.filter(C.isCh);
+    const setRsel = (ids, on) => { const m = { ...this.state.rsel }; ids.forEach((id) => { if (on) m[id] = true; else delete m[id]; }); set({ rsel: m, rmsg: '' }); };
+    const pickDay = (d, e) => { const st = this.state, list = this.days.filter((x) => st.sel[x.id]).sort((a, b) => (a.date < b.date ? -1 : 1));
+      if (e && e.shiftKey && st.rlast) { const i = list.findIndex((x) => x.id === st.rlast), j = list.findIndex((x) => x.id === d.id); if (i >= 0 && j >= 0) { const m = { ...st.rsel }; list.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => { m[x.id] = true; }); set({ rsel: m, rlast: d.id, rmsg: '' }); return; } }
+      const m = { ...st.rsel }; if (m[d.id]) delete m[d.id]; else m[d.id] = true; set({ rsel: m, rlast: d.id, rmsg: '' }); };
+    const groups = Object.keys(BK).map((k) => { const g = C.selDays.filter((d) => d.bk === k); if (!g.length) return null; const allOn = g.every((d) => rsel[d.id]);
+      return { bk: k, client: BK[k].client, dot: BK[k].color, goLabel: allOn ? 'Clear' : 'Select all', go: () => setRsel(g.map((d) => d.id), !allOn),
+        chips: g.map((d) => { const on = !!rsel[d.id], ch = C.isCh(d), u = d.status === 'UNDECIDED';
+          return { d: this.dShort(d.date), r: rs(C.amountOf(d)).replace('Rs. ', ''), on, aria: this.wd(d.date) + ' ' + this.dLong(d.date) + ', ' + rs(C.amountOf(d)), ac: ch ? '#b45309' : '#475569', aw: ch ? 700 : 500, go: (e) => pickDay(d, e),
+            st: 'display:flex;flex-direction:column;align-items:flex-start;min-width:76px;padding:5px 9px;border-radius:8px;font-family:inherit;cursor:pointer;color:#0f172a;' + (on ? 'border:2px solid #2563eb;background:#eff6ff' : ch ? 'border:1px solid #fcd34d;background:#fffbeb' : u ? 'border:1px dashed #d97706;background:#fff' : 'border:1px solid #cbd5e1;background:#fff') }; }) }; }).filter(Boolean);
+    const byRate = {}; chg.forEach((d) => { const r = C.amountOf(d); (byRate[r] = byRate[r] || []).push(d); });
+    const applied = Object.keys(byRate).map(Number).sort((a, b) => a - b).map((r) => { const g = byRate[r];
+      return { rate: rs(r), count: g.length + ' day' + (g.length === 1 ? '' : 's'), ranges: this.runs(g).map((x) => this.rangeLabel(x.from, x.to) + (Object.keys(BK).length > 1 ? ' (' + x.bk + ')' : '')).join(', '),
+        undo: () => { const ov = { ...this.state.ov }; g.forEach((d) => { delete ov[d.id]; }); set({ ov, rmsg: '' }); } }; });
+    const futs = C.assignChanges.map((b) => ({ bk: b, rate: rs(s.futr[b]), undo: () => { const f = { ...this.state.futr }; delete f[b]; set({ futr: f }); } }));
+    const apply = () => { const st = this.state, v = parseFloat(st.rin), K = this.calc(), ids = K.selDays.filter((d) => st.rsel[d.id]);
+      if (!ids.length) { set({ rmsg: 'Tick the days that should get this rate first.' }); return; }
+      if (!Number.isFinite(v) || v < 0) { set({ rmsg: 'Enter the new rate per day.' }); return; }
+      const ov = { ...st.ov }, futr = { ...st.futr }, r = this.r2(v); ids.forEach((d) => { if (r === d.amount) delete ov[d.id]; else ov[d.id] = r; });
+      if (st.rfut) ids.forEach((d) => { futr[d.bk] = r; });
+      set({ ov, futr, rsel: {}, rlast: null, rin: '', rmsg: '', err: '' }); };
+    const nChanged = chg.length;
+    const AJ = { rateOpen: s.ropen, rateBtn: s.ropen ? 'Close' : (nChanged ? 'Edit rates' : 'Change rates'), rateToggle: () => set({ ropen: !this.state.ropen, rmsg: '' }),
+      rateSub: nChanged ? nChanged + ' day' + (nChanged === 1 ? '' : 's') + ' changed, in ' + applied.length + ' rate' + (applied.length === 1 ? '' : 's') : 'Ticked days use ' + (rates.length ? rates.map((r) => rs(r)).join(' and ') : 'their current rates') + ' per day. Give different days different rates if you need to.',
+      groups, pickAll: () => setRsel(C.selDays.map((d) => d.id), true), pickNone: () => set({ rsel: {}, rlast: null, rmsg: '' }),
+      rin: s.rin, onRin: (e) => set({ rin: e.target.value.replace(/[^0-9.]/g, ''), rmsg: '' }), futOn: s.rfut, futCls: s.rfut ? 'on' : '', toggleFut: () => set({ rfut: !this.state.rfut }),
+      applyOff: nPick === 0, applyLabel: nPick ? 'Apply to ' + nPick + ' day' + (nPick === 1 ? '' : 's') : 'Apply rate', apply, hasMsg: !!s.rmsg, msg: s.rmsg,
+      hasApplied: applied.length + futs.length > 0, applied, futs, needReason: C.needsReason, reason: s.reason, onReason: (e) => set({ reason: e.target.value, err: '' }) };
+    const setR = (p) => set({ round: { ...this.state.round, ...p } });
+    const RD = { sub: C.rounding ? 'Rounding line ' + sg(C.rounding) + ', recorded as a ' + (C.rounding < 0 ? 'deduction' : 'bonus') + ' “Rounding adjustment”' : 'Before rounding ' + rs(C.computed),
+      kinds: [['none', 'No rounding'], ['down', 'Round down'], ['nearest', 'Nearest'], ['up', 'Round up'], ['exact', 'Pay exactly…']].map((k) => ({ label: k[1], cls: s.round.kind === k[0] ? 'on' : '', go: () => setR(k[0] === 'exact' ? { kind: 'exact', exact: this.state.round.exact === '' ? String(this.calc().computed) : this.state.round.exact } : { kind: k[0] }) })),
+      showStep: ['down', 'nearest', 'up'].includes(s.round.kind), steps: [10, 50, 100, 500, 1000].map((n) => ({ label: 'Rs. ' + n.toLocaleString('en-US'), cls: Number(s.round.step) === n ? 'on' : '', go: () => setR({ step: n }) })),
+      showExact: s.round.kind === 'exact', exact: s.round.exact, onExact: (e) => setR({ exact: e.target.value.replace(/[^0-9.]/g, '') }) };
+
+    // ----- step 3: pay -----
+    const setP = (p) => set({ pay: { ...this.state.pay, ...p }, err: '' });
+    const accSt = (on) => 'display:block;width:100%;text-align:left;border-radius:10px;padding:10px 14px;font-family:inherit;' + (on ? 'border:1.5px solid #2563eb;background:#eff6ff' : 'border:1px solid #cbd5e1;background:#fff');
+    const PY = { date: s.pay.date, onDate: (e) => setP({ date: e.target.value }), ref: s.pay.ref, onRef: (e) => setP({ ref: e.target.value }), notes: s.pay.notes, onNotes: (e) => setP({ notes: e.target.value }),
+      methods: [['BANK_TRANSFER', 'Bank transfer'], ['CHEQUE', 'Cheque'], ['CASH', 'Cash (petty cash)']].map((m) => ({ label: m[1], cls: s.pay.method === m[0] ? 'on' : '', go: () => setP({ method: m[0] }) })),
+      needCo: s.pay.method !== 'CASH', coHint: s.pay.co ? '' : '· choose one', cos: this.cos.map((a) => ({ main: a.main, line: a.line, on: s.pay.co === a.id, st: accSt(s.pay.co === a.id), go: () => setP({ co: a.id }) })), sts: this.sts.map((a) => ({ main: a.main, line: a.line, on: s.pay.st === a.id, st: accSt(s.pay.st === a.id), go: () => setP({ st: a.id }) })) };
+    const nSel = C.selDays.length, changedN = C.selDays.filter(C.isCh).length, unticked = days.filter((d) => !s.sel[d.id]);
+    const lines = [{ k: 'Days (' + nSel + ') at the original rates', v: rs(C.baseTotal), col: '#334155' }];
+    if (C.daysTotal !== C.baseTotal) lines.push({ k: 'Rate change on ' + changedN + ' day' + (changedN === 1 ? '' : 's'), v: sg(this.r2(C.daysTotal - C.baseTotal)), col: '#92400e' });
+    if (C.assignChanges.length) lines.push({ k: 'Future rate updated on ' + C.assignChanges.length + ' booking' + (C.assignChanges.length === 1 ? '' : 's'), v: '', col: '#92400e' });
+    if (C.carryIncl !== 0) lines.push({ k: C.carryIncl < 0 ? 'Already paid toward earlier days' : 'Balance brought forward', v: sg(C.carryIncl), col: '#334155' });
+    if (C.bonusTotal) lines.push({ k: 'Bonuses (' + C.bon.length + ')', v: sg(C.bonusTotal), col: '#047857' });
+    if (C.dedTotal) lines.push({ k: 'Deductions (' + C.ded.length + ')', v: sg(-C.dedTotal), col: '#b91c1c' });
+    if (C.rounding) lines.push({ k: 'Rounding', v: sg(C.rounding), col: '#334155' });
+    const paid = Object.keys(BK).map((k) => { const g = C.selDays.filter((d) => d.bk === k); return g.length ? { bk: k, dot: BK[k].color, count: g.length + ' day' + (g.length === 1 ? '' : 's') + ' · ' + rs(g.reduce((a, d) => a + C.amountOf(d), 0)), ranges: this.runs(g).map((r) => ({ label: this.rangeLabel(r.from, r.to) })) } : null; }).filter(Boolean);
+    lines.unshift({ k: 'Salary month', v: this.MN[s.sm], col: '#334155' });
+    const SM = { total: rs(C.total), date: this.dLong(s.pay.date || this.today), lines, paid, left: this.runs(unticked).map((r) => ({ label: this.rangeLabel(r.from, r.to) + ' · ' + r.bk })), noLeft: unticked.length === 0, hasReason: C.needsReason, reason: s.reason };
+
+    // ----- done -----
+    const di = s.doneInfo || { total: 0, n: 0, date: this.today };
+    const DN = { title: rs(di.total) + ' paid', text: di.n + ' day' + (di.n === 1 ? '' : 's') + ' paid to Dilani Rathnayake on ' + this.dLong(di.date) + ' against ' + this.MN[s.sm] + ' salary. The salary sheet is generated but not sent.', sheet: () => this.tst('Salary sheet sent on WhatsApp'), again: () => set(this.fresh()) };
+
+    // ----- salary month + month figures + save rates -----
+    const OW = 131500, ro = (n) => this.r2(n);
+    const SMR = { chips: this.dd('sm', ['2027-01', '2026-12', '2026-11'].map((m) => ({ label: this.MN[m], on: s.sm === m, cls: s.sm === m ? 'on' : '', go: () => set({ sm: m }) }))),
+      tickLabel: 'Tick credited days up to end of ' + this.MS[s.sm].split(' ')[0],
+      tick: () => { const end = { '2026-11': '2026-11-30', '2026-12': '2026-12-31', '2027-01': '2027-01-31' }[this.state.sm], sel = {}; days.forEach((d) => { if (d.status === 'CREDITED' && d.date <= end) sel[d.id] = true; }); set({ sel, err: '' }); },
+      showFig: s.step !== 'done', figOpen: s.mfig, figLabel: s.mfig ? 'Hide' : 'Show', figToggle: () => set({ mfig: !this.state.mfig }), owed: rs(OW), thisPay: rs(C.total), smName: this.MN[s.sm] + ' salary', after: rs(Math.max(OW - C.total, 0)),
+      rows: [['2026-12', 'December 2026', '42,500', '+ 4,500', '—', '—', '47,000'], ['2026-11', 'November 2026', '189,000', '+ 5,000 / − 1,500', '− 10,000', '− 98,000', '84,500']].map((r) => ({ name: r[1], earned: r[2], adj: r[3], adv: r[4], paid: r[5], left: r[6], st: r[0] === s.sm ? 'background:#eff6ff' : '' })) };
+    const SRV = { show: nChanged > 0, isOpen: s.sconf, open: () => set({ sconf: true }), cancel: () => set({ sconf: false }), text: nChanged + ' day' + (nChanged === 1 ? '' : 's') + ' will use the new rates.', confirm: () => { set({ sconf: false }); this.tst('Rates saved. No payout recorded.'); } };
+
+    // ----- footer / navigation -----
+    const after = Math.max(this.r2(C.earningsAfterDays + C.bonusTotal - C.dedTotal + C.rounding - C.total), 0);
+    const totalSub = nSel + ' day' + (nSel === 1 ? '' : 's') + (unticked.length ? ' · ' + unticked.length + ' left owed' : ' · nothing left owed') + ' · ' + this.MS[s.sm] + ' salary';
+    const dirty = (() => { const f = this.fresh(); return JSON.stringify(Object.keys(s.sel).sort()) !== JSON.stringify(Object.keys(f.sel).sort()) || Object.keys(s.ov).length > 0 || Object.keys(s.futr).length > 0 || s.bon.length > 0 || s.ded.length > 0 || s.round.kind !== 'none' || !!s.pay.co || !!s.pay.ref || !s.carry; })();
+    const next = () => { const st = this.state, ci = ORDER.indexOf(st.step), K = this.calc(), m = K.validate(ci + 1); if (m) { set({ err: m }); return; }
+      if (ci < 2) { set({ step: ORDER[ci + 1], err: '' }); return; }
+      set({ busy: true, err: '' }); setTimeout(() => this.setState({ busy: false, step: 'done', doneInfo: { total: K.total, n: K.selDays.length, date: this.state.pay.date } }), 700); };
+    return { hasToast: !!s.toast, toastMsg: s.toast, steps, SMR, SRV, isDays: s.step === 'days', isAdjust: s.step === 'adjust', isPay: s.step === 'pay', isDone: s.step === 'done', months, books, allCred: () => { const sel = {}; days.forEach((d) => { if (d.status === 'CREDITED') sel[d.id] = true; }); set({ sel, err: '' }); }, none: () => set({ sel: {}, err: '' }), CY, AJ, BN, DD, RD, PY, SM, DN,
+      hasFooter: s.step !== 'done', hasErr: !!s.err, err: s.err, total: rs(C.total), totalSub, hasBack: idx > 0, busy: s.busy, nextOff: s.busy || nSel === 0,
+      nextLabel: s.busy ? 'Recording…' : s.step === 'days' ? 'Next: Adjust' : s.step === 'adjust' ? 'Next: Pay' : 'Confirm payout', next, back: () => set({ step: ORDER[Math.max(0, ORDER.indexOf(this.state.step) - 1)], err: '' }),
+      close: () => { if (this.state.step !== 'done' && dirty) set({ dg: true }); else this.tst('Closed. The staff page is behind this dialog.'); }, dgOpen: s.dg, dgKeep: () => set({ dg: false }),
+      dgDiscard: () => { set({ ...this.fresh(), toast: 'Changes discarded' }); clearTimeout(this._t); this._t = setTimeout(() => this.setState({ toast: '' }), 2000); } };
+  }
+}
+
+const comp=new Component(),app=document.getElementById('app-Record'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl-Record').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+window.__render_Record=render;render();
+})();
+</script><div class="screen" id="scr-Bonuses" hidden><div id="app-Bonuses"></div></div>
+<script type="text/html" id="tpl-Bonuses">
+<div style="max-width:1100px;margin:0 auto;padding:24px 28px 40px;display:flex;flex-direction:column;gap:16px">
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div style="position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none"><div class="fi" role="status" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.25)">{{ toastMsg }}</div></div></sc-if>
+
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Bonuses</h1><div class="sub" style="margin-top:2px">Dilani Rathnayake · ST-0031 · extra pay on top of salary</div></div>
+    <a class="btn" href="Payouts.dc.html">Back to payouts</a>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+    <div class="card" style="padding:16px 20px"><div class="cap">Total bonuses</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.total }}</div></div>
+    <div class="card" style="padding:16px 20px"><div class="cap">For {{ ST.smName }}</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.thisMonth }}</div></div>
+    <div class="card" style="padding:16px 20px"><div class="cap">Entries</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.count }}</div><div class="sub">{{ ST.voidedNote }}</div></div>
+  </div>
+
+  <div class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+    <div><div style="font-size:16px;font-weight:600">Apply a bonus</div><div class="sub">Added to what is owed for the salary month you choose.</div></div>
+    <sc-if value="{{ AP.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ AP.err }}</div></sc-if>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+      <div style="width:170px"><span class="lbl">Amount (LKR)</span><input class="field r" type="text" inputmode="decimal" aria-label="Amount" placeholder="0.00" value="{{ AP.amt }}" onChange="{{ AP.onAmt }}"></div>
+      <div style="flex:1 1 260px;min-width:220px"><span class="lbl">Reason</span><input class="field" type="text" aria-label="Reason" placeholder="e.g. Festival bonus, attendance bonus" value="{{ AP.reason }}" onChange="{{ AP.onReason }}"></div>
+      <div style="width:170px"><span class="lbl">Date</span><input class="field" type="text" aria-label="Date" placeholder="YYYY-MM-DD" value="{{ AP.date }}" onChange="{{ AP.onDate }}"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-content:space-between">
+      <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ AP.chips.open }}" onClick="{{ AP.chips.toggle }}"><span>{{ AP.chips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ AP.chips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ AP.chips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ AP.chips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+      <button type="button" class="btn pri" onClick="{{ AP.apply }}">Apply bonus</button>
+    </div>
+    <div class="sub">{{ AP.hint }}</div>
+  </div>
+
+
+
+  <div class="card" style="overflow:hidden">
+    <div style="padding:16px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #e2e8f0">
+      <div><div style="font-size:16px;font-weight:600">Bonus history</div><div class="sub">Click a row to view, edit or void it.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ HI.months.open }}" onClick="{{ HI.months.toggle }}"><span>{{ HI.months.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ HI.months.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ HI.months.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ HI.months.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div><button type="button" class="chip {{ HI.vCls }}" aria-pressed="{{ HI.vOn }}" onClick="{{ HI.vToggle }}">Show voided</button></div>
+    </div>
+    <div class="row th" style="grid-template-columns:96px 1fr 120px 130px 140px"><div>Date</div><div>Reason</div><div>Salary month</div><div>Status</div><div style="text-align:right">Amount (LKR)</div></div>
+    <sc-for list="{{ HI.rows }}" as="e" hint-placeholder-count="3">
+      <button type="button" class="row rowb" style="grid-template-columns:96px 1fr 120px 130px 140px;padding-top:10px;padding-bottom:10px;{{ e.rowStyle }}" aria-label="Open bonus {{ e.plain }}" onClick="{{ e.go }}">
+        <div class="tab" style="font-weight:600;color:#334155">{{ e.d }}<div class="sub" style="font-size:12px;font-weight:400">{{ e.y }}</div></div>
+        <div style="min-width:0"><div style="font-weight:600;color:#0f172a">{{ e.desc }}</div><sc-if value="{{ e.hasMeta }}" hint-placeholder-val="{{ true }}"><div class="sub" style="margin-top:2px">{{ e.meta }}</div></sc-if></div>
+        <div style="color:#475569">{{ e.smShort }}</div>
+        <div><span class="pill {{ e.statusCls }}" style="font-size:12px;padding:2px 9px">{{ e.statusLabel }}</span></div>
+        <div style="{{ e.amtStyle }}">{{ e.amt }}</div>
+      </button>
+    </sc-for>
+    <sc-if value="{{ HI.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:36px 20px;text-align:center;color:#64748b">No bonuses yet.</div></sc-if>
+  </div>
+
+  <sc-if value="{{ DR.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-label="Close" tabindex="-1" onClick="{{ DR.close }}" style="position:fixed;inset:0;z-index:40;border:0;background:rgba(15,23,42,.38)"></button>
+    <div role="dialog" aria-modal="true" aria-label="{{ DR.title }}" class="fi" style="position:fixed;top:0;right:0;bottom:0;z-index:50;width:100%;max-width:480px;background:#fff;box-shadow:-12px 0 40px rgba(15,23,42,.18);display:flex;flex-direction:column">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid #e2e8f0">
+        <div><div style="font-size:16px;font-weight:600">{{ DR.title }}</div><div class="sub">{{ DR.sub }}</div></div>
+        <button type="button" class="btn sm" onClick="{{ DR.close }}">Close</button>
+      </div>
+      <div style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px;font-size:14px;color:#334155">
+
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <div>
+            <div class="cap">Amount</div>
+            <div style="font-size:30px;font-weight:700;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums">{{ DR.amountBig }}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill {{ DR.typeCls }}">{{ DR.typeLabel }}</span><span class="pill {{ DR.pillCls }}">{{ DR.pillLabel }}</span><sc-if value="{{ DR.edited }}" hint-placeholder-val="{{ false }}"><span class="pill warn">Edited</span></sc-if></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px">
+            <sc-for list="{{ DR.rows }}" as="r" hint-placeholder-count="5"><div><div class="cap">{{ r.k }}</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ r.v }}</div></div></sc-for>
+          </div>
+          <sc-if value="{{ DR.hasAcc }}" hint-placeholder-val="{{ true }}">
+            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+              <div style="padding:10px 14px"><div class="cap">From (company)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.fromLine }}</div></div>
+              <sc-if value="{{ DR.hasTo }}" hint-placeholder-val="{{ true }}"><div style="padding:10px 14px;border-top:1px solid #f1f5f9"><div class="cap">To (staff)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.toLine }}</div></div></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasNote }}" hint-placeholder-val="{{ true }}"><div><div class="cap">Notes</div><div style="margin-top:2px">{{ DR.noteText }}</div></div></sc-if>
+          <sc-if value="{{ DR.hasDays }}" hint-placeholder-val="{{ false }}">
+            <div><div class="cap" style="margin-bottom:6px">{{ DR.daysTitle }}</div>
+              <div style="border:1px solid #e2e8f0;border-radius:10px;max-height:210px;overflow-y:auto">
+                <sc-for list="{{ DR.days }}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px;border-top:1px solid #f1f5f9;font-size:13px"><span><b style="color:#0f172a">{{ x.d }}</b> · {{ x.line }}</span><span class="tab">{{ x.amt }}</span></div></sc-for>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasEditInfo }}" hint-placeholder-val="{{ false }}"><div class="warn" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.editInfo }}</div></sc-if>
+          <sc-if value="{{ DR.hasVoidInfo }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 14px"><div class="cap">Voided</div><div style="margin-top:2px">{{ DR.voidInfo }}</div><div class="sub" style="margin-top:2px">{{ DR.voidReason }}</div></div></sc-if>
+        </sc-if>
+
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Amount (LKR)</span><input class="field r" style="font-size:18px;font-weight:600" type="text" inputmode="decimal" aria-label="Amount" value="{{ DR.fAmount }}" onChange="{{ DR.onAmount }}"></div></sc-if>
+          <sc-if value="{{ DR.amountLocked }}" hint-placeholder-val="{{ false }}"><div class="mute" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.preview }}</div></sc-if>
+          <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ DR.smChips.open }}" onClick="{{ DR.smChips.toggle }}"><span>{{ DR.smChips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ DR.smChips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ DR.smChips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ DR.smChips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+          <div style="width:200px"><span class="lbl">{{ DR.dateLabel }}</span><input class="field" type="text" aria-label="Date" placeholder="YYYY-MM-DD" value="{{ DR.fDate }}" onChange="{{ DR.onDate }}"></div>
+          <sc-if value="{{ DR.showMethod }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ DR.methods }}" as="c" hint-placeholder-count="3"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showCo }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid from (company account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showSt }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid to (staff account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.sts }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showRef }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div><span class="lbl">Reference</span><input class="field" type="text" aria-label="Reference" value="{{ DR.fRef }}" onChange="{{ DR.onRef }}"></div><div><span class="lbl">Notes</span><input class="field" type="text" aria-label="Notes" value="{{ DR.fNotes }}" onChange="{{ DR.onNotes }}"></div></div></sc-if>
+          <sc-if value="{{ DR.showNote }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Note</span><input class="field" type="text" aria-label="Note" value="{{ DR.fNote }}" onChange="{{ DR.onNote }}"></div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><sc-if value="{{ DR.hasPreview }}" hint-placeholder-val="{{ false }}"><div class="info" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.preview }}</div></sc-if></sc-if>
+          <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#92400e">The record is changed in place and marked “Edited”. Company account balances follow automatically.</div>
+            <div><span class="lbl">Reason for the change</span><input class="field" type="text" aria-label="Reason for the change" placeholder="e.g. Typed 45,000 instead of 54,000" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <div style="border:1px solid #fecaca;background:#fef2f2;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#991b1b;line-height:1.5">{{ DR.voidWarn }}</div>
+            <div><span class="lbl">Reason</span><input class="field" type="text" aria-label="Reason" placeholder="e.g. Entered twice / wrong staff member" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display:flex;gap:10px;padding:14px 20px;border-top:1px solid #e2e8f0">
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ DR.canSheet }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.sheet }}">Send salary sheet</button></sc-if>
+          <sc-if value="{{ DR.canAct }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" style="flex:1" onClick="{{ DR.startEdit }}">Edit</button><button type="button" class="btn" style="flex:1;color:#b91c1c;border-color:#fecaca" onClick="{{ DR.startVoid }}">Void</button></sc-if>
+        </sc-if>
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn pri" style="flex:1" onClick="{{ DR.save }}">Save changes</button></sc-if>
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn redf" style="flex:1" onClick="{{ DR.confirmVoid }}">Confirm void</button></sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+
+</script>
+<script>
+(function(){
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.initData();
+    this.state = { es: this.seed(), dr: null, toast: '', fm: 'ALL', showV: false, ap: { amt: '', reason: '', date: this.today, sm: '2026-12', err: '' } };
+  }
+  initData() {
+    this.today = '2026-12-17';
+    this.admin = 'Nimal Fernando';
+    this.MN = { '2026-11': 'November 2026', '2026-12': 'December 2026', '2027-01': 'January 2027' };
+    this.MS = { '2026-11': 'Nov 2026', '2026-12': 'Dec 2026', '2027-01': 'Jan 2027' };
+    this.smOpts = ['2027-01', '2026-12', '2026-11'];
+    this.earned = { '2026-11': { days: 27, amount: 189000 }, '2026-12': { days: 5, amount: 42500 } };
+    this.cos = [{ id: 'c1', main: 'Sampath Bank', line: 'Operations · •••• 4821' }, { id: 'c2', main: 'Bank of Ceylon', line: 'Payroll · •••• 7730' }];
+    this.sts = [{ id: 's1', main: 'Commercial Bank', line: 'D. Rathnayake · •••• 2208' }, { id: 's2', main: "People's Bank", line: 'D. Rathnayake · •••• 9114' }];
+    this.METH = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash (petty cash)' };
+    this.TYPE = { PAYOUT: { label: 'Payout', cls: 'info', sign: -1 }, BONUS: { label: 'Bonus', cls: 'ok', sign: 1 }, DEDUCTION: { label: 'Deduction', cls: 'bad', sign: -1 }, ADVANCE: { label: 'Advance', cls: 'vio', sign: -1 } };
+  }
+  seed() {
+    return [
+      { id: 'b2', type: 'BONUS', date: '2026-12-05', amount: 4500, note: 'Festival bonus', by: this.admin, sm: '2026-12' },
+      { id: 'p2', type: 'PAYOUT', date: '2026-12-03', amount: 50000, note: 'Cash payout', by: this.admin, sm: '2026-11', method: 'CASH', voided: true, vby: this.admin, vat: '2026-12-03', vreason: 'Entered twice by mistake' },
+      { id: 'p1', type: 'PAYOUT', date: '2026-12-02', amount: 98000, note: 'First half of November', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', st: 's1', ref: 'TRF-88231', notes: 'First half of November', from: '2026-11-02', to: '2026-11-15', days: 14 },
+      { id: 'a1', type: 'ADVANCE', date: '2026-11-25', amount: 10000, note: 'Medical advance', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', code: 'ADV-0044' },
+      { id: 'b1', type: 'BONUS', date: '2026-11-20', amount: 5000, note: 'Performance bonus', by: this.admin, sm: '2026-11' },
+      { id: 'd1', type: 'DEDUCTION', date: '2026-11-12', amount: 1500, note: 'Uniform deposit', by: this.admin, sm: '2026-11', edited: true, orig: 1000, editBy: 'Kumari Silva', editAt: '2026-11-13', editReason: 'Deposit is 1,500, not 1,000' },
+    ];
+  }
+  dd(key, items) { const mo = () => this.state.mo || {}; const cur = items.find((i) => i.on) || items[0]; return { label: cur ? cur.label : '', open: !!mo()[key], toggle: () => this.setState({ mo: Object.assign({}, mo(), { [key]: !mo()[key] }) }), opts: items.map((i) => ({ label: i.label, on: !!i.on, cls: i.on ? 'sel' : '', go: () => { this.setState({ mo: Object.assign({}, mo(), { [key]: false }) }); i.go(); } })) }; }
+  r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  fn(n) { const x = Number(n || 0); return x.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 }); }
+  rs(n) { return 'Rs. ' + this.fn(n); }
+  MON() { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
+  P(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
+  dShort(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1]; }
+  dLong(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1] + ' ' + p.y; }
+  rangeLabel(a, b) { if (a === b) return this.dShort(a); const p = this.P(a), q = this.P(b); return p.m === q.m ? p.d + '–' + q.d + ' ' + this.MON()[p.m - 1] : this.dShort(a) + ' – ' + this.dShort(b); }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  calc() {
+    const es = this.state.es, live = es.filter((e) => !e.voided), r2 = (n) => this.r2(n);
+    const ms = [...new Set([...Object.keys(this.earned), ...es.map((e) => e.sm)])].sort().reverse();
+    const sum = (m, t) => r2(live.filter((e) => e.sm === m && e.type === t).reduce((a, e) => a + e.amount, 0));
+    const rows = ms.map((m) => { const w = this.earned[m] || { days: 0, amount: 0 }; const x = { m, name: this.MN[m], days: w.days, earned: w.amount, bonus: sum(m, 'BONUS'), ded: sum(m, 'DEDUCTION'), adv: sum(m, 'ADVANCE'), paid: sum(m, 'PAYOUT') }; x.left = r2(x.earned + x.bonus - x.ded - x.adv - x.paid); return x; });
+    const tot = rows.reduce((a, x) => ({ days: a.days + x.days, earned: a.earned + x.earned, bonus: a.bonus + x.bonus, ded: a.ded + x.ded, adv: a.adv + x.adv, paid: a.paid + x.paid }), { days: 0, earned: 0, bonus: 0, ded: 0, adv: 0, paid: 0 });
+    tot.left = r2(tot.earned + tot.bonus - tot.ded - tot.adv - tot.paid);
+    const payouts = live.filter((e) => e.type === 'PAYOUT').sort((a, b) => (a.date < b.date ? 1 : -1));
+    const thisMonth = r2(payouts.filter((e) => e.date.slice(0, 7) === this.today.slice(0, 7)).reduce((a, e) => a + e.amount, 0));
+    return { rows, tot, owed: tot.left, last: payouts[0] || null, thisMonth, allPaid: tot.paid };
+  }
+  rowVM(e) {
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE';
+    let meta = '';
+    if (pay) meta = (e.days ? e.days + ' days · ' + this.rangeLabel(e.from, e.to) : 'Cash payout') + (e.ref ? ' · ' + e.ref : '');
+    else if (adv) meta = e.code + ' · ' + this.METH[e.method] + (e.co ? ' from ' + this.cos.find((c) => c.id === e.co).main : '');
+    const pos = T.sign > 0;
+    return { id: e.id, d: this.dShort(e.date), y: this.P(e.date).y, typeLabel: e.voided ? 'Voided ' + T.label.toLowerCase() : T.label, typeCls: e.voided ? 'mute' : T.cls, sm: this.MS[e.sm] + ' salary', smShort: this.MS[e.sm],
+      desc: e.note || (pay ? 'Payout' : 'No note'), meta, hasMeta: !!meta, by: e.by, method: pay ? this.METH[e.method] : '', edited: !!e.edited && !e.voided, voided: !!e.voided, isOver: !!e.over,
+      statusLabel: e.voided ? 'Voided' : e.edited ? 'Edited' : 'Applied', statusCls: e.voided ? 'mute' : e.edited ? 'warn' : 'ok',
+      amt: (pos ? '+ ' : '− ') + this.rs(e.amount), plain: this.rs(e.amount), amtStyle: 'text-align:right;font-weight:600;font-variant-numeric:tabular-nums;' + (e.voided ? 'color:#94a3b8;text-decoration:line-through' : pos ? 'color:#047857' : 'color:#0f172a'),
+      rowStyle: e.voided ? 'opacity:.75' : '', go: () => this.setState({ dr: { id: e.id, mode: 'view', form: {}, reason: '', pw: '', err: '' } }) };
+  }
+  accSt(on) { return 'display:block;width:100%;text-align:left;border-radius:10px;padding:9px 14px;font-family:inherit;' + (on ? 'border:1.5px solid #2563eb;background:#eff6ff' : 'border:1px solid #cbd5e1;background:#fff'); }
+  drawer() {
+    const s = this.state, d = s.dr, set = (p) => this.setState(p), rs = (n) => this.rs(n);
+    const e = d && s.es.find((x) => x.id === d.id);
+    if (!e) return { open: false, close: () => {} };
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE', f = d.form, C = this.calc();
+    const patch = (p) => set({ dr: { ...this.state.dr, ...p } });
+    const setF = (p) => patch({ form: { ...this.state.dr.form, ...p }, err: '' });
+    const close = () => set({ dr: null });
+    const amt = parseFloat(f.amount);
+    const rows = [{ k: 'Salary month', v: this.MN[e.sm] }, { k: pay ? 'Paid on' : 'Date', v: this.dLong(e.date) }];
+    if (pay || adv) rows.push({ k: 'Method', v: this.METH[e.method] });
+    rows.push({ k: 'Recorded by', v: e.by || '—' });
+    if (pay) { rows.push({ k: 'Reference', v: e.ref || '—' }); if (e.from) rows.push({ k: 'For work days', v: this.dShort(e.from) + ' – ' + this.dLong(e.to) }); }
+    if (adv) rows.push({ k: 'Advance code', v: e.code });
+    const accLine = (list, id) => { const a = list.find((x) => x.id === id); return a ? a.main + ' · ' + a.line : '—'; };
+    const hasAcc = (pay || adv) && e.method !== 'CASH';
+    const days = pay && e.days ? Array.from({ length: e.days }, (_, i) => { const p = this.P(e.from); const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + i)).toISOString().slice(0, 10); return { d: this.dShort(dt), line: 'BK-0412 · Mrs. Kamala Perera', amt: this.fn(7000) }; }) : [];
+    // ----- edit -----
+    const startEdit = () => patch({ mode: 'edit', err: '', reason: '', pw: '', form: { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' } });
+    const startVoid = () => patch({ mode: 'void', err: '', reason: '', pw: '' });
+    const back = () => patch({ mode: 'view', err: '' });
+    const preview = (() => {
+      if (pay) return e.days ? 'This payout covers ' + e.days + ' days, so its amount can’t be changed. To change the days, void it and record a new one.' : '';
+      if (!(amt > 0) || amt === e.amount) return '';
+      const eff = this.r2((T.sign > 0 ? 1 : -1) * (amt - e.amount));
+      return 'Owed now goes from ' + rs(C.owed) + ' to ' + rs(this.r2(C.owed + eff)) + '.';
+    })();
+    const save = () => {
+      const st = this.state.dr, F = st.form, a = parseFloat(F.amount);
+      const err = (() => {
+        if (!pay && !(a > 0)) return 'Enter an amount greater than zero. To cancel it, void it instead.';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(F.date) || F.date > this.today) return 'Enter a date that is not in the future.';
+        if ((pay || adv) && F.method === 'BANK_TRANSFER' && !F.co) return 'Choose the company account the transfer was paid from.';
+        const o = { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' };
+        const keys = pay ? ['date', 'sm', 'method', 'co', 'st', 'ref', 'notes'] : adv ? ['date', 'sm', 'method', 'co', 'amount'] : ['date', 'sm', 'note', 'amount'];
+        const same = keys.every((k) => String(F[k] ?? '') === String(o[k]));
+        if (same) return 'Nothing has been changed.';
+        if (!st.reason.trim()) return 'Enter a reason for the change.';
+        if (!adv && !st.pw) return 'Enter your password to confirm.';
+        return '';
+      })();
+      if (err) { patch({ err }); return; }
+      const es = this.state.es.map((x) => { if (x.id !== e.id) return x; const n = { ...x, date: F.date, sm: F.sm };
+        if (!pay && a !== x.amount) { n.orig = x.orig !== undefined ? x.orig : x.amount; n.amount = this.r2(a); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        if (!pay && !adv) n.note = F.note.trim();
+        if (pay || adv) { n.method = F.method; n.co = F.method === 'CASH' ? '' : F.co; }
+        if (pay) { n.st = F.method === 'CASH' ? '' : F.st; n.ref = F.ref.trim(); n.notes = F.notes.trim(); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        return n; });
+      set({ es, dr: { ...this.state.dr, mode: 'view', err: '', reason: '', pw: '' } });
+      this.tst(pay ? 'Payout updated · salary sheet regenerated' : T.label + ' updated');
+    };
+    const confirmVoid = () => {
+      const st = this.state.dr;
+      if (!st.reason.trim()) { patch({ err: pay ? 'Enter a reason for voiding this payout.' : 'Enter a reason.' }); return; }
+      if (!adv && !st.pw) { patch({ err: 'Enter your password to confirm.' }); return; }
+      set({ es: this.state.es.map((x) => (x.id === e.id ? { ...x, voided: true, vby: this.admin, vat: this.today, vreason: st.reason.trim() } : x)), dr: null });
+      this.tst(rs(e.amount) + ' ' + T.label.toLowerCase() + ' voided');
+    };
+    const mk = (list, key, idKey) => list.map((a) => ({ main: a.main, line: a.line, on: f[key] === a.id, st: this.accSt(f[key] === a.id), go: () => setF({ [key]: a.id }) }));
+    return { open: true, close, title: T.label + ' · ' + rs(e.amount), sub: this.dLong(e.date) + (pay ? ' · ' + e.id.toUpperCase() : ''),
+      isView: d.mode === 'view', isEdit: d.mode === 'edit', isVoid: d.mode === 'void', isPayout: pay, isEntry: !pay, isAdv: adv,
+      amountBig: rs(e.amount), pillLabel: e.voided ? 'Voided' : 'Recorded', pillCls: e.voided ? 'mute' : 'ok', typeLabel: T.label, typeCls: T.cls, edited: !!e.edited && !e.voided, rows,
+      hasNote: !!(e.note || e.notes), noteText: e.notes || e.note, hasAcc, fromLine: pay || adv ? accLine(this.cos, e.co) : '', hasTo: pay && e.method !== 'CASH', toLine: pay ? accLine(this.sts, e.st) : '',
+      hasEditInfo: !!e.edited && !e.voided, editInfo: 'Edited by ' + (e.editBy || 'unknown') + ' on ' + (e.editAt ? this.dLong(e.editAt) : '—') + ': ' + (e.editReason || '') + (e.orig !== undefined ? ' (was ' + rs(e.orig) + ')' : ''),
+      hasVoidInfo: !!e.voided, voidInfo: 'Voided by ' + (e.vby || 'unknown') + ' on ' + (e.vat ? this.dLong(e.vat) : '—'), voidReason: e.vreason || '—',
+      hasDays: days.length > 0, daysTitle: 'Days in this payout (' + days.length + ')', days,
+      canSheet: pay && !e.voided, sheet: () => this.tst('Salary sheet sent on WhatsApp'), canAct: !e.voided, startEdit, startVoid, back,
+      showAmount: !pay, fAmount: f.amount, onAmount: (ev) => setF({ amount: ev.target.value.replace(/[^0-9.]/g, '') }), amountLocked: pay && !!e.days, preview, hasPreview: !!preview,
+      fDate: f.date, onDate: (ev) => setF({ date: ev.target.value }), dateLabel: pay ? 'Payment date' : 'Date',
+      smChips: this.dd('dr', this.smOpts.map((k) => ({ label: this.MS[k], on: f.sm === k, cls: f.sm === k ? 'on' : '', go: () => setF({ sm: k }) }))),
+      showNote: !pay && !adv, fNote: f.note, onNote: (ev) => setF({ note: ev.target.value }),
+      showMethod: pay || adv, methods: Object.keys(this.METH).map((k) => ({ label: this.METH[k], cls: f.method === k ? 'on' : '', go: () => setF({ method: k }) })),
+      showCo: (pay || adv) && f.method !== 'CASH', cos: mk(this.cos, 'co'), showSt: pay && f.method !== 'CASH', sts: mk(this.sts, 'st'),
+      showRef: pay, fRef: f.ref, onRef: (ev) => setF({ ref: ev.target.value }), fNotes: f.notes, onNotes: (ev) => setF({ notes: ev.target.value }),
+      reason: d.reason, onReason: (ev) => patch({ reason: ev.target.value, err: '' }), hasPw: !adv, pw: d.pw, onPw: (ev) => patch({ pw: ev.target.value, err: '' }),
+      hasErr: !!d.err, err: d.err, save, confirmVoid,
+      voidWarn: pay ? rs(e.amount) + ' goes back into the outstanding balance and is removed from the company account’s ledger. The salary sheet already sent on WhatsApp is not recalled. Only void a payout that was recorded wrongly or never sent.' : (T.sign > 0 ? rs(e.amount) + ' comes off the balance.' : rs(e.amount) + ' goes back to the balance.') + ' It stays on record as voided and is not counted.' };
+  }
+
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), C = this.calc(), T = 'BONUS';
+    const ofType = s.es.filter((e) => e.type === T), live = ofType.filter((e) => !e.voided);
+    const tot = this.r2(live.reduce((a, e) => a + e.amount, 0)), smNow = this.state.ap.sm;
+    const ST = { total: rs(tot), smName: this.MS[smNow] + ' salary', thisMonth: rs(this.r2(live.filter((e) => e.sm === smNow).reduce((a, e) => a + e.amount, 0))), count: live.length, voidedNote: ofType.length - live.length ? (ofType.length - live.length) + ' voided, not counted' : 'None voided' };
+    const A = s.ap, setA = (p) => set({ ap: Object.assign({}, this.state.ap, p) });
+    const AP = { amt: A.amt, reason: A.reason, date: A.date, hasErr: !!A.err, err: A.err,
+      onAmt: (e) => setA({ amt: e.target.value.replace(/[^0-9.]/g, ''), err: '' }), onReason: (e) => setA({ reason: e.target.value, err: '' }),
+      onDate: (e) => { const v = e.target.value.trim(), m = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(0, 7) : null; setA({ date: v, sm: m && this.smOpts.includes(m) ? m : this.state.ap.sm, err: '' }); },
+      chips: this.dd('ap', this.smOpts.map((m) => ({ label: this.MN[m], on: A.sm === m, cls: A.sm === m ? 'on' : '', go: () => setA({ sm: m }) }))),
+      hint: 'The date and the salary month are separate. Typing a date picks its month for you, and you can change it.',
+      apply: () => { const a = this.state.ap, amt = parseFloat(a.amt);
+        if (!(amt > 0)) return setA({ err: 'Enter an amount above zero.' });
+        if (!a.reason.trim()) return setA({ err: 'Enter a reason.' });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return setA({ err: 'Enter the date as YYYY-MM-DD.' });
+        if (a.date > this.today) return setA({ err: 'The date cannot be in the future.' });
+        const id = 'n' + Date.now();
+        this.setState({ es: [{ id, type: T, date: a.date, amount: this.r2(amt), note: a.reason.trim(), by: this.admin, sm: a.sm }].concat(this.state.es), ap: { amt: '', reason: '', date: this.today, sm: a.sm, err: '' } });
+        this.tst('Bonus of ' + rs(amt) + ' applied to ' + this.MN[a.sm]); } };
+    const HI = { months: this.dd('hi', [['ALL', 'All time'], ...this.smOpts.filter((m) => ofType.some((e) => e.sm === m)).map((m) => [m, this.MS[m]])].map((t) => ({ label: t[1], on: s.fm === t[0], cls: s.fm === t[0] ? 'on' : '', go: () => set({ fm: t[0] }) }))),
+      vOn: s.showV, vCls: s.showV ? 'on' : '', vToggle: () => set({ showV: !this.state.showV }) };
+    const rows = ofType.filter((e) => (s.fm === 'ALL' || e.sm === s.fm) && (s.showV || !e.voided)).sort((a, b) => (a.date < b.date ? 1 : -1)).map((e) => this.rowVM(e));
+    HI.rows = rows; HI.empty = rows.length === 0;
+
+    return { hasToast: !!s.toast, toastMsg: s.toast, ST, AP, HI, DR: this.drawer() };
+  }
+}
+
+const comp=new Component(),app=document.getElementById('app-Bonuses'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl-Bonuses').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+window.__render_Bonuses=render;render();
+})();
+</script><div class="screen" id="scr-Deductions" hidden><div id="app-Deductions"></div></div>
+<script type="text/html" id="tpl-Deductions">
+<div style="max-width:1100px;margin:0 auto;padding:24px 28px 40px;display:flex;flex-direction:column;gap:16px">
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div style="position:fixed;top:16px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none"><div class="fi" role="status" style="background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,.25)">{{ toastMsg }}</div></div></sc-if>
+
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+    <div><h1 style="margin:0;font-size:22px;font-weight:600">Deductions</h1><div class="sub" style="margin-top:2px">Dilani Rathnayake · ST-0031 · amounts taken off salary, and advances given over</div></div>
+    <a class="btn" href="Payouts.dc.html">Back to payouts</a>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+    <div class="card" style="padding:16px 20px"><div class="cap">Total deductions</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.total }}</div></div>
+    <div class="card" style="padding:16px 20px"><div class="cap">For {{ ST.smName }}</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.thisMonth }}</div></div>
+    <div class="card" style="padding:16px 20px"><div class="cap">Entries</div><div class="tab" style="font-size:26px;font-weight:700;margin-top:4px">{{ ST.count }}</div><div class="sub">{{ ST.voidedNote }}</div></div>
+  </div>
+
+  <div class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+    <div><div style="font-size:16px;font-weight:600">Apply a deduction</div><div class="sub">Taken off what is owed for the salary month you choose.</div></div>
+    <sc-if value="{{ AP.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ AP.err }}</div></sc-if>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+      <div style="width:170px"><span class="lbl">Amount (LKR)</span><input class="field r" type="text" inputmode="decimal" aria-label="Amount" placeholder="0.00" value="{{ AP.amt }}" onChange="{{ AP.onAmt }}"></div>
+      <div style="flex:1 1 260px;min-width:220px"><span class="lbl">Reason</span><input class="field" type="text" aria-label="Reason" placeholder="e.g. Uniform deposit, damaged item" value="{{ AP.reason }}" onChange="{{ AP.onReason }}"></div>
+      <div style="width:170px"><span class="lbl">Date</span><input class="field" type="text" aria-label="Date" placeholder="YYYY-MM-DD" value="{{ AP.date }}" onChange="{{ AP.onDate }}"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-content:space-between">
+      <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ AP.chips.open }}" onClick="{{ AP.chips.toggle }}"><span>{{ AP.chips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ AP.chips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ AP.chips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ AP.chips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+      <button type="button" class="btn pri" onClick="{{ AP.apply }}">Apply deduction</button>
+    </div>
+    <div class="sub">{{ AP.hint }}</div>
+  </div>
+
+  <div class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px;border-color:#ddd6fe">
+    <div><div style="font-size:16px;font-weight:600">Give over advance</div><div class="sub">Money handed to Dilani before payday. It counts as paid against the salary month, so it is never taken off twice.</div></div>
+    <sc-if value="{{ AV.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ AV.err }}</div></sc-if>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+      <div style="width:170px"><span class="lbl">Amount (LKR)</span><input class="field r" type="text" inputmode="decimal" aria-label="Advance amount" placeholder="0.00" value="{{ AV.amt }}" onChange="{{ AV.onAmt }}"></div>
+      <div style="flex:1 1 260px;min-width:220px"><span class="lbl">Reason</span><input class="field" type="text" aria-label="Advance reason" placeholder="e.g. Medical, family emergency" value="{{ AV.reason }}" onChange="{{ AV.onReason }}"></div>
+      <div style="width:170px"><span class="lbl">Date</span><input class="field" type="text" aria-label="Advance date" placeholder="YYYY-MM-DD" value="{{ AV.date }}" onChange="{{ AV.onDate }}"></div>
+    </div>
+    <div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ AV.methods }}" as="m" hint-placeholder-count="3"><button type="button" class="chip {{ m.cls }}" aria-pressed="{{ m.on }}" onClick="{{ m.go }}">{{ m.label }}</button></sc-for></div></div>
+    <sc-if value="{{ AV.needCo }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Paid from (company account)</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ AV.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+    <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ AV.chips.open }}" onClick="{{ AV.chips.toggle }}"><span>{{ AV.chips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ AV.chips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ AV.chips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ AV.chips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+    <div style="display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center">
+      <div class="{{ AV.pvCls }}" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;max-width:640px">{{ AV.preview }}</div>
+      <button type="button" class="btn" style="background:#d97706;border-color:#d97706;color:#fff" onClick="{{ AV.give }}">{{ AV.giveLabel }}</button>
+    </div>
+  </div>
+
+  <sc-if value="{{ AV.confirmOpen }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.45);padding:16px"><div role="dialog" aria-modal="true" aria-label="Confirm over advance" class="card fi" style="max-width:460px;width:100%;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(15,23,42,.3)">
+      <div style="display:flex;gap:8px;align-items:center"><span class="pill warn">OVER ADVANCE</span><span style="font-size:17px;font-weight:600">Advance is more than earned</span></div>
+      <div style="font-size:14px;color:#334155;line-height:1.5">{{ AV.overText }}</div>
+      <sc-if value="{{ AV.cErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600">{{ AV.cErr }}</div></sc-if>
+      <div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ AV.pw }}" onChange="{{ AV.onPw }}"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px"><button type="button" class="btn" onClick="{{ AV.cancel }}">Cancel</button><button type="button" class="btn" style="background:#d97706;border-color:#d97706;color:#fff" onClick="{{ AV.confirm }}">Give advance anyway</button></div>
+    </div></div>
+  </sc-if>
+
+  <div class="card" style="overflow:hidden">
+    <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0"><div style="font-size:16px;font-weight:600">Advance history</div><div class="sub">Advances are corrected with a reason only. No password.</div></div>
+    <sc-for list="{{ AH.rows }}" as="e" hint-placeholder-count="2">
+      <button type="button" class="row rowb" style="grid-template-columns:96px 1fr 120px 150px 140px;padding-top:10px;padding-bottom:10px;{{ e.rowStyle }}" aria-label="Open advance {{ e.plain }}" onClick="{{ e.go }}">
+        <div class="tab" style="font-weight:600;color:#334155">{{ e.d }}<div class="sub" style="font-size:12px;font-weight:400">{{ e.y }}</div></div>
+        <div style="min-width:0"><div style="font-weight:600;color:#0f172a">{{ e.desc }}</div><sc-if value="{{ e.hasMeta }}" hint-placeholder-val="{{ true }}"><div class="sub" style="margin-top:2px">{{ e.meta }}</div></sc-if></div>
+        <div style="color:#475569">{{ e.smShort }}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill {{ e.statusCls }}" style="font-size:12px;padding:2px 9px">{{ e.statusLabel }}</span><sc-if value="{{ e.isOver }}" hint-placeholder-val="{{ false }}"><span class="pill warn" style="font-size:12px;padding:2px 9px">Over advance</span></sc-if></div>
+        <div style="{{ e.amtStyle }}">{{ e.amt }}</div>
+      </button>
+    </sc-for>
+    <sc-if value="{{ AH.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:28px 20px;text-align:center;color:#64748b">No advances yet.</div></sc-if>
+  </div>
+
+
+  <div class="card" style="overflow:hidden">
+    <div style="padding:16px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #e2e8f0">
+      <div><div style="font-size:16px;font-weight:600">Deduction history</div><div class="sub">Click a row to view, edit or void it.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ HI.months.open }}" onClick="{{ HI.months.toggle }}"><span>{{ HI.months.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ HI.months.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ HI.months.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ HI.months.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div><button type="button" class="chip {{ HI.vCls }}" aria-pressed="{{ HI.vOn }}" onClick="{{ HI.vToggle }}">Show voided</button></div>
+    </div>
+    <div class="row th" style="grid-template-columns:96px 1fr 120px 130px 140px"><div>Date</div><div>Reason</div><div>Salary month</div><div>Status</div><div style="text-align:right">Amount (LKR)</div></div>
+    <sc-for list="{{ HI.rows }}" as="e" hint-placeholder-count="3">
+      <button type="button" class="row rowb" style="grid-template-columns:96px 1fr 120px 130px 140px;padding-top:10px;padding-bottom:10px;{{ e.rowStyle }}" aria-label="Open deduction {{ e.plain }}" onClick="{{ e.go }}">
+        <div class="tab" style="font-weight:600;color:#334155">{{ e.d }}<div class="sub" style="font-size:12px;font-weight:400">{{ e.y }}</div></div>
+        <div style="min-width:0"><div style="font-weight:600;color:#0f172a">{{ e.desc }}</div><sc-if value="{{ e.hasMeta }}" hint-placeholder-val="{{ true }}"><div class="sub" style="margin-top:2px">{{ e.meta }}</div></sc-if></div>
+        <div style="color:#475569">{{ e.smShort }}</div>
+        <div><span class="pill {{ e.statusCls }}" style="font-size:12px;padding:2px 9px">{{ e.statusLabel }}</span></div>
+        <div style="{{ e.amtStyle }}">{{ e.amt }}</div>
+      </button>
+    </sc-for>
+    <sc-if value="{{ HI.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:36px 20px;text-align:center;color:#64748b">No deductions yet.</div></sc-if>
+  </div>
+
+  <sc-if value="{{ DR.open }}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-label="Close" tabindex="-1" onClick="{{ DR.close }}" style="position:fixed;inset:0;z-index:40;border:0;background:rgba(15,23,42,.38)"></button>
+    <div role="dialog" aria-modal="true" aria-label="{{ DR.title }}" class="fi" style="position:fixed;top:0;right:0;bottom:0;z-index:50;width:100%;max-width:480px;background:#fff;box-shadow:-12px 0 40px rgba(15,23,42,.18);display:flex;flex-direction:column">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid #e2e8f0">
+        <div><div style="font-size:16px;font-weight:600">{{ DR.title }}</div><div class="sub">{{ DR.sub }}</div></div>
+        <button type="button" class="btn sm" onClick="{{ DR.close }}">Close</button>
+      </div>
+      <div style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px;font-size:14px;color:#334155">
+
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <div>
+            <div class="cap">Amount</div>
+            <div style="font-size:30px;font-weight:700;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums">{{ DR.amountBig }}</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><span class="pill {{ DR.typeCls }}">{{ DR.typeLabel }}</span><span class="pill {{ DR.pillCls }}">{{ DR.pillLabel }}</span><sc-if value="{{ DR.edited }}" hint-placeholder-val="{{ false }}"><span class="pill warn">Edited</span></sc-if></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px">
+            <sc-for list="{{ DR.rows }}" as="r" hint-placeholder-count="5"><div><div class="cap">{{ r.k }}</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ r.v }}</div></div></sc-for>
+          </div>
+          <sc-if value="{{ DR.hasAcc }}" hint-placeholder-val="{{ true }}">
+            <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
+              <div style="padding:10px 14px"><div class="cap">From (company)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.fromLine }}</div></div>
+              <sc-if value="{{ DR.hasTo }}" hint-placeholder-val="{{ true }}"><div style="padding:10px 14px;border-top:1px solid #f1f5f9"><div class="cap">To (staff)</div><div style="color:#0f172a;font-weight:600;margin-top:2px">{{ DR.toLine }}</div></div></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasNote }}" hint-placeholder-val="{{ true }}"><div><div class="cap">Notes</div><div style="margin-top:2px">{{ DR.noteText }}</div></div></sc-if>
+          <sc-if value="{{ DR.hasDays }}" hint-placeholder-val="{{ false }}">
+            <div><div class="cap" style="margin-bottom:6px">{{ DR.daysTitle }}</div>
+              <div style="border:1px solid #e2e8f0;border-radius:10px;max-height:210px;overflow-y:auto">
+                <sc-for list="{{ DR.days }}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px;border-top:1px solid #f1f5f9;font-size:13px"><span><b style="color:#0f172a">{{ x.d }}</b> · {{ x.line }}</span><span class="tab">{{ x.amt }}</span></div></sc-for>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ DR.hasEditInfo }}" hint-placeholder-val="{{ false }}"><div class="warn" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.editInfo }}</div></sc-if>
+          <sc-if value="{{ DR.hasVoidInfo }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 14px"><div class="cap">Voided</div><div style="margin-top:2px">{{ DR.voidInfo }}</div><div class="sub" style="margin-top:2px">{{ DR.voidReason }}</div></div></sc-if>
+        </sc-if>
+
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Amount (LKR)</span><input class="field r" style="font-size:18px;font-weight:600" type="text" inputmode="decimal" aria-label="Amount" value="{{ DR.fAmount }}" onChange="{{ DR.onAmount }}"></div></sc-if>
+          <sc-if value="{{ DR.amountLocked }}" hint-placeholder-val="{{ false }}"><div class="mute" style="border-radius:10px;padding:10px 12px;font-size:13px">{{ DR.preview }}</div></sc-if>
+          <div><span class="lbl">Salary month</span><div style="display:flex;gap:8px;flex-wrap:wrap"><div style="position:relative;display:inline-block"><button type="button" class="dd" aria-haspopup="listbox" aria-expanded="{{ DR.smChips.open }}" onClick="{{ DR.smChips.toggle }}"><span>{{ DR.smChips.label }}</span><span style="color:#64748b;font-size:12px">▾</span></button><sc-if value="{{ DR.smChips.open }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close list" tabindex="-1" onClick="{{ DR.smChips.toggle }}" style="position:fixed;inset:0;z-index:30;border:0;background:transparent;cursor:default"></button><div role="listbox" class="ddl fi"><sc-for list="{{ DR.smChips.opts }}" as="o" hint-placeholder-count="4"><button type="button" role="option" aria-selected="{{ o.on }}" class="ddo {{ o.cls }}" onClick="{{ o.go }}">{{ o.label }}</button></sc-for></div></sc-if></div></div></div>
+          <div style="width:200px"><span class="lbl">{{ DR.dateLabel }}</span><input class="field" type="text" aria-label="Date" placeholder="YYYY-MM-DD" value="{{ DR.fDate }}" onChange="{{ DR.onDate }}"></div>
+          <sc-if value="{{ DR.showMethod }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Method</span><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ DR.methods }}" as="c" hint-placeholder-count="3"><button type="button" class="chip {{ c.cls }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showCo }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid from (company account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.cos }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showSt }}" hint-placeholder-val="{{ false }}"><div><span class="lbl">Paid to (staff account)</span><div style="display:flex;flex-direction:column;gap:8px"><sc-for list="{{ DR.sts }}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{ a.on }}" style="{{ a.st }}" onClick="{{ a.go }}"><b style="font-size:14px;color:#0f172a">{{ a.main }}</b><span style="display:block;font-size:13px;color:#64748b">{{ a.line }}</span></button></sc-for></div></div></sc-if>
+          <sc-if value="{{ DR.showRef }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><div><span class="lbl">Reference</span><input class="field" type="text" aria-label="Reference" value="{{ DR.fRef }}" onChange="{{ DR.onRef }}"></div><div><span class="lbl">Notes</span><input class="field" type="text" aria-label="Notes" value="{{ DR.fNotes }}" onChange="{{ DR.onNotes }}"></div></div></sc-if>
+          <sc-if value="{{ DR.showNote }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Note</span><input class="field" type="text" aria-label="Note" value="{{ DR.fNote }}" onChange="{{ DR.onNote }}"></div></sc-if>
+          <sc-if value="{{ DR.showAmount }}" hint-placeholder-val="{{ true }}"><sc-if value="{{ DR.hasPreview }}" hint-placeholder-val="{{ false }}"><div class="info" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.preview }}</div></sc-if></sc-if>
+          <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#92400e">The record is changed in place and marked “Edited”. Company account balances follow automatically.</div>
+            <div><span class="lbl">Reason for the change</span><input class="field" type="text" aria-label="Reason for the change" placeholder="e.g. Typed 45,000 instead of 54,000" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}">
+          <sc-if value="{{ DR.hasErr }}" hint-placeholder-val="{{ false }}"><div role="alert" class="bad" style="border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600">{{ DR.err }}</div></sc-if>
+          <div style="border:1px solid #fecaca;background:#fef2f2;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px">
+            <div style="font-size:13px;color:#991b1b;line-height:1.5">{{ DR.voidWarn }}</div>
+            <div><span class="lbl">Reason</span><input class="field" type="text" aria-label="Reason" placeholder="e.g. Entered twice / wrong staff member" value="{{ DR.reason }}" onChange="{{ DR.onReason }}"></div>
+            <sc-if value="{{ DR.hasPw }}" hint-placeholder-val="{{ true }}"><div><span class="lbl">Your password</span><input class="field" type="password" aria-label="Your password" autocomplete="current-password" value="{{ DR.pw }}" onChange="{{ DR.onPw }}"></div></sc-if>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display:flex;gap:10px;padding:14px 20px;border-top:1px solid #e2e8f0">
+        <sc-if value="{{ DR.isView }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ DR.canSheet }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.sheet }}">Send salary sheet</button></sc-if>
+          <sc-if value="{{ DR.canAct }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" style="flex:1" onClick="{{ DR.startEdit }}">Edit</button><button type="button" class="btn" style="flex:1;color:#b91c1c;border-color:#fecaca" onClick="{{ DR.startVoid }}">Void</button></sc-if>
+        </sc-if>
+        <sc-if value="{{ DR.isEdit }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn pri" style="flex:1" onClick="{{ DR.save }}">Save changes</button></sc-if>
+        <sc-if value="{{ DR.isVoid }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ DR.back }}">Cancel</button><button type="button" class="btn redf" style="flex:1" onClick="{{ DR.confirmVoid }}">Confirm void</button></sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+
+</script>
+<script>
+(function(){
+
+const H=[],esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const HOLE=/\{\{\s*([^}]*?)\s*\}\}/g,ONE=/\{\{\s*([^}]*?)\s*\}\}/;
+const get=(sc,p)=>{let v=sc;for(const k of p.trim().split('.')){if(v==null)return undefined;v=v[k];}return v;};
+const ip=(s,sc)=>s.split(HOLE).map((x,i)=>i%2?(v=>v==null?'':esc(v))(get(sc,x)):esc(x)).join('');
+const expr=(a)=>{const m=ONE.exec(a||'');return m?m[1]:null;};
+function rn(n,sc){
+  if(n.nodeType===3)return ip(n.nodeValue,sc);
+  if(n.nodeType!==1)return '';
+  const t=n.localName,kids=()=>[...n.childNodes].map((c)=>rn(c,sc)).join('');
+  if(t==='sc-if')return get(sc,expr(n.getAttribute('value')))?kids():'';
+  if(t==='sc-for'){const list=get(sc,expr(n.getAttribute('list')))||[],as=n.getAttribute('as');return list.map((it)=>{const c=Object.create(sc);c[as]=it;return [...n.childNodes].map((k)=>rn(k,c)).join('');}).join('');}
+  let a='';
+  for(const at of n.attributes){const k=at.name,v=at.value;
+    if(k.startsWith('hint-placeholder'))continue;
+    if(k==='onclick'||k==='onchange'){const f=get(sc,expr(v));if(typeof f==='function')a+=' data-'+(k==='onclick'?'h':'c')+'="'+(H.push(f)-1)+'"';continue;}
+    if(k==='disabled'&&ONE.test(v)){if(get(sc,expr(v)))a+=' disabled';continue;}
+    a+=' '+k+'="'+ip(v,sc)+'"';}
+  return '<'+t+a+'>'+(['input','br','img','hr'].includes(t)?'':kids()+'</'+t+'>');
+}
+class DCLogic{constructor(){this._q=false;}setState(p){Object.assign(this.state,p);if(!this._q){this._q=true;queueMicrotask(()=>{this._q=false;render();});}}}
+
+
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.initData();
+    this.state = { es: this.seed(), dr: null, toast: '', fm: 'ALL', showV: false, ap: { amt: '', reason: '', date: this.today, sm: '2026-12', err: '' }, av: { amt: '', reason: '', date: this.today, sm: '2026-12', method: 'BANK_TRANSFER', co: 'c1', err: '', confirm: false, pw: '', cErr: '' } };
+  }
+  initData() {
+    this.today = '2026-12-17';
+    this.admin = 'Nimal Fernando';
+    this.MN = { '2026-11': 'November 2026', '2026-12': 'December 2026', '2027-01': 'January 2027' };
+    this.MS = { '2026-11': 'Nov 2026', '2026-12': 'Dec 2026', '2027-01': 'Jan 2027' };
+    this.smOpts = ['2027-01', '2026-12', '2026-11'];
+    this.earned = { '2026-11': { days: 27, amount: 189000 }, '2026-12': { days: 5, amount: 42500 } };
+    this.cos = [{ id: 'c1', main: 'Sampath Bank', line: 'Operations · •••• 4821' }, { id: 'c2', main: 'Bank of Ceylon', line: 'Payroll · •••• 7730' }];
+    this.sts = [{ id: 's1', main: 'Commercial Bank', line: 'D. Rathnayake · •••• 2208' }, { id: 's2', main: "People's Bank", line: 'D. Rathnayake · •••• 9114' }];
+    this.METH = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash (petty cash)' };
+    this.TYPE = { PAYOUT: { label: 'Payout', cls: 'info', sign: -1 }, BONUS: { label: 'Bonus', cls: 'ok', sign: 1 }, DEDUCTION: { label: 'Deduction', cls: 'bad', sign: -1 }, ADVANCE: { label: 'Advance', cls: 'vio', sign: -1 } };
+  }
+  seed() {
+    return [
+      { id: 'b2', type: 'BONUS', date: '2026-12-05', amount: 4500, note: 'Festival bonus', by: this.admin, sm: '2026-12' },
+      { id: 'p2', type: 'PAYOUT', date: '2026-12-03', amount: 50000, note: 'Cash payout', by: this.admin, sm: '2026-11', method: 'CASH', voided: true, vby: this.admin, vat: '2026-12-03', vreason: 'Entered twice by mistake' },
+      { id: 'p1', type: 'PAYOUT', date: '2026-12-02', amount: 98000, note: 'First half of November', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', st: 's1', ref: 'TRF-88231', notes: 'First half of November', from: '2026-11-02', to: '2026-11-15', days: 14 },
+      { id: 'a1', type: 'ADVANCE', date: '2026-11-25', amount: 10000, note: 'Medical advance', by: this.admin, sm: '2026-11', method: 'BANK_TRANSFER', co: 'c1', code: 'ADV-0044' },
+      { id: 'b1', type: 'BONUS', date: '2026-11-20', amount: 5000, note: 'Performance bonus', by: this.admin, sm: '2026-11' },
+      { id: 'd1', type: 'DEDUCTION', date: '2026-11-12', amount: 1500, note: 'Uniform deposit', by: this.admin, sm: '2026-11', edited: true, orig: 1000, editBy: 'Kumari Silva', editAt: '2026-11-13', editReason: 'Deposit is 1,500, not 1,000' },
+    ];
+  }
+  dd(key, items) { const mo = () => this.state.mo || {}; const cur = items.find((i) => i.on) || items[0]; return { label: cur ? cur.label : '', open: !!mo()[key], toggle: () => this.setState({ mo: Object.assign({}, mo(), { [key]: !mo()[key] }) }), opts: items.map((i) => ({ label: i.label, on: !!i.on, cls: i.on ? 'sel' : '', go: () => { this.setState({ mo: Object.assign({}, mo(), { [key]: false }) }); i.go(); } })) }; }
+  r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  fn(n) { const x = Number(n || 0); return x.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 }); }
+  rs(n) { return 'Rs. ' + this.fn(n); }
+  MON() { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; }
+  P(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
+  dShort(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1]; }
+  dLong(iso) { const p = this.P(iso); return p.d + ' ' + this.MON()[p.m - 1] + ' ' + p.y; }
+  rangeLabel(a, b) { if (a === b) return this.dShort(a); const p = this.P(a), q = this.P(b); return p.m === q.m ? p.d + '–' + q.d + ' ' + this.MON()[p.m - 1] : this.dShort(a) + ' – ' + this.dShort(b); }
+  tst(m) { clearTimeout(this._t); this.setState({ toast: m }); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  calc() {
+    const es = this.state.es, live = es.filter((e) => !e.voided), r2 = (n) => this.r2(n);
+    const ms = [...new Set([...Object.keys(this.earned), ...es.map((e) => e.sm)])].sort().reverse();
+    const sum = (m, t) => r2(live.filter((e) => e.sm === m && e.type === t).reduce((a, e) => a + e.amount, 0));
+    const rows = ms.map((m) => { const w = this.earned[m] || { days: 0, amount: 0 }; const x = { m, name: this.MN[m], days: w.days, earned: w.amount, bonus: sum(m, 'BONUS'), ded: sum(m, 'DEDUCTION'), adv: sum(m, 'ADVANCE'), paid: sum(m, 'PAYOUT') }; x.left = r2(x.earned + x.bonus - x.ded - x.adv - x.paid); return x; });
+    const tot = rows.reduce((a, x) => ({ days: a.days + x.days, earned: a.earned + x.earned, bonus: a.bonus + x.bonus, ded: a.ded + x.ded, adv: a.adv + x.adv, paid: a.paid + x.paid }), { days: 0, earned: 0, bonus: 0, ded: 0, adv: 0, paid: 0 });
+    tot.left = r2(tot.earned + tot.bonus - tot.ded - tot.adv - tot.paid);
+    const payouts = live.filter((e) => e.type === 'PAYOUT').sort((a, b) => (a.date < b.date ? 1 : -1));
+    const thisMonth = r2(payouts.filter((e) => e.date.slice(0, 7) === this.today.slice(0, 7)).reduce((a, e) => a + e.amount, 0));
+    return { rows, tot, owed: tot.left, last: payouts[0] || null, thisMonth, allPaid: tot.paid };
+  }
+  rowVM(e) {
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE';
+    let meta = '';
+    if (pay) meta = (e.days ? e.days + ' days · ' + this.rangeLabel(e.from, e.to) : 'Cash payout') + (e.ref ? ' · ' + e.ref : '');
+    else if (adv) meta = e.code + ' · ' + this.METH[e.method] + (e.co ? ' from ' + this.cos.find((c) => c.id === e.co).main : '');
+    const pos = T.sign > 0;
+    return { id: e.id, d: this.dShort(e.date), y: this.P(e.date).y, typeLabel: e.voided ? 'Voided ' + T.label.toLowerCase() : T.label, typeCls: e.voided ? 'mute' : T.cls, sm: this.MS[e.sm] + ' salary', smShort: this.MS[e.sm],
+      desc: e.note || (pay ? 'Payout' : 'No note'), meta, hasMeta: !!meta, by: e.by, method: pay ? this.METH[e.method] : '', edited: !!e.edited && !e.voided, voided: !!e.voided, isOver: !!e.over,
+      statusLabel: e.voided ? 'Voided' : e.edited ? 'Edited' : 'Applied', statusCls: e.voided ? 'mute' : e.edited ? 'warn' : 'ok',
+      amt: (pos ? '+ ' : '− ') + this.rs(e.amount), plain: this.rs(e.amount), amtStyle: 'text-align:right;font-weight:600;font-variant-numeric:tabular-nums;' + (e.voided ? 'color:#94a3b8;text-decoration:line-through' : pos ? 'color:#047857' : 'color:#0f172a'),
+      rowStyle: e.voided ? 'opacity:.75' : '', go: () => this.setState({ dr: { id: e.id, mode: 'view', form: {}, reason: '', pw: '', err: '' } }) };
+  }
+  accSt(on) { return 'display:block;width:100%;text-align:left;border-radius:10px;padding:9px 14px;font-family:inherit;' + (on ? 'border:1.5px solid #2563eb;background:#eff6ff' : 'border:1px solid #cbd5e1;background:#fff'); }
+  drawer() {
+    const s = this.state, d = s.dr, set = (p) => this.setState(p), rs = (n) => this.rs(n);
+    const e = d && s.es.find((x) => x.id === d.id);
+    if (!e) return { open: false, close: () => {} };
+    const T = this.TYPE[e.type], pay = e.type === 'PAYOUT', adv = e.type === 'ADVANCE', f = d.form, C = this.calc();
+    const patch = (p) => set({ dr: { ...this.state.dr, ...p } });
+    const setF = (p) => patch({ form: { ...this.state.dr.form, ...p }, err: '' });
+    const close = () => set({ dr: null });
+    const amt = parseFloat(f.amount);
+    const rows = [{ k: 'Salary month', v: this.MN[e.sm] }, { k: pay ? 'Paid on' : 'Date', v: this.dLong(e.date) }];
+    if (pay || adv) rows.push({ k: 'Method', v: this.METH[e.method] });
+    rows.push({ k: 'Recorded by', v: e.by || '—' });
+    if (pay) { rows.push({ k: 'Reference', v: e.ref || '—' }); if (e.from) rows.push({ k: 'For work days', v: this.dShort(e.from) + ' – ' + this.dLong(e.to) }); }
+    if (adv) rows.push({ k: 'Advance code', v: e.code });
+    const accLine = (list, id) => { const a = list.find((x) => x.id === id); return a ? a.main + ' · ' + a.line : '—'; };
+    const hasAcc = (pay || adv) && e.method !== 'CASH';
+    const days = pay && e.days ? Array.from({ length: e.days }, (_, i) => { const p = this.P(e.from); const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + i)).toISOString().slice(0, 10); return { d: this.dShort(dt), line: 'BK-0412 · Mrs. Kamala Perera', amt: this.fn(7000) }; }) : [];
+    // ----- edit -----
+    const startEdit = () => patch({ mode: 'edit', err: '', reason: '', pw: '', form: { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' } });
+    const startVoid = () => patch({ mode: 'void', err: '', reason: '', pw: '' });
+    const back = () => patch({ mode: 'view', err: '' });
+    const preview = (() => {
+      if (pay) return e.days ? 'This payout covers ' + e.days + ' days, so its amount can’t be changed. To change the days, void it and record a new one.' : '';
+      if (!(amt > 0) || amt === e.amount) return '';
+      const eff = this.r2((T.sign > 0 ? 1 : -1) * (amt - e.amount));
+      return 'Owed now goes from ' + rs(C.owed) + ' to ' + rs(this.r2(C.owed + eff)) + '.';
+    })();
+    const save = () => {
+      const st = this.state.dr, F = st.form, a = parseFloat(F.amount);
+      const err = (() => {
+        if (!pay && !(a > 0)) return 'Enter an amount greater than zero. To cancel it, void it instead.';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(F.date) || F.date > this.today) return 'Enter a date that is not in the future.';
+        if ((pay || adv) && F.method === 'BANK_TRANSFER' && !F.co) return 'Choose the company account the transfer was paid from.';
+        const o = { amount: String(e.amount), date: e.date, note: e.note || '', sm: e.sm, method: e.method || 'BANK_TRANSFER', co: e.co || '', st: e.st || '', ref: e.ref || '', notes: e.notes || '' };
+        const keys = pay ? ['date', 'sm', 'method', 'co', 'st', 'ref', 'notes'] : adv ? ['date', 'sm', 'method', 'co', 'amount'] : ['date', 'sm', 'note', 'amount'];
+        const same = keys.every((k) => String(F[k] ?? '') === String(o[k]));
+        if (same) return 'Nothing has been changed.';
+        if (!st.reason.trim()) return 'Enter a reason for the change.';
+        if (!adv && !st.pw) return 'Enter your password to confirm.';
+        return '';
+      })();
+      if (err) { patch({ err }); return; }
+      const es = this.state.es.map((x) => { if (x.id !== e.id) return x; const n = { ...x, date: F.date, sm: F.sm };
+        if (!pay && a !== x.amount) { n.orig = x.orig !== undefined ? x.orig : x.amount; n.amount = this.r2(a); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        if (!pay && !adv) n.note = F.note.trim();
+        if (pay || adv) { n.method = F.method; n.co = F.method === 'CASH' ? '' : F.co; }
+        if (pay) { n.st = F.method === 'CASH' ? '' : F.st; n.ref = F.ref.trim(); n.notes = F.notes.trim(); n.edited = true; n.editBy = this.admin; n.editAt = this.today; n.editReason = st.reason.trim(); }
+        return n; });
+      set({ es, dr: { ...this.state.dr, mode: 'view', err: '', reason: '', pw: '' } });
+      this.tst(pay ? 'Payout updated · salary sheet regenerated' : T.label + ' updated');
+    };
+    const confirmVoid = () => {
+      const st = this.state.dr;
+      if (!st.reason.trim()) { patch({ err: pay ? 'Enter a reason for voiding this payout.' : 'Enter a reason.' }); return; }
+      if (!adv && !st.pw) { patch({ err: 'Enter your password to confirm.' }); return; }
+      set({ es: this.state.es.map((x) => (x.id === e.id ? { ...x, voided: true, vby: this.admin, vat: this.today, vreason: st.reason.trim() } : x)), dr: null });
+      this.tst(rs(e.amount) + ' ' + T.label.toLowerCase() + ' voided');
+    };
+    const mk = (list, key, idKey) => list.map((a) => ({ main: a.main, line: a.line, on: f[key] === a.id, st: this.accSt(f[key] === a.id), go: () => setF({ [key]: a.id }) }));
+    return { open: true, close, title: T.label + ' · ' + rs(e.amount), sub: this.dLong(e.date) + (pay ? ' · ' + e.id.toUpperCase() : ''),
+      isView: d.mode === 'view', isEdit: d.mode === 'edit', isVoid: d.mode === 'void', isPayout: pay, isEntry: !pay, isAdv: adv,
+      amountBig: rs(e.amount), pillLabel: e.voided ? 'Voided' : 'Recorded', pillCls: e.voided ? 'mute' : 'ok', typeLabel: T.label, typeCls: T.cls, edited: !!e.edited && !e.voided, rows,
+      hasNote: !!(e.note || e.notes), noteText: e.notes || e.note, hasAcc, fromLine: pay || adv ? accLine(this.cos, e.co) : '', hasTo: pay && e.method !== 'CASH', toLine: pay ? accLine(this.sts, e.st) : '',
+      hasEditInfo: !!e.edited && !e.voided, editInfo: 'Edited by ' + (e.editBy || 'unknown') + ' on ' + (e.editAt ? this.dLong(e.editAt) : '—') + ': ' + (e.editReason || '') + (e.orig !== undefined ? ' (was ' + rs(e.orig) + ')' : ''),
+      hasVoidInfo: !!e.voided, voidInfo: 'Voided by ' + (e.vby || 'unknown') + ' on ' + (e.vat ? this.dLong(e.vat) : '—'), voidReason: e.vreason || '—',
+      hasDays: days.length > 0, daysTitle: 'Days in this payout (' + days.length + ')', days,
+      canSheet: pay && !e.voided, sheet: () => this.tst('Salary sheet sent on WhatsApp'), canAct: !e.voided, startEdit, startVoid, back,
+      showAmount: !pay, fAmount: f.amount, onAmount: (ev) => setF({ amount: ev.target.value.replace(/[^0-9.]/g, '') }), amountLocked: pay && !!e.days, preview, hasPreview: !!preview,
+      fDate: f.date, onDate: (ev) => setF({ date: ev.target.value }), dateLabel: pay ? 'Payment date' : 'Date',
+      smChips: this.dd('dr', this.smOpts.map((k) => ({ label: this.MS[k], on: f.sm === k, cls: f.sm === k ? 'on' : '', go: () => setF({ sm: k }) }))),
+      showNote: !pay && !adv, fNote: f.note, onNote: (ev) => setF({ note: ev.target.value }),
+      showMethod: pay || adv, methods: Object.keys(this.METH).map((k) => ({ label: this.METH[k], cls: f.method === k ? 'on' : '', go: () => setF({ method: k }) })),
+      showCo: (pay || adv) && f.method !== 'CASH', cos: mk(this.cos, 'co'), showSt: pay && f.method !== 'CASH', sts: mk(this.sts, 'st'),
+      showRef: pay, fRef: f.ref, onRef: (ev) => setF({ ref: ev.target.value }), fNotes: f.notes, onNotes: (ev) => setF({ notes: ev.target.value }),
+      reason: d.reason, onReason: (ev) => patch({ reason: ev.target.value, err: '' }), hasPw: !adv, pw: d.pw, onPw: (ev) => patch({ pw: ev.target.value, err: '' }),
+      hasErr: !!d.err, err: d.err, save, confirmVoid,
+      voidWarn: pay ? rs(e.amount) + ' goes back into the outstanding balance and is removed from the company account’s ledger. The salary sheet already sent on WhatsApp is not recalled. Only void a payout that was recorded wrongly or never sent.' : (T.sign > 0 ? rs(e.amount) + ' comes off the balance.' : rs(e.amount) + ' goes back to the balance.') + ' It stays on record as voided and is not counted.' };
+  }
+
+  renderVals() {
+    const s = this.state, set = (p) => this.setState(p), rs = (n) => this.rs(n), C = this.calc(), T = 'DEDUCTION';
+    const ofType = s.es.filter((e) => e.type === T), live = ofType.filter((e) => !e.voided);
+    const tot = this.r2(live.reduce((a, e) => a + e.amount, 0)), smNow = this.state.ap.sm;
+    const ST = { total: rs(tot), smName: this.MS[smNow] + ' salary', thisMonth: rs(this.r2(live.filter((e) => e.sm === smNow).reduce((a, e) => a + e.amount, 0))), count: live.length, voidedNote: ofType.length - live.length ? (ofType.length - live.length) + ' voided, not counted' : 'None voided' };
+    const A = s.ap, setA = (p) => set({ ap: Object.assign({}, this.state.ap, p) });
+    const AP = { amt: A.amt, reason: A.reason, date: A.date, hasErr: !!A.err, err: A.err,
+      onAmt: (e) => setA({ amt: e.target.value.replace(/[^0-9.]/g, ''), err: '' }), onReason: (e) => setA({ reason: e.target.value, err: '' }),
+      onDate: (e) => { const v = e.target.value.trim(), m = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(0, 7) : null; setA({ date: v, sm: m && this.smOpts.includes(m) ? m : this.state.ap.sm, err: '' }); },
+      chips: this.dd('ap', this.smOpts.map((m) => ({ label: this.MN[m], on: A.sm === m, cls: A.sm === m ? 'on' : '', go: () => setA({ sm: m }) }))),
+      hint: 'The date and the salary month are separate. Typing a date picks its month for you, and you can change it.',
+      apply: () => { const a = this.state.ap, amt = parseFloat(a.amt);
+        if (!(amt > 0)) return setA({ err: 'Enter an amount above zero.' });
+        if (!a.reason.trim()) return setA({ err: 'Enter a reason.' });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return setA({ err: 'Enter the date as YYYY-MM-DD.' });
+        if (a.date > this.today) return setA({ err: 'The date cannot be in the future.' });
+        const id = 'n' + Date.now();
+        this.setState({ es: [{ id, type: T, date: a.date, amount: this.r2(amt), note: a.reason.trim(), by: this.admin, sm: a.sm }].concat(this.state.es), ap: { amt: '', reason: '', date: this.today, sm: a.sm, err: '' } });
+        this.tst('Deduction of ' + rs(amt) + ' applied to ' + this.MN[a.sm]); } };
+    const HI = { months: this.dd('hi', [['ALL', 'All time'], ...this.smOpts.filter((m) => ofType.some((e) => e.sm === m)).map((m) => [m, this.MS[m]])].map((t) => ({ label: t[1], on: s.fm === t[0], cls: s.fm === t[0] ? 'on' : '', go: () => set({ fm: t[0] }) }))),
+      vOn: s.showV, vCls: s.showV ? 'on' : '', vToggle: () => set({ showV: !this.state.showV }) };
+    const rows = ofType.filter((e) => (s.fm === 'ALL' || e.sm === s.fm) && (s.showV || !e.voided)).sort((a, b) => (a.date < b.date ? 1 : -1)).map((e) => this.rowVM(e));
+    HI.rows = rows; HI.empty = rows.length === 0;
+    const V = s.av, setV = (p) => set({ av: Object.assign({}, this.state.av, p) }), vAmt = parseFloat(V.amt) || 0, owed = C.owed, isOver = vAmt > owed;
+    const AV = { amt: V.amt, reason: V.reason, date: V.date, hasErr: !!V.err, err: V.err, needCo: V.method !== 'CASH', pw: V.pw, cErr: V.cErr, confirmOpen: V.confirm,
+      onAmt: (e) => setV({ amt: e.target.value.replace(/[^0-9.]/g, ''), err: '' }), onReason: (e) => setV({ reason: e.target.value, err: '' }),
+      onDate: (e) => { const v = e.target.value.trim(), m = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.slice(0, 7) : null; setV({ date: v, sm: m && this.smOpts.includes(m) ? m : this.state.av.sm, err: '' }); },
+      methods: Object.keys(this.METH).map((k) => ({ label: this.METH[k], on: V.method === k, cls: V.method === k ? 'on' : '', go: () => setV({ method: k, co: k === 'CASH' ? '' : this.state.av.co, err: '' }) })),
+      cos: this.cos.map((a) => ({ main: a.main, line: a.line, on: V.co === a.id, st: this.accSt(V.co === a.id), go: () => setV({ co: a.id, err: '' }) })),
+      chips: this.dd('av', this.smOpts.map((m) => ({ label: this.MN[m], on: V.sm === m, cls: V.sm === m ? 'on' : '', go: () => setV({ sm: m }) }))),
+      preview: !vAmt ? 'Owed now is ' + rs(owed) + '. An advance larger than that is flagged as an over advance.' : isOver ? 'Owed now is only ' + rs(owed) + '. This advance is ' + rs(this.r2(vAmt - owed)) + ' more than she has earned, so it will be flagged OVER ADVANCE.' : 'Owed now goes from ' + rs(owed) + ' to ' + rs(this.r2(owed - vAmt)) + '.',
+      pvCls: isOver && vAmt ? 'warn' : 'info', giveLabel: isOver && vAmt ? 'Review over advance' : 'Give advance', overText: 'Dilani has earned ' + rs(owed) + ' that is still unpaid. This advance is ' + rs(vAmt) + ', which is ' + rs(this.r2(Math.max(vAmt - owed, 0))) + ' more. It will be recorded and flagged OVER ADVANCE. Enter your password to continue.',
+      onPw: (e) => setV({ pw: e.target.value, cErr: '' }), cancel: () => setV({ confirm: false, pw: '', cErr: '' }),
+      give: () => { const v = this.state.av, a = parseFloat(v.amt);
+        if (!(a > 0)) return setV({ err: 'Enter an amount above zero.' });
+        if (!v.reason.trim()) return setV({ err: 'Enter a reason.' });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return setV({ err: 'Enter the date as YYYY-MM-DD.' });
+        if (v.date > this.today) return setV({ err: 'The date cannot be in the future.' });
+        if (v.method !== 'CASH' && !v.co) return setV({ err: 'Choose the company account the money came from.' });
+        if (a > this.calc().owed) return setV({ confirm: true, pw: '', cErr: '' });
+        this.addAdvance(false); },
+      confirm: () => { if (!this.state.av.pw.trim()) return setV({ cErr: 'Enter your password.' }); this.addAdvance(true); } };
+    const AH = { rows: s.es.filter((e) => e.type === 'ADVANCE').sort((a, b) => (a.date < b.date ? 1 : -1)).map((e) => this.rowVM(e)) }; AH.empty = AH.rows.length === 0;
+
+    return { hasToast: !!s.toast, toastMsg: s.toast, ST, AP, HI, DR: this.drawer(), AV, AH };
+  }
+  addAdvance(over) {
+    const v = this.state.av, a = this.r2(parseFloat(v.amt)), n = this.state.es.filter((e) => e.type === 'ADVANCE').length + 44;
+    const e = { id: 'n' + Date.now(), type: 'ADVANCE', date: v.date, amount: a, note: v.reason.trim(), by: this.admin, sm: v.sm, method: v.method, co: v.co, code: 'ADV-00' + n, over };
+    this.setState({ es: [e].concat(this.state.es), av: Object.assign({}, this.state.av, { amt: '', reason: '', confirm: false, pw: '', cErr: '', err: '' }) });
+    this.tst('Advance of ' + this.rs(a) + ' given' + (over ? ' and flagged over advance' : ''));
+  }
+}
+
+const comp=new Component(),app=document.getElementById('app-Deductions'),T=document.createElement('template');T.innerHTML=document.getElementById('tpl-Deductions').textContent;
+function render(){H.length=0;const v=comp.renderVals(),ae=document.activeElement,id=ae&&ae.id,pos=ae&&ae.selectionStart,y=window.scrollY;
+  app.innerHTML=[...T.content.childNodes].map((n)=>rn(n,v)).join('');
+  if(id){const e=document.getElementById(id);if(e){e.focus();try{e.setSelectionRange(pos,pos);}catch(_){}}}window.scrollTo(0,y);}
+app.addEventListener('click',(e)=>{const t=e.target.closest('[data-h]');if(t&&!t.disabled)H[+t.dataset.h](e);});
+app.addEventListener('change',(e)=>{const t=e.target.closest('[data-c]');if(t)H[+t.dataset.c](e);});
+window.__render_Deductions=render;render();
+})();
+</script>
+<script>
+(function(){
+const show=(n)=>{document.querySelectorAll('.screen').forEach((s)=>{s.hidden=s.id!=='scr-'+n;});document.querySelectorAll('.rnav').forEach((b)=>b.classList.toggle('on',b.dataset.go===n));window.scrollTo(0,0);};
+document.addEventListener('click',(e)=>{const b=e.target.closest('.rnav');if(b){show(b.dataset.go);return;}const a=e.target.closest('a[href$=".dc.html"]');if(a){e.preventDefault();show(a.getAttribute('href').replace('.dc.html',''));}});
+show('Payouts');
+})();
+</script></body></html>

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
+import AdvancePaymentFields, { EMPTY_ADVANCE_PAYMENT, advancePaymentBody, advancePaymentError } from '../components/AdvancePaymentFields';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -55,6 +56,14 @@ const AdvanceRequests = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [showApproveModal, setShowApproveModal] = useState(false);
+  const [approvePayment, setApprovePayment] = useState(EMPTY_ADVANCE_PAYMENT);
+  const [bankAccounts, setBankAccounts] = useState([]);
+  const [approveError, setApproveError] = useState('');
+  useEffect(() => {
+    if (!showApproveModal) return;
+    setApprovePayment(EMPTY_ADVANCE_PAYMENT); setApproveError('');
+    apiClient.getBankAccounts().then(r => setBankAccounts(r?.data || [])).catch(e => setApproveError(e?.message || 'Could not load the company accounts.'));
+  }, [showApproveModal]);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState(null);
@@ -139,7 +148,9 @@ const AdvanceRequests = () => {
   const confirmApprove = async () => {
     try {
       setActionLoading(true);
-      await apiClient.approveAdvance(selectedRequestId);
+      const missing = advancePaymentError(approvePayment);
+      if (missing) { setApproveError(missing); setActionLoading(false); return; }
+      await apiClient.approveAdvance(selectedRequestId, advancePaymentBody(approvePayment));
       setShowApproveModal(false);
       setSelectedRequestId(null);
       fetchAdvanceRequests();
@@ -499,6 +510,8 @@ const AdvanceRequests = () => {
                 <CheckCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 This will approve the advance and debit the corresponding amount from the staff member's wallet.
               </div>
+              <div className="mt-3"><AdvancePaymentFields value={approvePayment} onChange={(v) => { setApprovePayment(v); setApproveError(''); }} accounts={bankAccounts} /></div>
+              {approveError && <div role="alert" className="mt-2 text-sm text-red-600">{approveError}</div>}
             </div>
             <div className="flex items-center gap-2 px-5 py-4 border-t border-slate-200 bg-slate-50">
               <button

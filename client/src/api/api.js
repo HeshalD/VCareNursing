@@ -2754,9 +2754,10 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request('/staff-wallet/advances');
   }
 
-  async approveAdvance(advanceId) {
+  async approveAdvance(advanceId, payment) {
     return this.request(`/staff-wallet/approve-advance/${advanceId}`, {
       method: 'POST',
+      body: JSON.stringify(payment),
     });
   }
 

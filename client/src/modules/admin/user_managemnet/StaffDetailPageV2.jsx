@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquareWarning } from 'lucide-react';
-import { EditAdvanceModal, DeleteAdvanceModal } from '../components/AdvanceCorrectionModals';
 import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffComplaintsPanel';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
@@ -61,15 +60,15 @@ import { useAdminAuth } from '../../../context/AdminAuthContext';
 import StaffCareTimeline from './StaffCareTimeline';
 import SalaryCorrectModal from './SalaryCorrectModal';
 import StaffPayoutsTab from './StaffPayoutsTab';
-import StaffMoneyStatement from './StaffMoneyStatement';
-import SalaryMonthSelect, { salaryMonthName, salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
+import EntryKindTab from './EntryKindTab';
+import { EMPTY_ADVANCE_PAYMENT, advancePaymentBody, advancePaymentError, advanceAccountName } from '../components/AdvancePaymentFields';
+import { salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
 import StaffSwitcherSidebar from './StaffSwitcherSidebar';
 import { dotForAction, ROLE_DOT, fmt as fmtActivityDate, ACTION_TYPE_OPTIONS as ACTIVITY_ACTION_TYPES } from '../activity_log/activityLogConstants';
 import { Tag as ActivityTag, DetailsTable as ActivityDetailsTable } from '../activity_log/activityLogComponents';
 import BankSelect from '../../../components/common/BankSelect';
 import CitySelect from '../../../components/common/CitySelect';
 import EditedAmountBadge from '../components/EditedAmountBadge';
-import Popup from '../../../components/common/Popup';
 import { ClientLink, PatientLink } from '../components/EntityLinks';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -617,6 +616,7 @@ const StaffDetailPageV2 = () => {
   const [payouts, setPayouts] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
   const [companyBankAccounts, setCompanyBankAccounts] = useState([]);
+  const [overAdvancePayment, setOverAdvancePayment] = useState(EMPTY_ADVANCE_PAYMENT);
   const [bankModal, setBankModal] = useState({
     isOpen: false, mode: 'add', editing: null,
     form: { account_holder_name: '', bank_name: '', branch_name: '', branch_code: '', account_number: '', currency: 'LKR' },
@@ -652,8 +652,6 @@ const StaffDetailPageV2 = () => {
   const [deductionForm, setDeductionForm] = useState({ amount: '', reason: '', date: todayISO() });
   const [deductionSubmitting, setDeductionSubmitting] = useState(false);
   const [overAdvances, setOverAdvances] = useState([]);
-  const [advanceEditTarget, setAdvanceEditTarget] = useState(null);
-  const [advanceDeleteTarget, setAdvanceDeleteTarget] = useState(null);
   const [overAdvanceForm, setOverAdvanceForm] = useState({ amount: '', reason: '', date: todayISO() });
   const [overAdvanceConfirmOpen, setOverAdvanceConfirmOpen] = useState(false);
   const [overAdvancePassword, setOverAdvancePassword] = useState('');
@@ -1054,13 +1052,13 @@ const StaffDetailPageV2 = () => {
   const loadPayoutDays = () => runAdminRequest(() => apiClient.getStaffPayoutDays(staffProfileId)).then(r => r?.data || null);
   const handleSavePayoutRates = async (payload) => {
     const res = await runAdminRequest(() => apiClient.saveStaffPayoutRates(staffProfileId, payload));
-    await loadPage();
+    await Promise.all([loadPage(), reloadStatement()]);
     return res;
   };
 
   const handleRecordPayout = async (payload) => {
     const res = await runAdminRequest(() => apiClient.createStaffPayoutByDays(staffProfileId, payload));
-    await loadPage();
+    await Promise.all([loadPage(), reloadStatement()]);
     return res;
   };
 
@@ -1090,7 +1088,7 @@ const StaffDetailPageV2 = () => {
   };
 
   const submitDeduction = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     setDeductionError('');
     setDeductionSuccess('');
     try {
@@ -1110,12 +1108,13 @@ const StaffDetailPageV2 = () => {
   };
 
   const startOverAdvance = (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     setOverAdvanceError('');
     setOverAdvanceSuccess('');
     const amt = Number(overAdvanceForm.amount);
     if (!Number.isFinite(amt) || amt <= 0) { setOverAdvanceError('Enter a valid amount.'); return; }
     if (!overAdvanceForm.reason.trim()) { setOverAdvanceError('Enter a reason.'); return; }
+    if (advancePaymentError(overAdvancePayment)) { setOverAdvanceError(advancePaymentError(overAdvancePayment)); return; }
     setOverAdvancePassword('');
     setOverAdvanceConfirmOpen(true);
   };
@@ -1138,10 +1137,12 @@ const StaffDetailPageV2 = () => {
         date: overAdvanceForm.date,
         salary_month: overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date),
         password: overAdvancePassword,
+        ...advancePaymentBody(overAdvancePayment),
       }));
       setOverAdvanceConfirmOpen(false);
       setOverAdvancePassword('');
       setOverAdvanceForm({ amount: '', reason: '', date: todayISO() });
+      setOverAdvancePayment(EMPTY_ADVANCE_PAYMENT);
       setOverAdvanceSuccess('Over advance recorded. No message was sent to the staff member.');
       await loadPage();
     } catch (err) {
@@ -1152,7 +1153,7 @@ const StaffDetailPageV2 = () => {
   };
 
   const submitBonus = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     setBonusError('');
     setBonusSuccess('');
     try {
@@ -2110,44 +2111,57 @@ const StaffDetailPageV2 = () => {
   // Throws on failure so StaffPayoutsTab can show the error inline (e.g. wrong password).
   const handleVoidPayout = async (staffPaymentId, { reason, password }) => {
     await runAdminRequest(() => apiClient.voidStaffPayout(staffProfileId, staffPaymentId, { reason, password }));
-    await loadPage();
+    await Promise.all([loadPage(), reloadStatement()]);
   };
 
   // Throws on failure so StaffPayoutsTab can show the error inline. Returns the API
   // response so the tab can tell whether the salary sheet was regenerated.
   const handleEditPayout = async (staffPaymentId, changes) => {
     const res = await runAdminRequest(() => apiClient.editStaffPayout(staffProfileId, staffPaymentId, changes));
-    await loadPage();
+    await Promise.all([loadPage(), reloadStatement()]);
     return res;
   };
 
-  // Money statement actions. They throw on failure so the drawer can show the message.
+  // ── Money statement: the one source of the Payouts, Bonuses and Deductions tabs ──
+  // (their entries carry ids, salary months, edits and voids). Loaded here once and shared.
   const [statementNonce, setStatementNonce] = useState(0);
-  const changeEntry = async (call) => {
-    await runAdminRequest(call);
-    setStatementNonce(n => n + 1);
-    await loadPage();
+  const [statement, setStatement] = useState({ loading: true, data: null, error: '' });
+  const statementReq = useRef(0);
+  const reloadStatement = async () => {
+    const mine = ++statementReq.current;
+    try {
+      const r = await runAdminRequest(() => apiClient.getStaffMoneyStatement(staffProfileId));
+      if (mine === statementReq.current) setStatement({ loading: false, data: r?.data || null, error: '' });
+    } catch (e) {
+      if (mine === statementReq.current) setStatement({ loading: false, data: null, error: e?.message || 'Failed to load the money statement' });
+    }
+  };
+  const loadStatementData = () => runAdminRequest(() => apiClient.getStaffMoneyStatement(staffProfileId)).then(r => r?.data || null);
+  // Reload whenever the money moved: balance, payouts, entries or an explicit change.
+  const statementKey = [staffProfileId, currentEarnings, payouts.length, payouts.map(p => `${p.status}${p.amount_paid}${p.salary_month || ''}`).join(), deductions.length, bonuses.length, overAdvances.length, statementNonce].join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { reloadStatement(); }, [statementKey]);
+
+  // Edit / void handlers throw on failure so the drawer can show the message. Each refreshes the page and
+  // the statement before returning, so the drawer never shows stale figures.
+  const refreshAll = async () => { setStatementNonce(n => n + 1); await Promise.all([loadPage(), reloadStatement()]); };
+  const changeEntry = async (call) => { const res = await runAdminRequest(call); await refreshAll(); return res; };
+  const entryHandlers = {
+    onEditEntry: hasPermission('STAFF_ENTRY_EDIT') ? (id, changes) => changeEntry(() => apiClient.editStaffEntry(staffProfileId, id, changes)) : null,
+    onVoidEntry: hasPermission('STAFF_ENTRY_EDIT') ? (id, payload) => changeEntry(() => apiClient.voidStaffEntry(staffProfileId, id, payload)) : null,
+    onEditAdvance: hasPermission('ADVANCE_CORRECT') ? (id, changes) => changeEntry(() => apiClient.correctAdvance(id, changes)) : null,
+    onVoidAdvance: hasPermission('ADVANCE_CORRECT') ? (id, reason) => changeEntry(() => apiClient.deleteAdvance(id, reason)) : null,
   };
 
   const renderPayouts = () => (
     <StaffPayoutsTab
-      statement={(openPayout) => (
-        <StaffMoneyStatement
-          key={staffProfileId}
-          onOpenPayout={openPayout}
-          onEditEntry={hasPermission('STAFF_ENTRY_EDIT') ? (id, changes) => changeEntry(() => apiClient.editStaffEntry(staffProfileId, id, changes)) : null}
-          onVoidEntry={hasPermission('STAFF_ENTRY_EDIT') ? (id, payload) => changeEntry(() => apiClient.voidStaffEntry(staffProfileId, id, payload)) : null}
-          onEditAdvance={hasPermission('ADVANCE_CORRECT') ? (id, changes) => changeEntry(() => apiClient.correctAdvance(id, changes)) : null}
-          onVoidAdvance={hasPermission('ADVANCE_CORRECT') ? (id, reason) => changeEntry(() => apiClient.deleteAdvance(id, reason)) : null}
-          load={() => runAdminRequest(() => apiClient.getStaffMoneyStatement(staffProfileId)).then(r => r?.data || null)}
-          refreshKey={[currentEarnings, payouts.length, payouts.map(p => `${p.status}${p.amount_paid}`).join(), deductions.length, statementNonce].join('|')}
-        />
-      )}
+      statement={statement}
+      onReloadStatement={reloadStatement}
+      onLoadStatement={loadStatementData}
       payoutsSummary={payoutsSummary}
       overviewPayoutSummary={overviewPayoutSummary}
       currentEarnings={currentEarnings}
       payouts={payouts}
-      advances={overAdvances}
       sectionErrors={sectionErrors}
       companyBankAccounts={companyBankAccounts}
       bankAccounts={bankAccounts}
@@ -2167,316 +2181,69 @@ const StaffDetailPageV2 = () => {
       onSaveAdvanceThreshold={hasPermission('ADVANCE_UPDATE_THRESHOLD') ? handleSaveAdvanceThreshold : null}
       onVoidPayout={hasPermission('STAFF_PAYOUT_VOID') ? handleVoidPayout : null}
       onEditPayout={hasPermission('STAFF_PAYOUT_EDIT') ? handleEditPayout : null}
+      {...entryHandlers}
     />
   );
 
-  const renderDeductions = () => {
-    const totalDeducted = deductions.reduce((s, d) => s + parseFloat(d.amount || 0), 0);
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <MiniCard label="Total deducted" value={formatMoney(totalDeducted)} color="#dc2626" />
-          <MiniCard label="Total entries" value={deductions.length} />
-        </div>
+  const renderDeductions = () => (
+    <EntryKindTab
+      kind="DEDUCTION"
+      staffName={profile.full_name || ''}
+      loading={loading}
+      statement={statement}
+      onReloadStatement={reloadStatement}
+      owedNow={currentEarnings}
+      form={deductionForm}
+      setForm={setDeductionForm}
+      onApply={hasPermission('STAFF_APPLY_DEDUCTION') ? submitDeduction : null}
+      submitting={deductionSubmitting}
+      error={deductionError}
+      success={deductionSuccess}
+      onClearMessages={() => { setDeductionError(''); setDeductionSuccess(''); }}
+      advance={{
+        enabled: hasPermission('ADVANCE_OVER_GIVE'),
+        form: overAdvanceForm,
+        setForm: (updater) => { setOverAdvanceForm(updater); setOverAdvanceError(''); setOverAdvanceSuccess(''); },
+        payment: overAdvancePayment,
+        setPayment: (v) => { setOverAdvancePayment(v); setOverAdvanceError(''); setOverAdvanceSuccess(''); },
+        accountName: advanceAccountName(companyBankAccounts, overAdvancePayment.accountId),
+        onStart: startOverAdvance,
+        error: overAdvanceError,
+        success: overAdvanceSuccess,
+        confirmOpen: overAdvanceConfirmOpen,
+        password: overAdvancePassword,
+        setPassword: (v) => { setOverAdvancePassword(v); setOverAdvanceError(''); },
+        onConfirm: confirmOverAdvance,
+        onCancel: closeOverAdvanceConfirm,
+        submitting: overAdvanceSubmitting,
+        flagged: Object.fromEntries(overAdvances.filter(o => o.is_over_advance).map(o => [o.advance_id, true])),
+      }}
+      companyBankAccounts={companyBankAccounts}
+      bankAccounts={bankAccounts}
+      {...entryHandlers}
+    />
+  );
 
-        <Card>
-          <CardHead title="Apply deduction" sub="Deducts from earnings. A WhatsApp message and SMS are sent automatically." />
-          <CardBody>
-            <form onSubmit={submitDeduction}>
-              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr_1.5fr_auto] gap-3 items-end">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
-                  <DateInput value={deductionForm.date} max={todayISO()} onChange={e => { setDeductionForm(f => ({ ...f, date: e.target.value })); setDeductionError(''); setDeductionSuccess(''); }} className={inputCls} required />
-                  <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
-                  <SalaryMonthSelect value={deductionForm.salary_month || salaryMonthOf(deductionForm.date)} onChange={v => setDeductionForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
-                  <input
-                    type="number" min="0.01" step="0.01" value={deductionForm.amount}
-                    onChange={e => { setDeductionForm(f => ({ ...f, amount: e.target.value })); setDeductionError(''); setDeductionSuccess(''); }}
-                    onWheel={e => e.target.blur()}
-                    placeholder="0.00" className={inputCls} required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Reason</label>
-                  <input
-                    type="text" value={deductionForm.reason}
-                    onChange={e => { setDeductionForm(f => ({ ...f, reason: e.target.value })); setDeductionError(''); setDeductionSuccess(''); }}
-                    placeholder="e.g. Uniform deposit, advance repayment" className={inputCls} required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={deductionSubmitting}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white text-sm font-semibold rounded-lg hover:bg-red-500 transition-colors whitespace-nowrap disabled:opacity-60"
-                >
-                  {deductionSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Apply deduction
-                </button>
-              </div>
-              {deductionError && <div className="mt-3 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5 text-sm text-red-700">{deductionError}</div>}
-              {deductionSuccess && <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 text-sm text-emerald-700">{deductionSuccess}</div>}
-            </form>
-          </CardBody>
-        </Card>
-
-        {hasPermission('ADVANCE_OVER_GIVE') && (
-          <Card>
-            <CardHead title="Give over advance" sub="Advance beyond what this staff member has earned. Ignores the advance threshold and earnings limit; the balance goes negative and is recovered from future earnings. No message is sent to the staff member." />
-            <CardBody>
-              <form onSubmit={startOverAdvance}>
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-3 items-end">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
-                    <DateInput value={overAdvanceForm.date} max={todayISO()} onChange={e => { setOverAdvanceForm(f => ({ ...f, date: e.target.value })); setOverAdvanceError(''); setOverAdvanceSuccess(''); }} className={inputCls} required />
-                    <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
-                    <SalaryMonthSelect value={overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date)} onChange={v => setOverAdvanceForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
-                    <input
-                      type="number" min="0.01" step="0.01" value={overAdvanceForm.amount}
-                      onChange={e => { setOverAdvanceForm(f => ({ ...f, amount: e.target.value })); setOverAdvanceError(''); setOverAdvanceSuccess(''); }}
-                      onWheel={e => e.target.blur()}
-                      placeholder="0.00" className={inputCls} required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Reason</label>
-                    <input
-                      type="text" value={overAdvanceForm.reason}
-                      onChange={e => { setOverAdvanceForm(f => ({ ...f, reason: e.target.value })); setOverAdvanceError(''); setOverAdvanceSuccess(''); }}
-                      placeholder="e.g. Medical emergency, approved by management" className={inputCls} required
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 text-white text-sm font-semibold rounded-lg hover:bg-amber-500 transition-colors whitespace-nowrap"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    Give over advance
-                  </button>
-                </div>
-                {Number(overAdvanceForm.amount) > 0 && (
-                  <div className="mt-3 text-xs text-slate-600">
-                    Current earnings {formatMoney(currentEarnings)}
-                    {Number(overAdvanceForm.amount) > Math.max(0, currentEarnings)
-                      ? <> — exceeds earnings by <span className="font-semibold text-red-600">{formatMoney(Number(overAdvanceForm.amount) - Math.max(0, currentEarnings))}</span>.</>
-                      : <> — within earnings.</>}
-                    {' '}Balance after: <span className={`font-semibold ${currentEarnings - Number(overAdvanceForm.amount) < 0 ? 'text-red-600' : 'text-slate-900'}`}>{formatMoney(currentEarnings - Number(overAdvanceForm.amount))}</span>
-                  </div>
-                )}
-                {overAdvanceError && !overAdvanceConfirmOpen && <div className="mt-3 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5 text-sm text-red-700">{overAdvanceError}</div>}
-                {overAdvanceSuccess && <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 text-sm text-emerald-700">{overAdvanceSuccess}</div>}
-              </form>
-            </CardBody>
-          </Card>
-        )}
-
-        {overAdvances.length > 0 && (() => {
-          const canCorrectAdvance = hasPermission('ADVANCE_CORRECT');
-          const cols = canCorrectAdvance ? '1fr 1.6fr 1fr 1fr 0.5fr' : '1fr 1.6fr 1fr 1fr';
-          return (
-            <Card>
-              <CardHead title="Advance history" sub="Approved advances. Over advances are shown in amber." />
-              <CardBody className="p-0">
-                <div className="px-5 pb-5 pt-4">
-                  <TableHead cols={cols}>
-                    <span>Date</span><span>Reason</span><span>Recorded by</span><span className="text-right">Amount</span>
-                    {canCorrectAdvance && <span />}
-                  </TableHead>
-                  {overAdvances.map((o) => (
-                    <TableRow key={o.advance_id} cols={cols}>
-                      <div className="text-xs text-slate-500">{formatDateTime(o.approved_at)}</div>
-                      <div className="text-sm font-semibold text-slate-900">
-                        {o.is_over_advance && (
-                          <span className="mr-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">Over advance</span>
-                        )}
-                        {o.reason || (o.is_over_advance ? '-' : 'Salary advance')}
-                      </div>
-                      <div className="text-sm text-slate-600">{o.recorded_by || 'Admin'}</div>
-                      <div className="text-right text-sm font-bold text-red-600">-{formatMoney(o.amount)}</div>
-                      {canCorrectAdvance && (
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            title="Edit amount / date"
-                            onClick={() => setAdvanceEditTarget({ advance_id: o.advance_id, staff_name: profile.full_name, code: o.advance_code, amount: o.amount, date: o.approved_at })}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete advance"
-                            onClick={() => setAdvanceDeleteTarget({ advance_id: o.advance_id, staff_name: profile.full_name, code: o.advance_code, amount: o.amount, date: o.approved_at })}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-                    </TableRow>
-                  ))}
-                </div>
-              </CardBody>
-            </Card>
-          );
-        })()}
-
-        {advanceEditTarget && (
-          <EditAdvanceModal
-            advance={advanceEditTarget}
-            onClose={() => setAdvanceEditTarget(null)}
-            onDone={async () => { setAdvanceEditTarget(null); await loadPage(); }}
-          />
-        )}
-        {advanceDeleteTarget && (
-          <DeleteAdvanceModal
-            advance={advanceDeleteTarget}
-            onClose={() => setAdvanceDeleteTarget(null)}
-            onDone={async () => { setAdvanceDeleteTarget(null); await loadPage(); }}
-          />
-        )}
-
-        <Popup
-          isOpen={overAdvanceConfirmOpen}
-          onClose={closeOverAdvanceConfirm}
-          variant="warning"
-          title="This is an OVER ADVANCE"
-          message={(
-            <div className="text-left">
-              <p className="text-center">
-                You are giving <b>{formatMoney(overAdvanceForm.amount)}</b> to <b>{profile.full_name || 'this staff member'}</b>, dated <b>{overAdvanceForm.date}</b>, as <b>{salaryMonthName(overAdvanceForm.salary_month || salaryMonthOf(overAdvanceForm.date))}</b> salary. They currently have <b>{formatMoney(currentEarnings)}</b> in earnings.
-                This ignores the advance limits and takes their balance to{' '}
-                <b className={currentEarnings - Number(overAdvanceForm.amount) < 0 ? 'text-red-600' : ''}>{formatMoney(currentEarnings - Number(overAdvanceForm.amount))}</b>.
-                Are you sure?
-              </p>
-              <label className="mt-4 block text-xs font-semibold text-slate-500 mb-1">Enter your password to confirm</label>
-              <input
-                type="password" autoFocus autoComplete="current-password" value={overAdvancePassword}
-                onChange={e => { setOverAdvancePassword(e.target.value); setOverAdvanceError(''); }}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmOverAdvance(); } }}
-                className={inputCls} placeholder="Your password"
-              />
-              {overAdvanceError && <div className="mt-3 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-700">{overAdvanceError}</div>}
-            </div>
-          )}
-          secondaryAction={{ label: 'Cancel', onClick: closeOverAdvanceConfirm }}
-          primaryAction={{ label: overAdvanceSubmitting ? 'Recording…' : 'Yes, give over advance', onClick: confirmOverAdvance }}
-        />
-
-        <Card>
-          <CardHead title="Deduction history" />
-          <CardBody className="p-0">
-            {sectionErrors.deductions ? (
-              <div className="p-5"><Empty title="Failed to load deductions" subtitle={sectionErrors.deductions} /></div>
-            ) : deductions.length === 0 ? (
-              <div className="p-5"><Empty title="No deductions recorded" /></div>
-            ) : (
-              <div className="px-5 pb-5 pt-4">
-                <TableHead cols="1fr 1.6fr 1fr 0.9fr 1fr">
-                  <span>Date</span><span>Reason</span><span>Recorded by</span><span>Status</span><span className="text-right">Amount</span>
-                </TableHead>
-                {deductions.map((d, i) => (
-                  <TableRow key={d.transaction_id || i} cols="1fr 1.6fr 1fr 0.9fr 1fr">
-                    <div className="text-xs text-slate-500">{formatDateTime(d.created_at)}</div>
-                    <div className="text-sm font-semibold text-slate-900">{d.reason || '-'}</div>
-                    <div className="text-sm text-slate-600">{d.recorded_by || 'Admin'}</div>
-                    <div><StatusPill value={d.status} /></div>
-                    <div className="text-right text-sm font-bold text-red-600">{formatMoney(d.amount)}</div>
-                  </TableRow>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
-      </div>
-    );
-  };
-
-  const renderBonuses = () => {
-    const totalBonused = bonuses.reduce((s, b) => s + parseFloat(b.amount || 0), 0);
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <MiniCard label="Total bonused" value={formatMoney(totalBonused)} color="#059669" />
-          <MiniCard label="Total entries" value={bonuses.length} />
-        </div>
-
-        <Card>
-          <CardHead title="Apply bonus" sub="Credits earnings. A WhatsApp message and SMS are sent automatically." />
-          <CardBody>
-            <form onSubmit={submitBonus}>
-              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr_1.5fr_auto] gap-3 items-end">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
-                  <DateInput value={bonusForm.date} max={todayISO()} onChange={e => { setBonusForm(f => ({ ...f, date: e.target.value })); setBonusError(''); setBonusSuccess(''); }} className={inputCls} required />
-                  <label className="block text-xs font-semibold text-slate-500 mb-1 mt-2">Salary month</label>
-                  <SalaryMonthSelect value={bonusForm.salary_month || salaryMonthOf(bonusForm.date)} onChange={v => setBonusForm(f => ({ ...f, salary_month: v }))} className={inputCls} />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Amount (LKR)</label>
-                  <input
-                    type="number" min="0.01" step="0.01" value={bonusForm.amount}
-                    onChange={e => { setBonusForm(f => ({ ...f, amount: e.target.value })); setBonusError(''); setBonusSuccess(''); }}
-                    onWheel={e => e.target.blur()}
-                    placeholder="0.00" className={inputCls} required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1">Reason</label>
-                  <input
-                    type="text" value={bonusForm.reason}
-                    onChange={e => { setBonusForm(f => ({ ...f, reason: e.target.value })); setBonusError(''); setBonusSuccess(''); }}
-                    placeholder="e.g. Performance bonus, salary increase" className={inputCls} required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={bonusSubmitting}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-lg hover:bg-emerald-500 transition-colors whitespace-nowrap disabled:opacity-60"
-                >
-                  {bonusSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Apply bonus
-                </button>
-              </div>
-              {bonusError && <div className="mt-3 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5 text-sm text-red-700">{bonusError}</div>}
-              {bonusSuccess && <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 text-sm text-emerald-700">{bonusSuccess}</div>}
-            </form>
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHead title="Bonus history" />
-          <CardBody className="p-0">
-            {sectionErrors.bonuses ? (
-              <div className="p-5"><Empty title="Failed to load bonuses" subtitle={sectionErrors.bonuses} /></div>
-            ) : bonuses.length === 0 ? (
-              <div className="p-5"><Empty title="No bonuses recorded" /></div>
-            ) : (
-              <div className="px-5 pb-5 pt-4">
-                <TableHead cols="1fr 1.6fr 1fr 0.9fr 1fr">
-                  <span>Date</span><span>Reason</span><span>Recorded by</span><span>Status</span><span className="text-right">Amount</span>
-                </TableHead>
-                {bonuses.map((b, i) => (
-                  <TableRow key={b.transaction_id || i} cols="1fr 1.6fr 1fr 0.9fr 1fr">
-                    <div className="text-xs text-slate-500">{formatDateTime(b.created_at)}</div>
-                    <div className="text-sm font-semibold text-slate-900">{b.reason || '-'}</div>
-                    <div className="text-sm text-slate-600">{b.recorded_by || 'Admin'}</div>
-                    <div><StatusPill value={b.status} /></div>
-                    <div className="text-right text-sm font-bold text-emerald-600">{formatMoney(b.amount)}</div>
-                  </TableRow>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
-      </div>
-    );
-  };
+  const renderBonuses = () => (
+    <EntryKindTab
+      kind="BONUS"
+      staffName={profile.full_name || ''}
+      loading={loading}
+      statement={statement}
+      onReloadStatement={reloadStatement}
+      owedNow={currentEarnings}
+      form={bonusForm}
+      setForm={setBonusForm}
+      onApply={hasPermission('STAFF_APPLY_BONUS') ? submitBonus : null}
+      submitting={bonusSubmitting}
+      error={bonusError}
+      success={bonusSuccess}
+      onClearMessages={() => { setBonusError(''); setBonusSuccess(''); }}
+      companyBankAccounts={companyBankAccounts}
+      bankAccounts={bankAccounts}
+      {...entryHandlers}
+    />
+  );
 
   const renderBankAccounts = () => (
     <div className="flex flex-col gap-4">

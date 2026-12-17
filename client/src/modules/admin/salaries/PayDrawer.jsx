@@ -90,7 +90,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
         await apiClient.createStaffPayout(s0.staff_profile_id, {
           amount: amountN,
           company_bank_account_id: companyId || null,
-          staff_bank_account_id: payTo?.staff_bank_account_id || null,
+          staff_bank_account_id: method === 'CASH' ? null : payTo?.staff_bank_account_id || null,
           payment_method: method,
           payment_date: date,
           reference_number: ref || null,
@@ -103,7 +103,7 @@ export default function PayDrawer({ staffList, period, range, companyAccounts, o
         const payouts = rows.map(s => ({
           staff_profile_id: s.staff_profile_id,
           amount: parseFloat(amts[s.staff_profile_id]),
-          staff_bank_account_id: s.staff_bank_account_id || null,
+          staff_bank_account_id: method === 'CASH' ? null : s.staff_bank_account_id || null,
         }));
         const res = await apiClient.bulkStaffPayouts(payouts, companyId || null, method, ref || null, notes || null, date, salaryMonth);
         const result = Object.fromEntries((res.results || []).map(r => [r.staff_profile_id, r]));

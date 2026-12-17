@@ -1,630 +1,363 @@
-// Payouts tab of the admin staff profile: summary strip, searchable payout history grouped by
-// month, a payout-details drawer and the day-by-day "Record payout" window (RecordPayoutModal).
-// Presentational — all data, form state and handlers come from props, so it can be restyled or
-// previewed on its own.
+// Payouts tab of the admin staff profile, in one place: what is owed now, how each salary month adds
+// up, and every payout / bonus / deduction / advance ever recorded. Click a row for the shared drawer
+// (view, edit, void). "Record payout" opens the day-by-day window (RecordPayoutModal).
+// Presentational — all data and handlers come from props.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, Loader2, Pencil, Plus, Search, X } from 'lucide-react';
-import DateInput, { todayISO } from '../../../components/common/DateInput';
-import EditedAmountBadge from '../components/EditedAmountBadge';
+import { Btn, Cap, Card, Chip, Pill, Skeleton } from './payoutUi';
+import { Check, Download, Plus, Search } from 'lucide-react';
+import { Dropdown, monthFilterOptions, salaryMonthName } from '../../../components/common/SalaryMonthSelect';
+import PayoutEntryDrawer from './PayoutEntryDrawer';
 import RecordPayoutModal from './RecordPayoutModal';
-import SalaryMonthSelect, { salaryMonthName, salaryMonthOf } from '../../../components/common/SalaryMonthSelect';
+import { ALL_TIME, viewTotals } from './statementMath';
+import {
+  ENTRY_TYPE, FIELD, fmtNum, fmtShort, fmtYear, isoDay, methodLabel, num, rs, useFocusTrap } from './payoutFormat';
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-const num = (v) => Number(v || 0);
-const fmtNum = (n) => num(n).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(num(n)) ? 0 : 2, maximumFractionDigits: 2 });
-const rs = (n) => `Rs. ${fmtNum(n)}`;
-const toDate = (v) => { if (!v) return null; const d = typeof v === 'string' && v.length === 10 ? new Date(`${v}T00:00:00`) : new Date(v); return isNaN(d) ? null : d; };
-const fmtDate = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; };
-const fmtShort = (v) => { const d = toDate(v); return d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'; };
-const fmtTime = (v) => { const d = toDate(v); return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''; };
-const isoDay = (v) => { const d = toDate(v); if (!d) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const monthKey = (v) => isoDay(v).slice(0, 7);
-const monthLabel = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-const humanize = (v) => { const s = String(v || '').replace(/_/g, ' ').toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : '—'; };
-const statusKey = (s) => {
-  const u = String(s || '').toUpperCase();
-  if (['PAID', 'COMPLETED', 'SUCCESS', 'SUCCESSFUL'].includes(u)) return 'Paid';
-  if (u === 'VOIDED') return 'Voided';
-  if (u === 'ADVANCE') return 'Advance';
-  if (['FAILED', 'REJECTED', 'CANCELLED', 'VOID', 'REVERSED'].includes(u)) return 'Failed';
-  return 'Pending';
-};
-const STATUS_CLS = { Paid: 'bg-emerald-50 text-emerald-700', Pending: 'bg-amber-50 text-amber-700', Failed: 'bg-red-50 text-red-700', Voided: 'bg-slate-100 text-slate-600', Advance: 'bg-violet-50 text-violet-700' };
-const last4 = (n) => { const s = String(n || '').replace(/\s/g, ''); return s ? `•••• ${s.slice(-4)}` : ''; };
-const companyLabel = (a) => ({ main: a.bank_name || a.account_nickname || 'Company account', line: [a.account_nickname || a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
-const staffLabel = (a) => ({ main: a.bank_name || 'Bank account', line: [a.account_holder_name, last4(a.account_number)].filter(Boolean).join(' · ') });
+const MONTH_COLS = 'grid-cols-[1.5fr_.6fr_1fr_1fr_1fr_1fr_1fr_1fr]';
+const LEDGER_COLS = 'grid-cols-[96px_1fr_130px_150px_140px]';
+const ROW = 'grid items-center gap-x-4 px-5';
+const TH = `${ROW} min-h-[38px] border-y border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500`;
+const LATEST = 6;
+const TYPES = [['ALL', 'All'], ['PAYOUT', 'Payouts'], ['BONUS', 'Bonuses'], ['DEDUCTION', 'Deductions'], ['ADVANCE', 'Advances'], ['VOIDED', 'Voided']];
+const dash = (n, sign) => (n ? `${sign} ${fmtNum(n)}` : '—');
 
-export const FIELD = 'h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
-const BTN = 'inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 disabled:opacity-60';
-const BTN_TONE = {
-  neutral: 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-  primary: 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700',
-  ghost: 'border-transparent bg-transparent text-blue-600 hover:bg-blue-50',
-  danger: 'border-red-600 bg-red-600 text-white hover:bg-red-700',
-  dangerOutline: 'border-red-200 bg-white text-red-700 hover:bg-red-50',
-};
-export const Btn = ({ tone = 'neutral', className = '', ...p }) => <button type="button" className={`${BTN} ${BTN_TONE[tone]} ${className}`} {...p} />;
-const Chip = ({ on, children, ...p }) => (
-  <button type="button" aria-pressed={!!on} className={`rounded-full border px-3.5 py-1.5 text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${on ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`} {...p}>{children}</button>
-);
-const Cap = ({ children }) => <div className="text-xs font-bold uppercase tracking-wide text-slate-500">{children}</div>;
-const Skeleton = ({ className = '' }) => <div className={`animate-pulse rounded-md bg-slate-100 ${className}`} />;
-const Empty = ({ title, subtitle, children }) => (
-  <div className="rounded-lg border border-dashed border-slate-200 px-6 py-8 text-center">
-    <p className="text-sm font-semibold text-slate-600">{title}</p>
-    {subtitle && <p className="mt-1 text-[13px] text-slate-500">{subtitle}</p>}
-    {children}
-  </div>
-);
-
-// Right-hand drawer: scrim, Esc/scrim/Close, focus moved in on open and restored on close.
-export function Drawer({ open, onClose, label, title, subtitle, children, footer }) {
+// Small popover under the header button: the minimum balance before an advance can be requested.
+function ThresholdPopover({ value, staffName, canSave, onSave, onClose }) {
   const ref = useRef(null);
-  const lastFocus = useRef(null);
+  const [text, setText] = useState(String(num(value)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useFocusTrap(ref, true, { onEscape: onClose });
   useEffect(() => {
-    if (open) {
-      lastFocus.current = document.activeElement;
-      ref.current?.querySelector('[data-autofocus]')?.focus() || ref.current?.querySelector('[data-close]')?.focus();
-      const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-      document.addEventListener('keydown', onKey);
-      return () => document.removeEventListener('keydown', onKey);
-    }
-    if (lastFocus.current) { try { lastFocus.current.focus(); } catch { /* gone */ } lastFocus.current = null; }
-    return undefined;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-  if (!open) return null;
+    const onDown = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('[data-threshold-trigger]')) onClose(); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [onClose]);
+  const save = async () => {
+    const v = parseFloat(text);
+    if (!(v >= 0)) { setError('Enter an amount of zero or more.'); return; }
+    setBusy(true); setError('');
+    try { await onSave(v); onClose(true); } catch (e) { setError(e?.message || 'Failed to update the threshold.'); } finally { setBusy(false); }
+  };
   return (
-    <>
-      <button type="button" aria-label="Close" tabIndex={-1} className="fixed inset-0 z-40 bg-slate-900/35" onClick={onClose} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={label} className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[460px] flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <div><div className="text-base font-semibold text-slate-900">{title}</div>{subtitle && <div className="text-[13px] text-slate-500">{subtitle}</div>}</div>
-          <Btn data-close onClick={onClose}><X className="mr-1 h-4 w-4" aria-hidden="true" />Close</Btn>
-        </div>
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 text-sm text-slate-700 [&>*]:shrink-0">{children}</div>
-        {footer && <div className="flex gap-2.5 border-t border-slate-200 px-5 py-3.5">{footer}</div>}
+    <div ref={ref} tabIndex={-1} role="dialog" aria-label="Advance threshold" className="absolute right-0 top-12 z-20 flex w-[360px] max-w-full flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xl outline-none">
+      <div><div className="text-sm font-semibold text-slate-900">Advance threshold</div><div className="text-[13px] text-slate-500">Minimum accrued balance before {staffName || 'this staff member'} can request an advance.</div></div>
+      <div className="flex gap-2">
+        <input data-autofocus type="text" inputMode="decimal" aria-label="Advance threshold (LKR)" value={text} disabled={!canSave || busy}
+          onChange={(e) => { setText(e.target.value.replace(/[^0-9.]/g, '')); setError(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && canSave) save(); }}
+          aria-invalid={!!error} className={`${FIELD} text-right tabular-nums`} />
+        {canSave && <Btn tone="primary" disabled={busy} onClick={save}>Save</Btn>}
+        <Btn onClick={() => onClose()} disabled={busy}>{canSave ? 'Cancel' : 'Close'}</Btn>
       </div>
-    </>
+      {error && <div role="alert" className="text-[13px] text-red-700">{error}</div>}
+    </div>
   );
 }
 
-const AccountCards = ({ items, selected, onSelect, idKey, labelFn }) => (
-  <div className="flex flex-col gap-2">
-    {items.map(a => {
-      const on = String(selected) === String(a[idKey]);
-      const l = labelFn(a);
-      return (
-        <button key={a[idKey]} type="button" aria-pressed={on} onClick={() => onSelect(a[idKey])}
-          className={`block w-full rounded-lg border px-3.5 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${on ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
-          <b className="text-sm text-slate-900">{l.main}</b>
-          {l.line && <span className="block text-[13px] text-slate-500">{l.line}</span>}
-        </button>
-      );
-    })}
-  </div>
-);
-
 /**
+ * @param statement             { loading, data, error } — GET /staff/:id/money-statement (data: totals, months, entries)
  * @param payoutsSummary        { all_time_paid, paid_this_month, outstanding } | null
  * @param overviewPayoutSummary { total_payouts } fallback from the staff detail payload
- * @param currentEarnings       number — fallback for "Outstanding"
+ * @param currentEarnings       number — fallback for "Owed now"
  * @param payouts               payout rows (staff_payments_tracking + company_account_name)
  * @param sectionErrors         { payouts?: string }
  * @param companyBankAccounts   [{ account_id, account_nickname, account_holder_name, bank_name, account_number }]
  * @param bankAccounts          [{ staff_bank_account_id, account_holder_name, bank_name, account_number }]
- * Optional extras: loading, staffName, staffCode, onAddBankAccount (() => void),
- * advanceThreshold (number) and onSaveAdvanceThreshold (amount) => Promise — the minimum accrued
- * balance before this staff member may request an advance; editable only when the handler is given.
- * onVoidPayout (staffPaymentId, { reason, password }) => Promise — shown in the details drawer only
- * when given (STAFF_PAYOUT_VOID); returns the amount to the staff member's earnings.
- * onEditPayout (staffPaymentId, changes) => Promise — shown in the details drawer only when given
- * (STAFF_PAYOUT_EDIT). `changes` holds only the changed fields plus reason and password.
- * onLoadPayoutDays () => Promise<{ current_earnings, carry, awaiting_time_count, days }> — the unpaid days the
- * Record payout window works from. onRecordPayout (payload) => Promise — records the payout for the ticked
- * days (throws with a message on failure). canRates / canBonus / canDeduction — what the admin may do
- * inside that window. onLoadPayoutBreakdown (staffPaymentId) => Promise<{ days, lines }> — the days a payout covered.
+ * Optional: loading, staffName, staffCode, onAddBankAccount, advanceThreshold + onSaveAdvanceThreshold,
+ * onVoidPayout / onEditPayout (STAFF_PAYOUT_VOID / STAFF_PAYOUT_EDIT), onEditEntry / onVoidEntry (STAFF_ENTRY_EDIT),
+ * onEditAdvance / onVoidAdvance (ADVANCE_CORRECT), onSendPayoutSheet (id), onLoadPayoutBreakdown (id),
+ * onLoadPayoutDays / onRecordPayout / onSavePayoutRates / canRates / canBonus / canDeduction (the Record payout
+ * window), onLoadStatement (the window's own copy of the figures). A button is hidden when its handler is null.
  */
 export default function StaffPayoutsTab({
   payoutsSummary = null, overviewPayoutSummary = {}, currentEarnings = 0,
-  payouts = [], advances = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
+  payouts = [], sectionErrors = {}, companyBankAccounts = [], bankAccounts = [],
   loading = false, staffName = '', staffCode = '', onAddBankAccount = null,
   advanceThreshold = null, onSaveAdvanceThreshold = null, onVoidPayout = null, onEditPayout = null,
   onLoadPayoutDays = null, onRecordPayout = null, onSendPayoutSheet = null, onSavePayoutRates = null, onLoadPayoutBreakdown = null,
-  canRates = false, canBonus = false, canDeduction = false, statement = null,
+  canRates = false, canBonus = false, canDeduction = false,
+  statement = null, onLoadStatement = null, onReloadStatement = null,
+  onEditEntry = null, onVoidEntry = null, onEditAdvance = null, onVoidAdvance = null,
 }) {
-  const emptyVoid = { open: false, reason: '', password: '', submitting: false, error: '' };
-  const [voidForm, setVoidForm] = useState(emptyVoid);
-  const emptyEdit = { open: false, initial: null, values: {}, reason: '', password: '', submitting: false, error: '' };
-  const [editForm, setEditForm] = useState(emptyEdit);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('All');
-  const [showAll, setShowAll] = useState(false);
-  const [detailId, setDetailId] = useState(null);
+  const [type, setType] = useState('ALL');
+  const [month, setMonth] = useState(ALL_TIME);
+  const [allMonths, setAllMonths] = useState(false);
+  const [openId, setOpenId] = useState(null);
   const [recOpen, setRecOpen] = useState(false);
+  const [thrOpen, setThrOpen] = useState(false);
   const [highlightId, setHighlightId] = useState(null);
   const [toast, setToast] = useState('');
-  const [thrEditing, setThrEditing] = useState(false);
-  const [thrValue, setThrValue] = useState('');
-  const [thrSaving, setThrSaving] = useState(false);
-  const [thrError, setThrError] = useState('');
   const timers = useRef([]);
-  const topIdAtSubmit = useRef(undefined);
   const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const flash = (m) => { setToast(m); later(() => setToast(''), 2600); };
 
+  const data = statement?.data || null;
   const byNewest = (a, b) => new Date(b.paid_at || b.created_at || 0) - new Date(a.paid_at || a.created_at || 0);
   const sorted = useMemo(() => [...payouts].sort(byNewest), [payouts]);
-  // The history also lists advances (money paid ahead of a payout). They are not counted in the
-  // payout totals, because the payout that later takes them off is smaller by that amount.
-  const rows = useMemo(() => [...payouts, ...advances.map(a => ({
-    staff_payment_id: `adv-${a.advance_id}`, is_advance: true, status: 'ADVANCE', amount_paid: a.amount,
-    paid_at: a.approved_at || a.requested_at, reference_number: a.advance_code, notes: a.reason, payment_method: null,
-  }))].sort(byNewest), [payouts, advances]);
-  const paidRows = sorted.filter(p => statusKey(p.status) === 'Paid');
-  const outstanding = num(payoutsSummary?.outstanding ?? currentEarnings);
-  const allTime = payoutsSummary?.all_time_paid ?? overviewPayoutSummary.total_payouts ?? 0;
-  const thisMonth = payoutsSummary?.paid_this_month ?? 0;
+  const paidRows = sorted.filter((p) => ['PAID', 'COMPLETED', 'SUCCESS', 'SUCCESSFUL'].includes(String(p.status).toUpperCase()));
+  const payoutById = useMemo(() => new Map(payouts.map((p) => [p.staff_payment_id, p])), [payouts]);
+  const owed = num(payoutsSummary?.outstanding ?? currentEarnings);
+  const allTimePaid = payoutsSummary?.all_time_paid ?? overviewPayoutSummary.total_payouts ?? 0;
+  const paidThisMonth = payoutsSummary?.paid_this_month ?? 0;
   const lastPayout = paidRows[0];
 
-  const startThrEdit = () => { setThrValue(String(num(advanceThreshold))); setThrError(''); setThrEditing(true); };
-  const saveThr = async () => {
-    const v = parseFloat(thrValue);
-    if (!(v >= 0)) { setThrError('Enter an amount of zero or more.'); return; }
-    try {
-      setThrSaving(true); setThrError('');
-      await onSaveAdvanceThreshold(v);
-      setThrEditing(false); flash('Advance threshold updated');
-    } catch (e) { setThrError(e?.message || 'Failed to update the threshold.'); }
-    finally { setThrSaving(false); }
-  };
+  // ── by salary month (earned counts in the month worked; everything else in its salary month) ──
+  const monthRows = useMemo(() => {
+    if (!data) return [];
+    const keys = new Set(data.months.map((m) => m.month));
+    data.entries.forEach((e) => { if (!e.voided && e.salary_month) keys.add(e.salary_month); });
+    return [...keys].sort().reverse().map((m) => ({ month: m, ...viewTotals(data, m) }));
+  }, [data]);
+  const allTime = data ? viewTotals(data, ALL_TIME) : null;
+  const rowOf = (m) => monthRows.find((r) => r.month === m);
+  const visibleMonthRows = allMonths ? monthRows : monthRows.slice(0, LATEST).concat(monthRows.slice(LATEST).filter((r) => r.month === month));
 
-  // ── list ──
+  // ── the ledger ──
   const q = query.trim().toLowerCase();
-  const counts = { All: rows.length, Paid: 0, Advance: 0, Pending: 0, Failed: 0, Voided: 0 };
-  rows.forEach(p => { counts[statusKey(p.status)] += 1; });
-  const list = rows.filter(p => (filter === 'All' || statusKey(p.status) === filter)
-    && (!q || `${p.reference_number || ''} ${p.notes || ''} ${p.payment_method || ''} ${p.staff_payment_id || ''} ${p.salary_month ? salaryMonthName(p.salary_month) : ''}`.toLowerCase().includes(q)));
-  const filtering = filter !== 'All' || !!q;
-  // Listed by the salary month they are for, newest payment first within it.
-  const salaryKey = (p) => p.salary_month || monthKey(p.paid_at);
-  list.sort((a, b) => salaryKey(b).localeCompare(salaryKey(a)) || new Date(b.paid_at) - new Date(a.paid_at));
-  const LIMIT = 5;
-  const shown = showAll || filtering ? list : list.slice(0, LIMIT);
+  const describe = (e) => {
+    const p = e.type === 'PAYOUT' ? payoutById.get(e.id) : null;
+    const days = p ? num(p.day_count) : 0;
+    let desc = e.note || 'No note';
+    let meta = '';
+    if (e.type === 'PAYOUT') {
+      desc = p?.notes || (days ? 'Salary payout' : 'Payout');
+      meta = [days ? `${days} day${days === 1 ? '' : 's'}` : '', e.period_from ? (e.period_from === e.period_to || !e.period_to ? fmtShort(e.period_from) : `${fmtShort(e.period_from)} – ${fmtShort(e.period_to)}`) : '', p?.reference_number].filter(Boolean).join(' · ');
+    } else if (e.type === 'ADVANCE') {
+      meta = [e.method ? methodLabel(e.method) : '', e.account_name ? `from ${e.account_name}` : ''].filter(Boolean).join(' ');
+    } else if (e.from_payout) {
+      meta = `${e.from_payout.kind === 'ROUNDING' ? 'Rounding adjustment' : 'Entered'} on the payout of ${fmtShort(e.from_payout.paid_at)}`;
+    }
+    const edited = e.type === 'PAYOUT' ? !!p?.edited_at : !!e.edited_at;
+    const method = e.type === 'PAYOUT' ? (p?.payment_method || e.method) : e.method;
+    return { desc, meta, edited, method: e.type === 'PAYOUT' || e.type === 'ADVANCE' ? (method ? methodLabel(method) : '') : '', ref: p?.reference_number || '', notes: p?.notes || '' };
+  };
+  const base = (data ? data.entries.filter((e) => {
+    if (month !== ALL_TIME && e.salary_month !== month) return false;
+    if (!q) return true;
+    const d = describe(e);
+    return [e.note, d.notes, d.ref, e.by, d.method, ENTRY_TYPE[e.type]?.label, d.meta].filter(Boolean).join(' ').toLowerCase().includes(q);
+  }) : []);
+  const live = (e) => !e.voided;
+  const count = (t) => (t === 'ALL' ? base.filter(live).length : t === 'VOIDED' ? base.filter((e) => e.voided).length : base.filter((e) => live(e) && e.type === t).length);
+  const list = base.filter((e) => (type === 'ALL' ? true : type === 'VOIDED' ? e.voided : live(e) && e.type === type));
+  const groupMonths = [...new Set(list.map((e) => e.salary_month))].sort().reverse();
+  const filtering = type !== 'ALL' || !!q || month !== ALL_TIME;
+  const clearFilters = () => { setQuery(''); setType('ALL'); setMonth(ALL_TIME); };
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['Payout ID', 'Salary month', 'Date', 'Reference', 'Notes', 'Method', 'Status', 'Amount (LKR)', 'Recorded by'];
-    const lines = list.map(p => [p.staff_payment_id, p.salary_month ? salaryMonthName(p.salary_month) : '', isoDay(p.paid_at), p.reference_number, p.notes, humanize(p.payment_method), statusKey(p.status), num(p.amount_paid), p.paid_by_name || p.paid_by_email].map(esc).join(','));
+    const head = ['Type', 'Salary month', 'Date', 'Entry', 'Method', 'Status', 'Amount (LKR)', 'Recorded by'];
+    const lines = list.map((e) => { const d = describe(e); return [ENTRY_TYPE[e.type]?.label, e.salary_month ? salaryMonthName(e.salary_month) : '', isoDay(e.date), [d.desc, d.meta].filter(Boolean).join(' · '), d.method, e.voided ? 'Voided' : d.edited ? 'Edited' : 'Applied', num(e.amount), e.by].map(esc).join(','); });
     const url = URL.createObjectURL(new Blob([[head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a'); a.href = url; a.download = `payouts${staffCode ? `-${staffCode}` : ''}.csv`; a.click(); URL.revokeObjectURL(url);
-    flash(`Exported ${list.length} row${list.length !== 1 ? 's' : ''} to CSV`);
+    flash(`Exported ${list.length} row${list.length === 1 ? '' : 's'} to CSV`);
   };
 
-  // ── record payout (the day-by-day window lives in RecordPayoutModal) ──
-  const openRecord = () => { setDetailId(null); setRecOpen(true); };
-  const closeRecord = () => setRecOpen(false);
+  // ── Record payout ──
+  const canRecord = !!(onRecordPayout && onLoadPayoutDays);
+  const openRecord = () => { setOpenId(null); setRecOpen(true); };
   const submitRecord = async (payload) => {
-    topIdAtSubmit.current = sorted[0]?.staff_payment_id ?? null;
     const res = await onRecordPayout(payload);
     flash('Payout recorded');
-    return res; // the window stays open to show its "paid" screen and closes itself
+    // Show the new payout in the list, highlighted for a moment.
+    const newId = res?.data?.staff_payment_id;
+    if (newId) { setHighlightId(newId); setType('ALL'); setQuery(''); setMonth(ALL_TIME); later(() => setHighlightId(null), 3000); }
+    return res; // the window stays open to show its "paid" screen
   };
-
-  const topId = sorted[0]?.staff_payment_id;
-  useEffect(() => {
-    if (topIdAtSubmit.current !== undefined && topId && topId !== topIdAtSubmit.current) {
-      topIdAtSubmit.current = undefined;
-      setHighlightId(topId); setFilter('All'); setQuery('');
-      later(() => setHighlightId(null), 3000);
-    }
-  }, [topId]);
-
-  const detail = sorted.find(p => p.staff_payment_id === detailId) || null;
-  const editDayLinked = editForm.open && !!detail && num(detail.day_count) > 0;
-
-  // The days (and bonus / deduction / rounding lines) a day-based payout covered.
-  const [bd, setBd] = useState({ id: null, loading: false, data: null });
-  useEffect(() => {
-    const row = payouts.find(x => x.staff_payment_id === detailId);
-    if (!detailId || !onLoadPayoutBreakdown || !row || !num(row.day_count)) return undefined;
-    let alive = true;
-    setBd({ id: detailId, loading: true, data: null });
-    onLoadPayoutBreakdown(detailId)
-      .then(d => { if (alive) setBd({ id: detailId, loading: false, data: d }); })
-      .catch(() => { if (alive) setBd({ id: detailId, loading: false, data: null }); });
-    return () => { alive = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detailId]);
-  const closeDetail = () => { if (voidForm.submitting || editForm.submitting) return; setDetailId(null); setVoidForm(emptyVoid); setEditForm(emptyEdit); };
-
-  // ── edit payout ──
-  const openEdit = () => {
-    const initial = {
-      amount: String(num(detail.amount_paid)),
-      payment_date: isoDay(detail.paid_at),
-      payment_method: detail.payment_method || 'BANK_TRANSFER',
-      company_bank_account_id: detail.payment_method === 'CASH' ? '' : (detail.company_bank_account_id || ''),
-      staff_bank_account_id: detail.staff_bank_account_id || '',
-      reference_number: detail.reference_number || '',
-      notes: detail.notes || '',
-      salary_month: detail.salary_month || salaryMonthOf(isoDay(detail.paid_at)),
-    };
-    setVoidForm(emptyVoid);
-    setEditForm({ ...emptyEdit, open: true, initial, values: initial });
-  };
-  const setEdit = (field, value) => setEditForm(f => ({ ...f, values: { ...f.values, [field]: value }, error: '' }));
-  const ev = editForm.values;
-  const editAmount = parseFloat(ev.amount) || 0;
-  const editDelta = editForm.open && detail ? Math.round((editAmount - num(detail.amount_paid)) * 100) / 100 : 0;
-  const editOutstandingAfter = outstanding - editDelta;
-  const editChanges = () => {
-    const out = {};
-    Object.keys(editForm.initial || {}).forEach(k => {
-      if (String(ev[k] ?? '') !== String(editForm.initial[k] ?? '')) out[k] = ev[k];
-    });
-    if (out.amount !== undefined) out.amount = editAmount;
-    // Switching away from CASH needs the company account sent even if the field looks unchanged.
-    if (out.payment_method && out.payment_method !== 'CASH' && out.company_bank_account_id === undefined) out.company_bank_account_id = ev.company_bank_account_id;
-    if (out.payment_method === 'CASH') delete out.company_bank_account_id;
-    return out;
-  };
-  const submitEdit = async () => {
-    const changes = editChanges();
-    if (!Object.keys(changes).length) { setEditForm(f => ({ ...f, error: 'Nothing has been changed.' })); return; }
-    if (!(editAmount > 0)) { setEditForm(f => ({ ...f, error: 'Enter an amount greater than zero. To cancel the payout, void it instead.' })); return; }
-    if (editDelta > outstanding) { setEditForm(f => ({ ...f, error: `The increase is more than the outstanding balance (${rs(outstanding)}).` })); return; }
-    if (ev.payment_method === 'BANK_TRANSFER' && !ev.company_bank_account_id) { setEditForm(f => ({ ...f, error: 'Choose the company account the transfer was paid from.' })); return; }
-    if (!ev.payment_date) { setEditForm(f => ({ ...f, error: 'Choose the payment date.' })); return; }
-    if (!editForm.reason.trim()) { setEditForm(f => ({ ...f, error: 'Enter a reason for the change.' })); return; }
-    if (!editForm.password) { setEditForm(f => ({ ...f, error: 'Enter your password to confirm.' })); return; }
-    setEditForm(f => ({ ...f, submitting: true, error: '' }));
-    try {
-      const res = await onEditPayout(detail.staff_payment_id, { ...changes, reason: editForm.reason.trim(), password: editForm.password });
-      setEditForm(emptyEdit);
-      flash(res?.data?.sheet_regenerated === false ? 'Payout updated — salary sheet could not be regenerated' : 'Payout updated · salary sheet regenerated');
-    } catch (e) {
-      setEditForm(f => ({ ...f, submitting: false, password: '', error: e?.message || 'Failed to update the payout.' }));
-    }
-  };
-  const submitVoid = async () => {
-    if (!voidForm.reason.trim()) { setVoidForm(v => ({ ...v, error: 'Enter a reason for voiding this payout.' })); return; }
-    if (!voidForm.password) { setVoidForm(v => ({ ...v, error: 'Enter your password to confirm.' })); return; }
-    setVoidForm(v => ({ ...v, submitting: true, error: '' }));
-    try {
-      await onVoidPayout(detail.staff_payment_id, { reason: voidForm.reason.trim(), password: voidForm.password });
-      setVoidForm(emptyVoid);
-      flash(`Payout of ${rs(detail.amount_paid)} voided`);
-    } catch (e) {
-      setVoidForm(v => ({ ...v, submitting: false, password: '', error: e?.message || 'Failed to void the payout.' }));
-    }
-  };
-  const noStaffBank = bankAccounts.length === 0;
-
-  // ── render ──
-  const GRID = 'grid items-center gap-x-4 px-5 grid-cols-[120px_minmax(160px,1fr)_140px_120px_150px]';
-  const subtitle = [staffName, staffCode, 'everything paid to this staff member'].filter(Boolean).join(' · ');
 
   if (loading) {
-    return <div className="flex flex-col gap-4" aria-busy="true"><Skeleton className="h-9 w-64" /><Skeleton className="h-28" /><Skeleton className="h-10 w-80" /><Skeleton className="h-72" /></div>;
+    return <div className="flex flex-col gap-4" aria-busy="true"><Skeleton className="h-9 w-64" /><Skeleton className="h-28" /><Skeleton className="h-56" /><Skeleton className="h-72" /></div>;
   }
 
-  let currentMonth = '';
+  const open = data && openId ? data.entries.find((e) => e.id === openId) || null : null;
+  const subtitle = [staffName, staffCode, 'everything paid to this staff member'].filter(Boolean).join(' · ');
+  const owedTone = owed > 0 ? 'text-amber-700' : owed < 0 ? 'text-red-700' : 'text-slate-900';
+  const leftTone = (n) => (n > 0 ? 'text-amber-700' : n < 0 ? 'text-red-700' : 'text-slate-900');
+
   return (
     <div className="flex flex-col gap-4 text-slate-900">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* header */}
+      <div className="relative flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[22px] font-semibold">Payouts</h2>
           <div className="mt-0.5 text-[13px] text-slate-500">{subtitle}</div>
         </div>
-        <div className="flex gap-2.5">
-          <Btn onClick={exportCsv} disabled={!list.length}><Download className="mr-1.5 h-4 w-4" aria-hidden="true" />Export CSV</Btn>
-          <Btn tone="primary" onClick={openRecord}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Record payout</Btn>
+        <div className="flex flex-wrap gap-2.5">
+          {advanceThreshold != null && (
+            <Btn data-threshold-trigger aria-expanded={thrOpen} aria-haspopup="dialog" onClick={() => setThrOpen((v) => !v)}>Advance threshold · {rs(advanceThreshold)}</Btn>
+          )}
+          <Btn onClick={exportCsv} disabled={!list.length}><Download className="h-4 w-4" aria-hidden="true" />Export CSV</Btn>
+          {canRecord && <Btn tone="primary" onClick={openRecord}><Plus className="h-4 w-4" aria-hidden="true" />Record payout</Btn>}
         </div>
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white px-6 py-5">
-        <div className="flex flex-wrap gap-x-14 gap-y-5">
-          <div><Cap>All-time paid</Cap><div className="mt-1 text-2xl font-bold tabular-nums">{rs(allTime)}</div></div>
-          <div><Cap>Paid this month</Cap><div className="mt-1 text-2xl font-bold tabular-nums">{rs(thisMonth)}</div></div>
-          <div>
-            <Cap>Outstanding</Cap>
-            <div className="mt-1 flex items-center gap-2.5">
-              <span className={`text-2xl font-bold tabular-nums ${outstanding > 0 ? 'text-amber-700' : ''}`}>{rs(outstanding)}</span>
-              {outstanding > 0
-                ? <Btn tone="ghost" className="h-7 px-2" onClick={openRecord}>Pay now</Btn>
-                : <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"><Check className="h-3 w-3" aria-hidden="true" />All paid up</span>}
-            </div>
-          </div>
-        </div>
-        {advanceThreshold != null && (
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-4">
-            <div className="min-w-0">
-              <Cap>Advance threshold</Cap>
-              <div className="text-[13px] text-slate-500">Minimum accrued balance before {staffName || 'this staff member'} can request an advance.</div>
-            </div>
-            {thrEditing ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor="advance-threshold" className="sr-only">Advance threshold (LKR)</label>
-                <input id="advance-threshold" type="number" min="0" step="100" value={thrValue} autoFocus onWheel={(e) => e.target.blur()}
-                  onChange={(e) => { setThrValue(e.target.value); setThrError(''); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') saveThr(); if (e.key === 'Escape') setThrEditing(false); }}
-                  aria-invalid={!!thrError} className={`${FIELD} w-40 font-semibold ${thrError ? 'border-red-600' : ''}`} />
-                <Btn tone="primary" onClick={saveThr} disabled={thrSaving}>{thrSaving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Save</Btn>
-                <Btn onClick={() => setThrEditing(false)} disabled={thrSaving}>Cancel</Btn>
-                {thrError && <span role="alert" className="w-full text-[13px] text-red-700">{thrError}</span>}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5">
-                <span className="text-lg font-bold tabular-nums">{rs(advanceThreshold)}</span>
-                {onSaveAdvanceThreshold && <Btn tone="ghost" className="h-7 px-2" onClick={startThrEdit}><Pencil className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Edit</Btn>}
-              </div>
-            )}
-          </div>
+        {thrOpen && (
+          <ThresholdPopover value={advanceThreshold} staffName={staffName} canSave={!!onSaveAdvanceThreshold}
+            onSave={async (v) => { await onSaveAdvanceThreshold(v); flash('Advance threshold updated'); }} onClose={() => setThrOpen(false)} />
         )}
-        <div className="mt-3 text-[13px] text-slate-500">{lastPayout ? `Last payout: ${fmtShort(lastPayout.paid_at)} · ${rs(lastPayout.amount_paid)}` : 'No payouts yet'}</div>
       </div>
 
-      {statement?.(setDetailId)}
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative max-w-[340px] flex-[1_1_240px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input value={query} onChange={e => setQuery(e.target.value)} aria-label="Search payouts" placeholder="Search reference, notes, method…" className={`${FIELD} pl-9`} />
+      {/* what is owed */}
+      <Card className="flex flex-wrap items-center gap-x-12 gap-y-5 px-6 py-5">
+        <div className="min-w-[280px]">
+          <Cap>Owed now</Cap>
+          <div className="mt-1 flex flex-wrap items-center gap-3.5">
+            <span className={`text-[34px] font-bold tabular-nums ${owedTone}`}>{rs(owed)}</span>
+            {owed > 0 && canRecord && <Btn tone="primary" small onClick={openRecord}>Pay now</Btn>}
+            {owed === 0 && <Pill tone="ok"><Check className="h-3.5 w-3.5" aria-hidden="true" />All paid up</Pill>}
+            {owed < 0 && <Pill tone="bad">Staff owes the company</Pill>}
+          </div>
+          <div className="mt-1 max-w-xs text-[13px] text-slate-500">Salary earned, plus bonuses, minus deductions, advances and payouts. Nothing is taken off twice.</div>
         </div>
-        {['All', 'Paid', 'Advance', 'Pending', 'Failed', 'Voided'].filter(k => !['Voided', 'Advance'].includes(k) || counts[k] > 0).map(k =><Chip key={k} on={filter === k} onClick={() => { setFilter(k); setShowAll(false); }}>{k} · {counts[k]}</Chip>)}
-      </div>
+        <div className="hidden h-16 w-px bg-slate-200 sm:block" />
+        <div><Cap>All-time paid</Cap><div className="mt-1 text-2xl font-bold tabular-nums">{rs(allTimePaid)}</div></div>
+        <div><Cap>Paid this month</Cap><div className="mt-1 text-2xl font-bold tabular-nums">{rs(paidThisMonth)}</div></div>
+        <div><Cap>Last payout</Cap><div className="mt-2 text-[15px] font-semibold">{lastPayout ? `${fmtShort(lastPayout.paid_at)} · ${rs(lastPayout.amount_paid)}` : 'No payouts yet'}</div></div>
+      </Card>
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-        {sectionErrors.payouts ? (
-          <div className="p-5"><Empty title="Failed to load payouts" subtitle={sectionErrors.payouts} /></div>
-        ) : rows.length === 0 ? (
-          <div className="p-5"><Empty title="No payouts recorded" /></div>
-        ) : (
-          <div className="overflow-x-auto">
-            <div className="min-w-[760px]">
-              <div className={`${GRID} min-h-[38px] border-y border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500`}>
-                <div>Date</div><div>Reference</div><div>Method</div><div>Status</div><div className="text-right">Amount (LKR)</div>
-              </div>
-              {shown.map(p => {
-                const mk = salaryKey(p);
-                const header = mk !== currentMonth ? (currentMonth = mk, (
-                  <div key={`m-${mk}`} className={`${GRID} min-h-[40px] border-b border-slate-200 bg-slate-50 text-[13px] font-bold text-slate-600`}>
-                    <div className="col-span-4">{mk ? `${monthLabel(mk)} salary` : '—'}</div>
-                    <div className="text-right font-semibold tabular-nums">Paid {fmtNum(list.filter(x => salaryKey(x) === mk && statusKey(x.status) === 'Paid').reduce((n, x) => n + num(x.amount_paid), 0))}</div>
-                  </div>
-                )) : null;
-                const st = statusKey(p.status);
-                return (
-                  <React.Fragment key={p.staff_payment_id}>
-                    {header}
-                    <button type="button" onClick={() => (p.is_advance ? flash('Advances are edited or deleted in the Deductions tab') : setDetailId(p.staff_payment_id))}
-                      className={`${GRID} min-h-[56px] w-full border-b border-slate-100 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${highlightId === p.staff_payment_id ? 'bg-blue-50' : 'bg-white'}`}>
-                      <div>{fmtDate(p.paid_at)}</div>
-                      <div className="truncate text-slate-900">{[p.reference_number, p.notes].filter(Boolean).join(' · ') || '—'}</div>
-                      <div>{humanize(p.payment_method)}</div>
-                      <div><span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLS[st]}`}>{st}</span></div>
-                      <div className={`text-right font-semibold tabular-nums ${st === 'Voided' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
-                        {p.edited_at && st !== 'Voided' && <span title={`Edited by ${p.edited_by_name || 'unknown'}`} className="mr-1.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 align-middle text-[10.5px] font-semibold text-amber-700">Edited</span>}
-                        {fmtNum(p.amount_paid)}
-                      </div>
+      {sectionErrors.payouts && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Failed to load payouts: {sectionErrors.payouts}</div>}
+      {statement?.loading && !data && <><Skeleton className="h-56" /><Skeleton className="h-72" /></>}
+      {statement && !statement.loading && !data && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {statement.error || 'The money statement is not available.'}
+          {onReloadStatement && <Btn small className="ml-3" onClick={onReloadStatement}>Try again</Btn>}
+        </div>
+      )}
+
+      {data && (
+        <>
+          {/* by salary month */}
+          <Card className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
+              <div><div className="text-base font-semibold">By salary month</div><div className="text-[13px] text-slate-500">How each month adds up. Click a month to show only its entries below.</div></div>
+              {month !== ALL_TIME && <Btn tone="ghost" small onClick={() => setMonth(ALL_TIME)}>Show all months</Btn>}
+            </div>
+            <div className="overflow-x-auto">
+              <div className="min-w-[860px] text-sm tabular-nums">
+                <div className={`${TH} ${MONTH_COLS}`}><div>Salary month</div><div className="text-right">Days</div><div className="text-right">Earned</div><div className="text-right">Bonuses</div><div className="text-right">Deductions</div><div className="text-right">Advances</div><div className="text-right">Paid</div><div className="text-right">Left</div></div>
+                {visibleMonthRows.map((r) => {
+                  const on = month === r.month;
+                  return (
+                    <button key={r.month} type="button" aria-pressed={on} onClick={() => setMonth(on ? ALL_TIME : r.month)}
+                      className={`${ROW} ${MONTH_COLS} min-h-[52px] w-full border-t border-slate-100 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${on ? 'bg-blue-50 shadow-[inset_3px_0_0_#2563eb]' : 'bg-white'}`}>
+                      <div className="font-semibold text-slate-900">{salaryMonthName(r.month)}</div>
+                      <div className="text-right">{r.days}</div>
+                      <div className="text-right">{fmtNum(r.earned)}</div>
+                      <div className="text-right text-emerald-700">{dash(r.bonuses, '+')}</div>
+                      <div className="text-right text-red-700">{dash(r.deductions, '−')}</div>
+                      <div className="text-right text-violet-700">{dash(r.advances, '−')}</div>
+                      <div className="text-right text-blue-700">{dash(r.paid, '−')}</div>
+                      <div className={`text-right font-bold ${leftTone(r.left)}`}>{fmtNum(r.left)}</div>
                     </button>
-                  </React.Fragment>
-                );
-              })}
-              {!list.length && (
-                <div className="p-10 text-center text-sm text-slate-500">No payouts match.
-                  <Btn className="ml-2" onClick={() => { setQuery(''); setFilter('All'); }}>Clear filters</Btn>
+                  );
+                })}
+                {monthRows.length > LATEST && (
+                  <button type="button" onClick={() => setAllMonths((v) => !v)} className="flex min-h-[40px] w-full items-center justify-center border-t border-slate-100 text-[13px] font-semibold text-blue-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600">
+                    {allMonths ? `Show latest ${LATEST} months` : `Show all ${monthRows.length} months`}
+                  </button>
+                )}
+                {allTime.unexplained !== 0 && (
+                  <div className={`${ROW} ${MONTH_COLS} min-h-[44px] border-t border-amber-200 bg-amber-50 text-[13px] text-amber-800`}>
+                    <div className="col-span-7 font-semibold">Not explained by any record</div>
+                    <div className="text-right font-bold">{allTime.unexplained > 0 ? '+ ' : '− '}{fmtNum(Math.abs(allTime.unexplained))}</div>
+                  </div>
+                )}
+                <div className={`${ROW} ${MONTH_COLS} min-h-[52px] border-t-2 border-slate-300 bg-slate-50 font-bold`}>
+                  <div>All time</div><div className="text-right">{allTime.days}</div><div className="text-right">{fmtNum(allTime.earned)}</div>
+                  <div className="text-right text-emerald-700">{dash(allTime.bonuses, '+')}</div><div className="text-right text-red-700">{dash(allTime.deductions, '−')}</div>
+                  <div className="text-right text-violet-700">{dash(allTime.advances, '−')}</div><div className="text-right text-blue-700">{dash(allTime.paid, '−')}</div>
+                  <div className={`text-right ${leftTone(allTime.left)}`}>{fmtNum(allTime.left)}</div>
                 </div>
-              )}
-              {!showAll && !filtering && list.length > LIMIT && (
-                <div className="border-t border-slate-100 p-3.5 text-center"><Btn onClick={() => setShowAll(true)}>Show {list.length - LIMIT} more</Btn></div>
-              )}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          </Card>
 
-      {/* ── payout details drawer ───────────────────────────────────────── */}
-      <Drawer
-        open={!!detail} onClose={closeDetail} label="Payout details" title="Payout details" subtitle={detail?.staff_payment_id}
-        footer={detail && (onVoidPayout || onEditPayout) && statusKey(detail.status) === 'Paid' ? (editForm.open ? (
-          <>
-            <Btn onClick={() => setEditForm(emptyEdit)} disabled={editForm.submitting}>Cancel</Btn>
-            <Btn tone="primary" className="flex-1" onClick={submitEdit} disabled={editForm.submitting}>
-              {editForm.submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Save changes
-            </Btn>
-          </>
-        ) : voidForm.open ? (
-          <>
-            <Btn onClick={() => setVoidForm(emptyVoid)} disabled={voidForm.submitting}>Cancel</Btn>
-            <Btn tone="danger" className="flex-1" onClick={submitVoid} disabled={voidForm.submitting}>
-              {voidForm.submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}Void payout
-            </Btn>
-          </>
-        ) : (
-          <>
-            {onEditPayout && <Btn className="flex-1" onClick={openEdit}><Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit payout</Btn>}
-            {onVoidPayout && <Btn tone="dangerOutline" className="flex-1" onClick={() => setVoidForm({ ...emptyVoid, open: true })}>Void this payout</Btn>}
-          </>
-        )) : null}
-      >
-        {detail && editForm.open && (
-          <>
-            {editForm.error && (
-              <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />{editForm.error}</div>
-            )}
-            <div>
-              <label htmlFor="edit-amount" className="text-[13px] font-semibold text-slate-600">Amount (LKR)</label>
-              <input id="edit-amount" data-autofocus type="number" min="0" step="0.01" value={ev.amount ?? ''} onWheel={(e) => e.target.blur()}
-                onChange={(e) => setEdit('amount', e.target.value)} disabled={editForm.submitting || editDayLinked}
-                className={`${FIELD} mt-1.5 text-lg font-semibold`} />
-              {editDayLinked && <div className="mt-1.5 rounded-md bg-slate-50 px-3 py-2 text-[13px] text-slate-600">This payout covers {num(detail.day_count)} specific day{num(detail.day_count) !== 1 ? 's' : ''}, so its amount can't be edited. To change the days or rates, void it and record it again.</div>}
-              <div className={`mt-1.5 text-[13px] text-slate-500 ${editDayLinked ? 'hidden' : ''}`}>
-                Recorded as {rs(editForm.initial.amount)}.
-                {editDelta !== 0 && <> {editDelta > 0 ? `${rs(editDelta)} more is paid out` : `${rs(-editDelta)} goes back to the staff member's balance`}; outstanding becomes {rs(Math.max(editOutstandingAfter, 0))}.</>}
+          {/* everything recorded */}
+          <Card className="overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><div className="text-base font-semibold">Everything recorded</div><div className="text-[13px] text-slate-500">Payouts, bonuses, deductions and advances. Click a row to view, edit or void it.</div></div>
+                <div className="relative w-[300px] max-w-full">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search entries" placeholder="Search reference, reason, method…" className={`${FIELD} pl-9`} />
+                </div>
               </div>
-              {editDelta > outstanding && <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-700">The increase is more than the outstanding balance ({rs(outstanding)}).</div>}
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Salary month</div>
-              <SalaryMonthSelect value={ev.salary_month} onChange={(v) => setEdit('salary_month', v)} className={FIELD} />
-            </div>
-            <div>
-              <label htmlFor="edit-date" className="text-[13px] font-semibold text-slate-600">Payment date</label>
-              <div className="mt-1.5"><DateInput id="edit-date" value={ev.payment_date ?? ''} max={todayISO()} onChange={(e) => setEdit('payment_date', e.target.value)} className={FIELD} required /></div>
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Method</div>
-              <div className="flex flex-wrap gap-2">
-                {[['BANK_TRANSFER', 'Bank transfer'], ['CHEQUE', 'Cheque'], ['CASH', 'Cash (petty cash)']].map(([k, l]) => (
-                  <Chip key={k} on={ev.payment_method === k} onClick={() => setEdit('payment_method', k)}>{l}</Chip>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2">
+                  {TYPES.filter(([k]) => k !== 'VOIDED' || count('VOIDED') > 0 || type === 'VOIDED').map(([k, label]) => <Chip key={k} on={type === k} onClick={() => setType(k)}>{label} · {count(k)}</Chip>)}
+                </div>
+                <div className="flex items-center gap-2"><Cap>Month</Cap>
+                  <Dropdown label="Month" value={month} onChange={setMonth} options={monthFilterOptions(monthRows.map((r) => r.month))} />
+                </div>
               </div>
             </div>
-            {ev.payment_method !== 'CASH' && (
-              <div>
-                <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Paid from (company account)</div>
-                {companyBankAccounts.length === 0 ? <Empty title="No company bank accounts" /> : (
-                  <AccountCards items={companyBankAccounts.filter(a => !a.is_petty_cash)} selected={ev.company_bank_account_id} idKey="account_id" labelFn={companyLabel} onSelect={(id) => setEdit('company_bank_account_id', id)} />
-                )}
-              </div>
-            )}
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold text-slate-600">Paid to (staff account)</div>
-              {noStaffBank ? <Empty title="This staff member has no bank account" /> : (
-                <AccountCards items={bankAccounts} selected={ev.staff_bank_account_id} idKey="staff_bank_account_id" labelFn={staffLabel} onSelect={(id) => setEdit('staff_bank_account_id', id)} />
-              )}
-            </div>
-            <div><label htmlFor="edit-ref" className="text-[13px] font-semibold text-slate-600">Reference</label>
-              <input id="edit-ref" type="text" value={ev.reference_number ?? ''} onChange={(e) => setEdit('reference_number', e.target.value)} placeholder="TRF / receipt no." className={`${FIELD} mt-1.5`} /></div>
-            <div><label htmlFor="edit-notes" className="text-[13px] font-semibold text-slate-600">Notes</label>
-              <input id="edit-notes" type="text" value={ev.notes ?? ''} onChange={(e) => setEdit('notes', e.target.value)} className={`${FIELD} mt-1.5`} /></div>
-            <div className="flex flex-col gap-3.5 rounded-lg border border-amber-200 bg-amber-50/40 p-3.5">
-              <div className="text-[13px] text-amber-800">
-                The payout and its ledger entry are changed in place and marked “Edited”. Company account balances follow automatically.
-                The salary sheet is regenerated but not resent — use Resend if the staff member should get the corrected one.
-              </div>
-              <div>
-                <label htmlFor="edit-reason" className="text-[13px] font-semibold text-slate-600">Reason for the change</label>
-                <input id="edit-reason" type="text" value={editForm.reason} disabled={editForm.submitting}
-                  onChange={(e) => setEditForm(f => ({ ...f, reason: e.target.value, error: '' }))}
-                  placeholder="e.g. Typed 45,000 instead of 54,000" className={`${FIELD} mt-1.5`} />
-              </div>
-              <div>
-                <label htmlFor="edit-password" className="text-[13px] font-semibold text-slate-600">Your password</label>
-                <input id="edit-password" type="password" autoComplete="current-password" value={editForm.password} disabled={editForm.submitting}
-                  onChange={(e) => setEditForm(f => ({ ...f, password: e.target.value, error: '' }))}
-                  onKeyDown={(e) => { if (e.key === 'Enter') submitEdit(); }}
-                  className={`${FIELD} mt-1.5`} />
-              </div>
-            </div>
-          </>
-        )}
-        {detail && !editForm.open && (() => {
-          const st = statusKey(detail.status);
-          const cLabel = detail.company_account_name || (companyBankAccounts.find(a => String(a.account_id) === String(detail.company_bank_account_id)) && companyLabel(companyBankAccounts.find(a => String(a.account_id) === String(detail.company_bank_account_id))).main);
-          const sAcc = bankAccounts.find(a => String(a.staff_bank_account_id) === String(detail.staff_bank_account_id));
-          return (
-            <>
-              <div>
-                <Cap>Amount</Cap>
-                <div className="mt-0.5 text-[28px] font-bold tabular-nums">{rs(detail.amount_paid)}</div>
-                <span className={`mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLS[st]}`}>{st}</span>
-                <EditedAmountBadge record={detail} className="ml-2 mt-1.5" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="col-span-2"><Cap>Salary month</Cap><b className="text-slate-900">{salaryMonthName(detail.salary_month)}</b></div>
-                <div><Cap>Paid on</Cap>{fmtDate(detail.paid_at)}{fmtTime(detail.paid_at) ? `, ${fmtTime(detail.paid_at)}` : ''}</div>
-                <div><Cap>Method</Cap>{humanize(detail.payment_method)}</div>
-                <div><Cap>Recorded by</Cap>{detail.paid_by_name || detail.paid_by_email || '—'}</div>
-                <div><Cap>Reference</Cap>{detail.reference_number || '—'}</div>
-                {detail.period_from && (
-                  <div className="col-span-2"><Cap>For work days</Cap>{fmtDate(detail.period_from)}{detail.period_to && detail.period_to !== detail.period_from ? ` – ${fmtDate(detail.period_to)}` : ''}</div>
-                )}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-slate-200">
-                <div className="border-b border-slate-100 px-3.5 py-3"><Cap>From (company)</Cap><b className="text-slate-900">{cLabel || '—'}</b></div>
-                <div className="px-3.5 py-3"><Cap>To (staff)</Cap><b className="text-slate-900">{sAcc ? [staffLabel(sAcc).main, staffLabel(sAcc).line].filter(Boolean).join(' · ') : '—'}</b></div>
-              </div>
-              <div><Cap>Notes</Cap><div className="leading-relaxed">{detail.notes || 'No notes.'}</div></div>
-              {num(detail.day_count) > 0 && (
-                <div>
-                  <Cap>Days in this payout ({num(detail.day_count)})</Cap>
-                  {bd.id === detail.staff_payment_id && bd.loading && <div className="mt-1.5 text-[13px] text-slate-500">Loading…</div>}
-                  {bd.id === detail.staff_payment_id && bd.data && (
-                    <div className="mt-1.5 overflow-hidden rounded-lg border border-slate-200">
-                      <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
-                        {bd.data.days.map(d => (
-                          <div key={d.attendance_id} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
-                            <span className="min-w-0 truncate"><b className="text-slate-900">{fmtShort(d.date)}</b> · {d.booking_code}{d.client_name ? ` · ${d.client_name}` : ''}</span>
-                            <span className="whitespace-nowrap tabular-nums">{d.original_amount !== null && d.original_amount !== undefined && d.original_amount !== d.amount && <span className="mr-1.5 text-slate-400 line-through">{fmtNum(d.original_amount)}</span>}{fmtNum(d.amount)}</span>
-                          </div>
-                        ))}
+            <div className="overflow-x-auto">
+              <div className="min-w-[900px] text-sm">
+                <div className={`${TH} ${LEDGER_COLS}`}><div>Date</div><div>Entry</div><div>Method</div><div>Recorded by</div><div className="text-right">Amount (LKR)</div></div>
+                {groupMonths.map((m) => {
+                  const r = rowOf(m);
+                  return (
+                    <React.Fragment key={m || "none"}>
+                      <div className={`${ROW} min-h-[42px] grid-cols-[1fr_auto] border-t border-slate-200 bg-slate-50 text-[13px]`}>
+                        <div className="font-bold text-slate-700">{m ? `${salaryMonthName(m)} salary` : 'No salary month'}</div>
+                        {r && <div className="tabular-nums text-slate-600">Earned <b>{fmtNum(r.earned)}</b> · Paid <b>{fmtNum(r.paid)}</b> · Left <b className={leftTone(r.left)}>{fmtNum(r.left)}</b></div>}
                       </div>
-                      {bd.data.lines.length > 0 && (
-                        <div className="divide-y divide-slate-100 border-t border-slate-200 bg-slate-50">
-                          {bd.data.lines.map((l, i) => (
-                            <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
-                              <span>{{ BONUS: 'Bonus', DEDUCTION: 'Deduction', ROUNDING: 'Rounding', CARRY: 'Balance', ADVANCE: 'Less: advance' }[l.kind] || l.kind}{l.reason ? ` — ${l.reason}` : ''}</span>
-                              <span className={`whitespace-nowrap tabular-nums ${l.amount < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{l.amount < 0 ? '−' : '+'} {fmtNum(Math.abs(l.amount))}</span>
+                      {list.filter((e) => e.salary_month === m).sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
+                        const T = ENTRY_TYPE[e.type];
+                        const d = describe(e);
+                        const plus = T.sign > 0;
+                        return (
+                          <button key={e.id} type="button" onClick={() => setOpenId(e.id)} aria-label={`Open ${T.label.toLowerCase()} ${rs(e.amount)}`}
+                            className={`${ROW} ${LEDGER_COLS} min-h-[64px] w-full border-t border-slate-100 py-2.5 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${highlightId === e.id ? 'bg-blue-50' : 'bg-white'} ${e.voided ? 'opacity-75' : ''}`}>
+                            <div className="tabular-nums text-slate-700"><div className="font-semibold">{fmtShort(e.date)}</div><div className="text-xs text-slate-500">{fmtYear(e.date)}</div></div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Pill small tone={e.voided ? 'mute' : T.tone}>{e.voided ? `Voided ${T.label.toLowerCase()}` : T.label}</Pill>
+                                <span className={`font-semibold ${e.voided ? 'text-slate-500' : 'text-slate-900'}`}>{d.desc}</span>
+                                {d.edited && !e.voided && <Pill small tone="warn">Edited</Pill>}
+                              </div>
+                              {d.meta && <div className="mt-0.5 text-[13px] text-slate-500">{d.meta}</div>}
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-              {st === 'Voided' && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3">
-                  <Cap>Voided</Cap>
-                  <div>{fmtDate(detail.voided_at)}{fmtTime(detail.voided_at) ? `, ${fmtTime(detail.voided_at)}` : ''}{detail.voided_by_name ? ` · ${detail.voided_by_name}` : ''}</div>
-                  <div className="mt-1 leading-relaxed text-slate-600">{detail.void_reason || '—'}</div>
-                </div>
-              )}
-              {voidForm.open && (
-                <div className="flex flex-col gap-3.5 rounded-lg border border-red-200 bg-red-50/40 p-3.5">
-                  <div className="flex items-start gap-2 text-[13px] text-red-800">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
-                    <span>
-                      {rs(detail.amount_paid)} goes back into this staff member's outstanding earnings and is removed from the company account's ledger.
-                      The salary sheet already sent on WhatsApp is not recalled. Only void a payout that was recorded wrongly or never actually sent.
-                    </span>
+                            <div className="text-slate-600">{d.method}</div>
+                            <div className="text-slate-600">{e.by || '—'}</div>
+                            <div className={`text-right font-semibold tabular-nums ${e.voided ? 'text-slate-400 line-through' : plus ? 'text-emerald-700' : 'text-slate-900'}`}>{plus ? '+' : '−'} {rs(e.amount)}</div>
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
+                {!list.length && (
+                  <div className="p-10 text-center text-slate-500">
+                    {data.entries.length ? 'No entries match.' : 'Nothing recorded yet.'}
+                    {filtering && <Btn small className="ml-3" onClick={clearFilters}>Clear filters</Btn>}
                   </div>
-                  {voidForm.error && <div role="alert" className="text-[13px] text-red-700">{voidForm.error}</div>}
-                  <div>
-                    <label htmlFor="void-reason" className="text-[13px] font-semibold text-slate-600">Reason</label>
-                    <input id="void-reason" type="text" autoFocus value={voidForm.reason} disabled={voidForm.submitting}
-                      onChange={(e) => setVoidForm(v => ({ ...v, reason: e.target.value, error: '' }))}
-                      placeholder="e.g. Entered twice / wrong staff member" className={`${FIELD} mt-1.5`} />
-                  </div>
-                  <div>
-                    <label htmlFor="void-password" className="text-[13px] font-semibold text-slate-600">Your password</label>
-                    <input id="void-password" type="password" autoComplete="current-password" value={voidForm.password} disabled={voidForm.submitting}
-                      onChange={(e) => setVoidForm(v => ({ ...v, password: e.target.value, error: '' }))}
-                      onKeyDown={(e) => { if (e.key === 'Enter') submitVoid(); }}
-                      className={`${FIELD} mt-1.5`} />
-                  </div>
-                </div>
-              )}
-            </>
-          );
-        })()}
-      </Drawer>
+                )}
+              </div>
+            </div>
+            <div className="border-t border-slate-100 px-5 py-2.5 text-[13px] text-slate-500">Voided entries stay on record but are never counted in the totals.</div>
+          </Card>
+        </>
+      )}
 
-      {onRecordPayout && onLoadPayoutDays && (
+      {open && (
+        <PayoutEntryDrawer key={open.id} entry={open} payout={open.type === 'PAYOUT' ? payoutById.get(open.id) || null : null}
+          owedNow={owed} companyBankAccounts={companyBankAccounts} bankAccounts={bankAccounts} flash={flash} onClose={() => setOpenId(null)}
+          onEditPayout={onEditPayout} onVoidPayout={onVoidPayout} onEditEntry={onEditEntry} onVoidEntry={onVoidEntry}
+          onEditAdvance={onEditAdvance} onVoidAdvance={onVoidAdvance} onSendPayoutSheet={onSendPayoutSheet} onLoadPayoutBreakdown={onLoadPayoutBreakdown} />
+      )}
+
+      {canRecord && (
         <RecordPayoutModal
-          open={recOpen} onClose={closeRecord}
+          open={recOpen} onClose={() => setRecOpen(false)}
           staffName={staffName} staffCode={staffCode}
           loadDays={onLoadPayoutDays} onSubmit={submitRecord} onSendSheet={onSendPayoutSheet} onSaveRates={onSavePayoutRates}
           companyBankAccounts={companyBankAccounts} bankAccounts={bankAccounts} onAddBankAccount={onAddBankAccount}
           can={{ rates: canRates, bonus: canBonus, deduction: canDeduction }}
+          loadStatement={onLoadStatement}
         />
       )}
 
-      {toast && <div role="status" className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm text-slate-50">{toast}</div>}
+      {toast && <div role="status" className="fixed bottom-6 left-1/2 z-[90] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">{toast}</div>}
     </div>
   );
 }

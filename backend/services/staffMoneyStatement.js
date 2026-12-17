@@ -20,6 +20,8 @@ async function getMoneyStatement(db, staffProfileId) {
     ),
     db.query(
       `SELECT t.transaction_id, t.category::text AS category, t.amount, t.notes, t.created_at, t.reference_number,
+              t.payment_method::text AS payment_method, t.bank_account_id,
+              (SELECT COALESCE(ba.account_nickname, ba.bank_name) FROM bank_accounts ba WHERE ba.account_id = t.bank_account_id) AS account_name,
               t.original_amount, t.edited_at, t.edited_by_name, t.edit_reason,
               to_char(COALESCE(t.salary_month, date_trunc('month', t.created_at)::date), 'YYYY-MM') AS salary_month,
               ${ACTOR('COALESCE(t.created_by, t.verified_by)')} AS by_name
@@ -66,6 +68,9 @@ async function getMoneyStatement(db, staffProfileId) {
       note: t.notes || null,
       by: t.by_name || null,
       salary_month: t.salary_month,
+      method: t.category === 'STAFF_ADVANCE' ? t.payment_method : null,
+      bank_account_id: t.bank_account_id,
+      account_name: t.account_name,
       from_payout: fromPayout.get(t.transaction_id) || null,
       advance_id: t.category === 'STAFF_ADVANCE' ? t.reference_number : null,
       edited_at: t.edited_at,
