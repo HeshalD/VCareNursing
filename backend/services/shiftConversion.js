@@ -12,6 +12,10 @@ const { normalizeRepeatDays } = require('./repeatDays');
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
+// Unconfirmed day drafts were built for the old service model (wrong or missing shift ids).
+const discardDayDrafts = (client, booking_id) =>
+    client.query(`DELETE FROM booking_day_drafts WHERE booking_id = $1`, [booking_id]);
+
 // Assignments that are on the booking right now (or queued to start).
 const getCurrentAssignments = async (client, booking_id) => {
     const res = await client.query(
@@ -213,6 +217,8 @@ const convertToShiftBased = async (client, { booking_id, setup, userId }) => {
         [booking_id, shiftRate]
     );
 
+    await discardDayDrafts(client, booking_id);
+
     return { pattern_id: pattern.pattern_id, slot_ids: slotIds };
 };
 
@@ -320,6 +326,8 @@ const convertToLiveIn = async (client, { booking_id, setup }) => {
          WHERE booking_id = $1`,
         [booking_id, clientRate, normalizeRepeatDays(setup.repeat_days), mode, setup.staff_profile_id]
     );
+
+    await discardDayDrafts(client, booking_id);
 
     return { assignment_id: kept.assignment_id };
 };

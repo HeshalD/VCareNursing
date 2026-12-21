@@ -69,6 +69,17 @@ async function getDecidedInvoiceStatus(client, booking_id, service_date, entry) 
     return status && status !== 'PENDING' ? status : null;
 }
 
+// The assignment, not the cached draft, says which shift a staff entry belongs
+// to: a draft saved before a LIVE_IN/SHIFT_BASED change holds a stale value.
+async function withCurrentShiftSlot(client, booking_id, entry) {
+    const res = await client.query(
+        `SELECT shift_slot_id FROM booking_staff_assignments WHERE assignment_id = $1 AND booking_id = $2`,
+        [entry.assignment_id, booking_id]
+    );
+    // Unknown assignment: leave it for the apply step to reject.
+    return res.rows.length ? { ...entry, shift_slot_id: res.rows[0].shift_slot_id } : entry;
+}
+
 /**
  * @route   GET /api/bookings/:booking_id/day-draft?service_date=YYYY-MM-DD
  * @desc    Fetch the cached (unconfirmed) draft for a day, if one exists.
@@ -233,7 +244,8 @@ exports.confirmDayDraft = async (req, res) => {
         const activityEntries = [];
         const skipped = [];
 
-        for (const entry of staffEntries) {
+        for (const cached of staffEntries) {
+            const entry = await withCurrentShiftSlot(client, booking_id, cached);
             if (entry.action !== 'WAIVE') {
                 const decided = await getDecidedStaffStatus(client, service_date, entry);
                 if (decided) {
