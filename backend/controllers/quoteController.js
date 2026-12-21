@@ -48,15 +48,12 @@ async function safeLog(params) {
   }
 }
 
-// A booking quotation's PDF says which booking it is for, that it is an advance, and what is
-// already outstanding there (payments clear that first).
+// A booking quotation's PDF says which booking it is for and that it is an advance.
+// The booking's outstanding amount is deliberately not shown to the client.
 async function addBookingNote(data) {
     if (!bookingQuotes.isBookingQuote(data) || !data.booking_id) return data;
     const b = await db.query('SELECT booking_code FROM bookings WHERE booking_id = $1', [data.booking_id]);
-    data.booking_note = {
-        booking_code: b.rows[0]?.booking_code || '',
-        arrears: await bookingQuotes.bookingArrears(db, data.booking_id),
-    };
+    data.booking_note = { booking_code: b.rows[0]?.booking_code || '' };
     return data;
 }
 

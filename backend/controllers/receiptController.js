@@ -495,6 +495,7 @@ const deleteReceiptPaymentHandler = (dryRun) => async (req, res) => {
                     effects: out.effects,
                     warnings: out.warnings,
                     reopened: out.reopened,
+                    impact: out.impact,
                 },
             });
         }

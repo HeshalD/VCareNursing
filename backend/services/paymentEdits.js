@@ -254,12 +254,117 @@ async function reopenRegistrationIfUncovered(client, clientId, effects) {
   }
 }
 
+// Pairs every wallet draw of one booking with the ledger row it wrote, one-to-one. A draw is a
+// booking_payment_tracking row (method WALLET); its ledger row is a WALLET credit of the same amount:
+// BOOKING_PAYMENT, REGISTRATION_FEE, or a PRODUCT_SALE / RENTAL_PAYMENT that paid an invoice.
+//   Pass 1: rows written within 2 minutes of each other (closest pairs first; booking rows before
+//           invoice rows, a BOOKING_PAYMENT before a REGISTRATION_FEE of the same instant).
+//   Pass 2: draws and ledger rows BOTH left without a partner after pass 1 are paired by amount in
+//           date order. These are rows an earlier data fix re-wrote at a different time (BK-00139:
+//           six draws for 7-12 Nov were re-inserted on 13 Nov). Neither side can belong to anything
+//           else, so pairing them is safe; the pair is marked `loose` so the admin is told.
+// Returns Map<booking_payment_id, { txId, category, invoiceTx, loose }>.
+async function pairBookingWalletDraws(client, bookingId) {
+  const draws = (await client.query(
+    `SELECT booking_payment_id, amount_received AS amount, created_at FROM booking_payment_tracking
+     WHERE booking_id = $1 AND payment_method = 'WALLET' AND status = 'VERIFIED'
+     ORDER BY created_at, booking_payment_id`,
+    [bookingId]
+  )).rows;
+  const txs = (await client.query(
+    `SELECT t.transaction_id, t.amount, t.category::text AS category, t.created_at,
+            (t.category::text IN ('PRODUCT_SALE', 'RENTAL_PAYMENT')) AS invoice_tx
+     FROM transactions t
+     WHERE t.booking_id = $1 AND t.transaction_type = 'CREDIT' AND t.payment_method = 'WALLET'
+       AND (t.category::text IN ('BOOKING_PAYMENT', 'REGISTRATION_FEE')
+            OR (t.category::text IN ('PRODUCT_SALE', 'RENTAL_PAYMENT')
+                AND EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.transaction_id = t.transaction_id)))
+     ORDER BY t.created_at, t.transaction_id
+     FOR UPDATE OF t`,
+    [bookingId]
+  )).rows;
+
+  const same = (a, b) => Math.abs(num(a) - num(b)) < 0.005;
+  const ms = (v) => new Date(v).getTime();
+  const rank = (c) => (c === 'BOOKING_PAYMENT' ? 0 : c === 'REGISTRATION_FEE' ? 1 : 2);
+  const pairs = new Map();
+  const usedTx = new Set();
+  const take = (d, t, loose) => {
+    pairs.set(d.booking_payment_id, { txId: t.transaction_id, category: t.category, invoiceTx: !!t.invoice_tx, loose });
+    usedTx.add(t.transaction_id);
+  };
+
+  const cands = [];
+  for (const d of draws) {
+    for (const t of txs) {
+      if (!same(d.amount, t.amount)) continue;
+      const gap = Math.abs(ms(d.created_at) - ms(t.created_at)) / 1000;
+      if (gap <= 120) cands.push({ d, t, gap });
+    }
+  }
+  cands.sort((a, b) => (Number(a.t.invoice_tx) - Number(b.t.invoice_tx)) || (a.gap - b.gap) || (rank(a.t.category) - rank(b.t.category)));
+  for (const c of cands) {
+    if (!pairs.has(c.d.booking_payment_id) && !usedTx.has(c.t.transaction_id)) take(c.d, c.t, false);
+  }
+
+  for (const d of draws) {
+    if (pairs.has(d.booking_payment_id)) continue;
+    const t = txs.find((x) => !usedTx.has(x.transaction_id) && same(x.amount, d.amount));
+    if (t) take(d, t, true);
+  }
+  return pairs;
+}
+
+// When an admin pays one specific day from the wallet, that day gets a MANUAL allocation carrying
+// the draw's transaction. Re-opening the draw must un-pay exactly those days (newest first when only
+// part is re-opened), not whichever days the automatic trim would pick. Run BEFORE the ledger row is
+// deleted (the FK then nulls both rows, which still net to zero on the day).
+async function releaseTxDayAllocations(client, txId, amount) {
+  const rows = (await client.query(
+    `SELECT p.daily_invoice_id, SUM(p.amount) AS held
+     FROM daily_invoice_payments p JOIN booking_daily_invoices d ON d.daily_invoice_id = p.daily_invoice_id
+     WHERE p.transaction_id = $1 AND p.source = 'MANUAL'
+     GROUP BY p.daily_invoice_id, d.service_date, d.created_at
+     HAVING SUM(p.amount) > 0.005
+     ORDER BY d.service_date DESC, d.created_at DESC`,
+    [txId]
+  )).rows;
+  let left = money(amount);
+  for (const r of rows) {
+    if (left < 0.005) break;
+    const amt = money(Math.min(left, num(r.held)));
+    await client.query(
+      `INSERT INTO daily_invoice_payments (daily_invoice_id, transaction_id, amount, source, note)
+       VALUES ($1, $2, $3, 'MANUAL', 'Wallet payment reversed')`,
+      [r.daily_invoice_id, txId, -amt]
+    );
+    left = money(left - amt);
+  }
+}
+
+// A booking's last_payment_date was stamped by the draw that is now gone: put it back to the latest
+// payment still on the booking. A date set by anything else (e.g. a quotation payment) is left alone.
+const restoreLastPaymentDate = (client, bookingId, stamps) => client.query(
+  `UPDATE bookings b
+   SET last_payment_date = (SELECT MAX(payment_date) FROM booking_payment_tracking
+                            WHERE booking_id = b.booking_id AND status = 'VERIFIED')
+   WHERE b.booking_id = $1 AND b.last_payment_date IS NOT NULL
+     AND EXISTS (SELECT 1 FROM unnest($2::timestamptz[]) s
+                 WHERE ABS(EXTRACT(EPOCH FROM (s - b.last_payment_date))) <= 2)`,
+  [bookingId, stamps]
+);
+
 // After a credit was reduced/removed the wallet can be negative: the money was already
 // spent paying invoices. Un-pay the most recent wallet draw-downs (newest first, across
-// all of the client's bookings) until the balance is back to zero. A draw is a
-// booking_payment_tracking row (method WALLET) plus its BOOKING_PAYMENT (or REGISTRATION_FEE) transaction;
-// reducing/removing them re-opens the charge on the booking ledger (it simply becomes
-// unpaid again - paid-ness is computed from the ledger). Returns what was re-opened.
+// all of the client's bookings) until the balance is back to zero, so everything is as if the
+// money had never been there:
+//   - the draw (booking_payment_tracking) and its ledger credit are removed (or reduced, for the
+//     one draw that is only partly re-opened); the charge it covered is unpaid again,
+//   - days an admin paid explicitly from the wallet lose exactly that money; the booking's other
+//     days follow its payment pool (reconcileBookingDays),
+//   - booking amount_paid, last_payment_date and OVERDUE status are recomputed,
+//   - a registration fee or product/rental invoice it paid is re-opened.
+// Returns what was re-opened.
 async function restoreWalletFloor(client, clientId, ctx = {}) {
   let balance = num((await client.query(
     'SELECT COALESCE(wallet_balance, 0) AS b FROM client_profiles WHERE client_profile_id = $1',
@@ -268,7 +373,7 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
   if (balance >= -0.005) return [];
 
   const draws = await client.query(
-    `SELECT bpt.booking_payment_id, bpt.booking_id, bpt.amount_received, bpt.created_at, b.booking_code
+    `SELECT bpt.booking_payment_id, bpt.booking_id, bpt.amount_received, bpt.created_at, bpt.payment_date, b.booking_code
      FROM booking_payment_tracking bpt
      JOIN bookings b ON b.booking_id = bpt.booking_id
      WHERE bpt.client_id = $1 AND bpt.payment_method = 'WALLET' AND bpt.status = 'VERIFIED'
@@ -277,46 +382,32 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
     [clientId]
   );
 
+  const pairsByBooking = new Map();
+  const pairOf = async (draw) => {
+    if (!pairsByBooking.has(draw.booking_id)) pairsByBooking.set(draw.booking_id, await pairBookingWalletDraws(client, draw.booking_id));
+    return pairsByBooking.get(draw.booking_id).get(draw.booking_payment_id) || null;
+  };
+
   const reopened = [];
-  const touchedBookings = new Set();
+  const touchedBookings = new Map(); // booking_id -> { code, stamps: [payment_date of re-opened draws], loose }
   let regFeeReopened = false;
   for (const draw of draws.rows) {
     if (balance >= -0.005) break;
     const drawAmount = num(draw.amount_received);
-    const give = Math.min(-balance, drawAmount);
+    const give = money(Math.min(-balance, drawAmount));
 
-    const tx = await client.query(
-      `SELECT transaction_id, amount, category::text AS category,
-              ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))) AS gap
-       FROM transactions
-       WHERE booking_id = $1 AND category::text IN ('BOOKING_PAYMENT', 'REGISTRATION_FEE') AND transaction_type = 'CREDIT'
-         AND payment_method = 'WALLET' AND ABS(amount - $2) < 0.005
-       ORDER BY ABS(EXTRACT(EPOCH FROM (created_at - $3::timestamptz))), category::text = 'REGISTRATION_FEE' LIMIT 1
-       FOR UPDATE`,
-      [draw.booking_id, drawAmount, draw.created_at]
-    );
-    let txId = tx.rows.length && num(tx.rows[0].gap) <= 120 ? tx.rows[0].transaction_id : null;
-    let invoiceTx = false;
-    if (txId && tx.rows[0].category === 'REGISTRATION_FEE') regFeeReopened = true;
-    if (!txId) {
-      // A wallet draw can also have paid a product/rental invoice of the booking (e.g. its
-      // transport charge): that ledger row is a PRODUCT_SALE / RENTAL_PAYMENT.
-      const itx = await client.query(
-        `SELECT t.transaction_id, ABS(EXTRACT(EPOCH FROM (t.created_at - $3::timestamptz))) AS gap
-         FROM transactions t
-         JOIN invoice_payments ip ON ip.transaction_id = t.transaction_id
-         WHERE t.booking_id = $1 AND t.category::text IN ('PRODUCT_SALE', 'RENTAL_PAYMENT') AND t.transaction_type = 'CREDIT'
-           AND t.payment_method = 'WALLET' AND ABS(t.amount - $2) < 0.005
-         ORDER BY gap LIMIT 1 FOR UPDATE OF t`,
-        [draw.booking_id, drawAmount, draw.created_at]
-      );
-      if (itx.rows.length && num(itx.rows[0].gap) <= 120) { txId = itx.rows[0].transaction_id; invoiceTx = true; }
+    const pair = await pairOf(draw);
+    if (!pair) {
+      fail(409, `Cannot safely re-open the wallet payment of ${money(drawAmount)} on booking ${draw.booking_code} (drawn ${localDay(draw.created_at)}): there is no matching entry for it in the ledger. Nothing was changed.`);
     }
-    if (!txId) {
-      fail(409, `Cannot safely re-open the wallet payment on booking ${draw.booking_code}: its ledger entry could not be matched. Nothing was changed.`);
-    }
+    const txId = pair.txId;
+    const invoiceTx = pair.invoiceTx;
+    if (pair.category === 'REGISTRATION_FEE') regFeeReopened = true;
 
-    const remaining = drawAmount - give;
+    // Explicitly paid days lose exactly this draw's money first.
+    await releaseTxDayAllocations(client, txId, give);
+
+    const remaining = money(drawAmount - give);
     if (invoiceTx) {
       const ip = (await client.query('SELECT * FROM invoice_payments WHERE transaction_id = $1 FOR UPDATE', [txId])).rows[0];
       await client.query('DELETE FROM booking_payment_tracking WHERE booking_payment_id = $1', [draw.booking_payment_id]);
@@ -329,9 +420,9 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
         await client.query(`UPDATE invoices SET status = 'PENDING', transaction_id = NULL, paid_at = NULL, pdf_url = NULL WHERE invoice_id = $1 AND status = 'PAID'`, [ip.invoice_id]);
         // keep a booking-side draw row for what is still paid
         await client.query(
-          `INSERT INTO booking_payment_tracking (booking_id, client_id, amount_received, payment_method, notes, status, verified_at, payment_date)
-           VALUES ($1, $2, $3, 'WALLET', 'Auto-applied from client wallet balance', 'VERIFIED', NOW(), $4)`,
-          [draw.booking_id, clientId, remaining, draw.created_at]
+          `INSERT INTO booking_payment_tracking (booking_id, client_id, amount_received, payment_method, notes, status, verified_at, payment_date, created_at)
+           VALUES ($1, $2, $3, 'WALLET', 'Auto-applied from client wallet balance', 'VERIFIED', NOW(), $4, $5)`,
+          [draw.booking_id, clientId, remaining, draw.payment_date || draw.created_at, draw.created_at]
         );
       }
     } else if (remaining < 0.005) {
@@ -343,11 +434,16 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
     }
 
     await adjustWallet(client, clientId, give);
-    balance += give;
-    touchedBookings.add(draw.booking_id);
+    balance = money(balance + give);
+    if (!touchedBookings.has(draw.booking_id)) touchedBookings.set(draw.booking_id, { code: draw.booking_code, stamps: [], loose: 0 });
+    const touched = touchedBookings.get(draw.booking_id);
+    if (draw.payment_date) touched.stamps.push(draw.payment_date);
+    if (pair.loose) touched.loose += 1;
     reopened.push({
       booking_id: draw.booking_id,
       booking_code: draw.booking_code,
+      drawn_on: localDay(draw.created_at),
+      category: pair.category,
       amount: money(give),
       was: money(drawAmount),
       now: money(remaining < 0.005 ? 0 : remaining),
@@ -357,7 +453,17 @@ async function restoreWalletFloor(client, clientId, ctx = {}) {
   if (balance < -0.005) {
     fail(409, `The wallet is short by ${money(-balance)} and there are not enough wallet payments to re-open. Nothing was changed.`);
   }
-  for (const bookingId of touchedBookings) await recomputeBookingPaid(client, bookingId);
+  // Lazy require: billingService pulls in walletService/bookingSettlement.
+  const { checkAndFlagBookingOverdue } = require('./billingService');
+  for (const [bookingId, t] of touchedBookings) {
+    await recomputeBookingPaid(client, bookingId);
+    await restoreLastPaymentDate(client, bookingId, t.stamps);
+    // The draws may have cleared OVERDUE; owing again means overdue again.
+    await checkAndFlagBookingOverdue(client, bookingId);
+    if (t.loose && ctx.warnings) {
+      ctx.warnings.push(`Booking ${t.code}: ${t.loose} wallet payment${t.loose === 1 ? ' was' : 's were'} matched to ${t.loose === 1 ? 'its ledger entry' : 'their ledger entries'} by amount and date order, because an earlier data fix re-wrote ${t.loose === 1 ? 'its record' : 'their records'} at a different time.`);
+    }
+  }
   if (regFeeReopened) await reopenRegistrationIfUncovered(client, clientId, ctx.effects || []);
   return reopened;
 }
@@ -1102,7 +1208,7 @@ async function removeInvoiceInstalment(client, ip, effects, warnings, opts = {})
   effects.push(`Invoice ${invoice.invoice_code}: instalment of ${money(ip.amount)} removed from the ledger`);
 }
 
-async function deleteClientPayment(client, { receipt, effects }) {
+async function deleteClientPayment(client, { receipt, effects, warnings }) {
   const record = (await client.query('SELECT * FROM client_payment_records WHERE record_id = $1 FOR UPDATE', [receipt.source_id])).rows[0];
   if (!record) fail(404, 'The payment record behind this receipt no longer exists');
   const clientId = record.client_id;
@@ -1128,7 +1234,7 @@ async function deleteClientPayment(client, { receipt, effects }) {
     await client.query('DELETE FROM client_payment_allocations WHERE allocation_id = $1', [a.allocation_id]);
     if (a.transaction_id) await client.query('DELETE FROM transactions WHERE transaction_id = $1', [a.transaction_id]);
   }
-  const reopened = await restoreWalletFloor(client, clientId, { effects, warnings: [] });
+  const reopened = await restoreWalletFloor(client, clientId, { effects, warnings });
   await client.query('DELETE FROM client_payment_records WHERE record_id = $1', [record.record_id]);
   effects.push('Payment record deleted');
   return { before, reopened, clientId };
@@ -1307,6 +1413,80 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
   return { before, reopened, clientId };
 }
 
+// ─── Impact (what the delete changes, per booking and per day) ───────────────────────
+// Taken before and after the delete inside the same transaction, so the diff is exactly what the
+// delete did - for the preview popup and the audit log.
+async function snapshotClientMoney(client, clientId) {
+  const wallet = num((await client.query(
+    'SELECT COALESCE(wallet_balance, 0) AS b FROM client_profiles WHERE client_profile_id = $1', [clientId]
+  )).rows[0]?.b);
+  const bookings = (await client.query(
+    `SELECT b.booking_id, b.booking_code, b.status::text AS status, b.amount_paid, b.wallet_earmarked,
+            NULLIF(CONCAT_WS(' ', NULLIF(pp.honorific, ''), pp.full_name), '') AS patient_name
+     FROM bookings b LEFT JOIN patient_profiles pp ON pp.patient_id = b.patient_id
+     WHERE b.client_id = $1`,
+    [clientId]
+  )).rows;
+  const days = (await client.query(
+    `SELECT d.daily_invoice_id, d.booking_id, d.service_date::text AS service_date, d.status::text AS status, d.amount,
+            COALESCE((SELECT SUM(p.amount) FROM daily_invoice_payments p WHERE p.daily_invoice_id = d.daily_invoice_id), 0) AS paid
+     FROM booking_daily_invoices d JOIN bookings b ON b.booking_id = d.booking_id
+     WHERE b.client_id = $1`,
+    [clientId]
+  )).rows;
+  return { wallet, bookings, days };
+}
+
+function diffClientMoney(before, after) {
+  const dayBefore = new Map(before.days.map((d) => [d.daily_invoice_id, d]));
+  const bookingBefore = new Map(before.bookings.map((b) => [b.booking_id, b]));
+  const capped = (paid, amount) => money(Math.min(Math.max(num(paid), 0), amount == null ? Infinity : num(amount)));
+  const dayState = (paid, amount) => (paid >= num(amount) - 0.005 ? 'PAID' : paid > 0.005 ? 'PART_PAID' : 'UNPAID');
+
+  const days = new Map();
+  for (const a of after.days) {
+    const b = dayBefore.get(a.daily_invoice_id);
+    const pb = capped(b ? b.paid : 0, a.amount);
+    const pa = capped(a.paid, a.amount);
+    if (Math.abs(pb - pa) < 0.005) continue;
+    if (!days.has(a.booking_id)) days.set(a.booking_id, []);
+    days.get(a.booking_id).push({
+      daily_invoice_id: a.daily_invoice_id,
+      service_date: a.service_date,
+      day_status: a.status,
+      amount: money(a.amount),
+      paid_before: pb,
+      paid_after: pa,
+      state_before: dayState(pb, a.amount),
+      state_after: dayState(pa, a.amount),
+    });
+  }
+
+  const bookings = [];
+  for (const a of after.bookings) {
+    const b = bookingBefore.get(a.booking_id) || a;
+    const changedDays = (days.get(a.booking_id) || []).sort((x, y) => x.service_date.localeCompare(y.service_date));
+    const paidChanged = Math.abs(num(a.amount_paid) - num(b.amount_paid)) >= 0.005;
+    const earmarkChanged = Math.abs(num(a.wallet_earmarked) - num(b.wallet_earmarked)) >= 0.005;
+    if (!changedDays.length && !paidChanged && !earmarkChanged && a.status === b.status) continue;
+    bookings.push({
+      booking_id: a.booking_id,
+      booking_code: a.booking_code,
+      patient_name: a.patient_name,
+      status_before: b.status,
+      status_after: a.status,
+      amount_paid_before: money(b.amount_paid),
+      amount_paid_after: money(a.amount_paid),
+      earmark_before: money(b.wallet_earmarked),
+      earmark_after: money(a.wallet_earmarked),
+      days_unpaid_total: money(changedDays.reduce((s, d) => s + (d.paid_before - d.paid_after), 0)),
+      days: changedDays,
+    });
+  }
+  bookings.sort((x, y) => String(x.booking_code).localeCompare(String(y.booking_code)));
+  return { wallet_before: money(before.wallet), wallet_after: money(after.wallet), bookings };
+}
+
 const DELETE_HANDLERS = {
   CLIENT_PAYMENT: deleteClientPayment,
   BOOKING_PAYMENT: deleteBookingPayment,
@@ -1324,6 +1504,7 @@ async function deleteReceiptPayment({ receipt_id, reason, actor, dryRun = false 
   let receipt;
   let chain = [];
   let result = { before: {}, reopened: [] };
+  let impact = null;
   try {
     await client.query('BEGIN');
     receipt = (await client.query('SELECT * FROM payment_receipts WHERE receipt_id = $1 FOR UPDATE', [receipt_id])).rows[0];
@@ -1338,7 +1519,9 @@ async function deleteReceiptPayment({ receipt_id, reason, actor, dryRun = false 
     } else {
       const handler = DELETE_HANDLERS[receipt.source_type];
       if (!handler) fail(422, `Payments of type ${receipt.source_type} cannot be deleted from here`);
+      const snapBefore = receipt.client_id ? await snapshotClientMoney(client, receipt.client_id) : null;
       result = await handler(client, { receipt, effects, warnings });
+      if (snapBefore) impact = diffClientMoney(snapBefore, await snapshotClientMoney(client, receipt.client_id));
     }
 
     if (receipt.register_session_id) {
@@ -1351,7 +1534,7 @@ async function deleteReceiptPayment({ receipt_id, reason, actor, dryRun = false 
 
     if (dryRun) {
       await client.query('ROLLBACK');
-      return { dry_run: true, receipt, effects, warnings, reopened: result.reopened };
+      return { dry_run: true, receipt, effects, warnings, reopened: result.reopened, impact };
     }
 
     const ids = chain.map((c) => c.receipt_id);
@@ -1366,7 +1549,7 @@ async function deleteReceiptPayment({ receipt_id, reason, actor, dryRun = false 
        VALUES ($1,$2,$3,NULL,NULL,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9)`,
       [receipt.client_id, receipt.source_type, receipt.source_id, cleanReason,
         JSON.stringify({ ...result.before, receipts: chain.map((c) => c.receipt_code), total_amount: money(receipt.total_amount) }),
-        JSON.stringify({ deleted: true, effects }), JSON.stringify(result.reopened || []),
+        JSON.stringify({ deleted: true, effects, warnings, impact }), JSON.stringify(result.reopened || []),
         actor.user_id, actor.name]
     );
     await client.query('COMMIT');
@@ -1381,7 +1564,7 @@ async function deleteReceiptPayment({ receipt_id, reason, actor, dryRun = false 
   const { deleteGeneratedFileByUrl } = require('../config/s3Config');
   await Promise.all(chain.map((c) => deleteGeneratedFileByUrl(c.pdf_url)));
 
-  return { dry_run: false, receipt, effects, warnings, reopened: result.reopened, deleted_receipts: chain.map((c) => c.receipt_code) };
+  return { dry_run: false, receipt, effects, warnings, reopened: result.reopened, impact, deleted_receipts: chain.map((c) => c.receipt_code) };
 }
 
 // What the edit form needs to open pre-filled: the payment's current details, whether (and

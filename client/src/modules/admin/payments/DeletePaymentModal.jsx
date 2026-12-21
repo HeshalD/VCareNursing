@@ -1,9 +1,88 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Trash2, AlertTriangle, X } from 'lucide-react';
+import { Loader2, Trash2, AlertTriangle, X, ChevronDown, ChevronRight } from 'lucide-react';
 import apiClient from '../../../api/api';
 
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 2 });
 const fmt = (v) => money.format(Number(v || 0));
+const dayLabel = (iso) => {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', weekday: 'short' });
+};
+const STATE_STYLE = {
+  PAID: 'bg-emerald-50 text-emerald-700',
+  PART_PAID: 'bg-amber-50 text-amber-700',
+  UNPAID: 'bg-red-50 text-red-700',
+};
+const STATE_LABEL = { PAID: 'Paid', PART_PAID: 'Part paid', UNPAID: 'Unpaid' };
+const StatePill = ({ state }) => (
+  <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATE_STYLE[state] || 'bg-slate-100 text-slate-600'}`}>
+    {STATE_LABEL[state] || state}
+  </span>
+);
+
+// One booking: its totals before → after, and every day whose paid amount changes.
+const BookingImpact = ({ b }) => {
+  const [open, setOpen] = useState(true);
+  const statusChanged = b.status_before !== b.status_after;
+  return (
+    <div className="rounded-lg border border-slate-200">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-slate-50">
+        <div className="flex items-start gap-2">
+          {open ? <ChevronDown className="mt-0.5 h-4 w-4 text-slate-400" /> : <ChevronRight className="mt-0.5 h-4 w-4 text-slate-400" />}
+          <div>
+            <p className="font-medium text-slate-800">Booking {b.booking_code}</p>
+            {b.patient_name && <p className="text-xs text-slate-500">{b.patient_name}</p>}
+          </div>
+        </div>
+        <div className="text-right text-xs text-slate-600">
+          <p>Paid {fmt(b.amount_paid_before)} → <span className="font-semibold text-slate-800">{fmt(b.amount_paid_after)}</span></p>
+          {b.days.length > 0 && <p>{b.days.length} day{b.days.length === 1 ? '' : 's'} · {fmt(b.days_unpaid_total)} unpaid again</p>}
+          {statusChanged && <p className="font-medium text-red-600">Status {b.status_before} → {b.status_after}</p>}
+          {Math.abs(b.earmark_before - b.earmark_after) >= 0.005 && <p>Reserved {fmt(b.earmark_before)} → {fmt(b.earmark_after)}</p>}
+        </div>
+      </button>
+      {open && b.days.length > 0 && (
+        <div className="max-h-64 overflow-y-auto border-t border-slate-100">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-3 py-1.5 text-left font-medium">Day</th>
+                <th className="px-3 py-1.5 text-right font-medium">Invoice</th>
+                <th className="px-3 py-1.5 text-right font-medium">Paid now</th>
+                <th className="px-3 py-1.5 text-right font-medium">After delete</th>
+              </tr>
+            </thead>
+            <tbody>
+              {b.days.map((d) => (
+                <tr key={d.daily_invoice_id} className="border-t border-slate-100">
+                  <td className="px-3 py-1.5 text-slate-700">{dayLabel(d.service_date)}{d.day_status !== 'INVOICED' && <span className="ml-1 text-slate-400">({d.day_status.toLowerCase()})</span>}</td>
+                  <td className="px-3 py-1.5 text-right text-slate-600">{fmt(d.amount)}</td>
+                  <td className="px-3 py-1.5 text-right"><span className="mr-1.5 text-slate-600">{fmt(d.paid_before)}</span><StatePill state={d.state_before} /></td>
+                  <td className="px-3 py-1.5 text-right"><span className="mr-1.5 font-medium text-slate-800">{fmt(d.paid_after)}</span><StatePill state={d.state_after} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ImpactBreakdown = ({ impact }) => {
+  if (!impact.bookings?.length && Math.abs(impact.wallet_before - impact.wallet_after) < 0.005) return null;
+  return (
+    <div>
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Bookings and days affected</p>
+      <p className="mb-2 text-xs text-slate-500">
+        Wallet balance {fmt(impact.wallet_before)} → <span className="font-medium text-slate-700">{fmt(impact.wallet_after)}</span>
+      </p>
+      <div className="space-y-2">
+        {impact.bookings.map((b) => <BookingImpact key={b.booking_id} b={b} />)}
+      </div>
+    </div>
+  );
+};
 
 // Super-admin confirmation for deleting a recorded payment. On open it asks the server for a
 // dry run (everything is executed and rolled back) so the admin sees exactly what will be
@@ -47,7 +126,7 @@ const DeletePaymentModal = ({ receipt, onClose, onDeleted }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={busy ? undefined : onClose}>
-      <div className="w-full max-w-lg rounded-xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex items-center gap-2">
             <div className="rounded-full bg-red-100 p-2 text-red-600"><Trash2 className="h-4 w-4" /></div>
@@ -59,7 +138,7 @@ const DeletePaymentModal = ({ receipt, onClose, onDeleted }) => {
           <button onClick={onClose} disabled={busy} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
         </div>
 
-        <div className="space-y-4 px-5 py-4 text-sm">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
           {loading && (
             <div className="flex items-center gap-2 text-slate-400"><Loader2 className="h-4 w-4 animate-spin" /> Checking what this would affect…</div>
           )}
@@ -82,14 +161,14 @@ const DeletePaymentModal = ({ receipt, onClose, onDeleted }) => {
 
               {preview.reopened?.length > 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800">
-                  <p className="font-medium">The credit was already spent, so these wallet payments will be re-opened (invoices unpaid again):</p>
-                  <ul className="mt-1 list-disc pl-5">
-                    {preview.reopened.map((x, i) => (
-                      <li key={i}>Booking {x.booking_code}: {fmt(x.amount)} ({fmt(x.was)} → {fmt(x.now)})</li>
-                    ))}
-                  </ul>
+                  <p className="font-medium">
+                    This money was already spent from the wallet. {fmt(preview.reopened.reduce((s, x) => s + Number(x.amount || 0), 0))} of
+                    wallet payments ({preview.reopened.length}) will be reversed, so the days below become unpaid again.
+                  </p>
                 </div>
               )}
+
+              {preview.impact && <ImpactBreakdown impact={preview.impact} />}
 
               {preview.warnings?.length > 0 && (
                 <div className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800">

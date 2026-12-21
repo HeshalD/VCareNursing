@@ -173,6 +173,49 @@ test('settling a booking pays its registration fee as its own entry, and reversi
   assert.equal(await invoice(), 'SENT');
 });
 
+test('re-opening wallet draws whose records were re-written at another time (orphan draws) un-pays them', async () => {
+  const ids = await setup({ days: 3 });
+  await c.query(`UPDATE bookings SET status = 'ACTIVE', amount_paid = 14400 WHERE booking_id = $1`, [b.booking_id]);
+  // Ledger rows on their real days; the tracking rows were re-inserted together a week later.
+  for (let i = 0; i < 3; i++) {
+    await c.query(
+      `INSERT INTO transactions (client_id, booking_id, category, transaction_type, amount, payment_method, status, notes, created_at)
+       VALUES ($1, $2, 'BOOKING_PAYMENT', 'CREDIT', 4800, 'WALLET', 'COMPLETED', 'x', $3)`, [b.client_id, b.booking_id, `2026-11-${17 + i}T18:29:00Z`]);
+    await c.query(
+      `INSERT INTO booking_payment_tracking (booking_id, client_id, amount_received, payment_method, notes, status, verified_at, payment_date, created_at)
+       VALUES ($1, $2, 4800, 'WALLET', 't', 'VERIFIED', NOW(), '2026-11-25T15:51:19Z', '2026-11-25T15:51:19Z')`, [b.booking_id, b.client_id]);
+  }
+  await reconcileBookingDays(c, b.booking_id);
+  assert.deepEqual(await Promise.all(ids.map(paidOf)), [4800, 4800, 4800]);
+
+  await c.query(`UPDATE client_profiles SET wallet_balance = -14400 WHERE client_profile_id = $1`, [b.client_id]);
+  const warnings = [];
+  const reopened = await restoreWalletFloor(c, b.client_id, { effects: [], warnings });
+  assert.equal(reopened.length, 3);
+  assert.match(warnings.join(' '), /3 wallet payments were matched/);
+  assert.deepEqual(await Promise.all(ids.map(paidOf)), [0, 0, 0]);
+  assert.deepEqual(await money(), { paid: 0, earmark: 0, wallet: 0 });
+  const left = (await c.query(`SELECT count(*)::int AS n FROM transactions WHERE booking_id = $1 AND transaction_type = 'CREDIT'`, [b.booking_id])).rows[0].n;
+  assert.equal(left, 0);
+  const st = (await c.query(`SELECT status::text AS s FROM bookings WHERE booking_id = $1`, [b.booking_id])).rows[0].s;
+  assert.equal(st, 'OVERDUE');
+});
+
+test('re-opening a draw an admin paid for one specific day un-pays exactly that day', async () => {
+  const ids = await setup({ wallet: 4800, earmark: 4800, days: 4, payments: 3 });
+  await reconcileBookingDays(c, b.booking_id);
+  await payFromWallet(c, { client_id: b.client_id, targets: [{ type: 'DAY', id: ids[3] }] });
+  // Make the admin's draw the newest (everything else in this test shares one NOW()).
+  await c.query(`UPDATE booking_payment_tracking SET created_at = NOW() + interval '1 hour' WHERE booking_id = $1 AND notes LIKE 'Paid from client wallet by admin%'`, [b.booking_id]);
+  await c.query(`UPDATE transactions SET created_at = NOW() + interval '1 hour' WHERE booking_id = $1 AND notes LIKE 'Paid from client wallet by admin%'`, [b.booking_id]);
+  assert.deepEqual(await Promise.all(ids.map(paidOf)), [4800, 4800, 4800, 4800]);
+
+  await c.query(`UPDATE client_profiles SET wallet_balance = -4800 WHERE client_profile_id = $1`, [b.client_id]);
+  await restoreWalletFloor(c, b.client_id);
+  assert.deepEqual(await Promise.all(ids.map(paidOf)), [4800, 4800, 4800, 0]);
+  assert.deepEqual(await money(), { paid: 14400, earmark: 0, wallet: 0 });
+});
+
 test('revoking a day or closing a booking pays an open registration fee as a fee, not a booking payment', async () => {
   await setup({ wallet: 12000, earmark: 12000 });
   await c.query(`DELETE FROM transactions WHERE client_id = $1 AND category = 'REGISTRATION_FEE'`, [b.client_id]);
