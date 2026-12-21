@@ -25,6 +25,7 @@
 
 const { correctSalaryAmount } = require('./amountCorrections');
 const { parsePaymentDate } = require('../utils/paymentDate');
+const { reopenLegacyDays } = require('./legacySettledDays');
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -667,6 +668,8 @@ async function recordPayoutByDays(client, ctx) {
  * Called by voidStaffPayout (after it has handed the payout amount back): frees the payout's
  * days, and reverses its bonus / deduction / rounding lines so a re-entered payout does not
  * double them. Rate edits made while recording the payout are corrections and stay.
+ * A payout older than day-based payouts has no days linked to it, so backfilled days are
+ * re-opened instead. The payout must already be marked VOIDED.
  */
 async function releasePayoutDaysAndLines(client, staffProfileId, staffPaymentId) {
   await client.query(
@@ -701,6 +704,7 @@ async function releasePayoutDaysAndLines(client, staffProfileId, staffPaymentId)
       [l.line_id]
     );
   }
+  await reopenLegacyDays(client, staffProfileId);
 }
 
 /**

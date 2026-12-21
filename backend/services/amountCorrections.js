@@ -56,6 +56,7 @@ const {
 } = require('./billingService');
 const { drawWalletForBooking } = require('./walletService');
 const { reconcileBookingDays } = require('./dayAllocation');
+const { reopenLegacyDays } = require('./legacySettledDays');
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -422,6 +423,9 @@ const correctSalaryAmount = async (client, {
     [newAmount, `Corrected Rs.${oldAmount} -> Rs.${newAmount}: ${reason}`, attendance_id,
      appliedInPlace ? transactionId : null]
   );
+
+  // A raised amount on a day already marked paid is money not covered: re-open backfilled days.
+  if (delta > 0 && attendance.paid_out_at) await reopenLegacyDays(client, staff_profile_id);
 
   const correction = await writeCorrectionRow(client, {
     booking_id, target_type: 'SALARY', attendance_id,
