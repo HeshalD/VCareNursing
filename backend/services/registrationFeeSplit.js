@@ -34,7 +34,9 @@ async function computeRegFeeSplit(client, { client_id, quote_id, amount, totalPa
   if (!regStatus || ['PAID', 'WAIVED'].includes(regStatus)) return noSplit;
 
   const regFeeItemRes = await client.query(
-    `SELECT amount, salesperson_id FROM quote_line_items WHERE quote_id = $1 AND is_registration_fee = true LIMIT 1`,
+    // A quotation whose fee was voided (services/registrationFeeVoid.js) never bills it again.
+    `SELECT li.amount, li.salesperson_id FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
+     WHERE li.quote_id = $1 AND li.is_registration_fee = true AND q.reg_fee_voided_at IS NULL LIMIT 1`,
     [quote_id]
   );
   const regFeeItem = regFeeItemRes.rows[0];

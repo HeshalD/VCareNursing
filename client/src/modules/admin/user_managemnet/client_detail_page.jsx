@@ -13,6 +13,7 @@ import {
   AlertCircle,
   ChevronDown,
   BadgeDollarSign,
+  Ban,
   BookOpen,
   Briefcase,
   CalendarDays,
@@ -66,6 +67,7 @@ import { RefundDepositModal, ForfeitDepositModal } from '../products/ProductsPag
 import AdminDirectBookingDrawer from '../bookings/AdminDirectBookingDrawer';
 import RegFeeDrawer from './RegFeeDrawer';
 import RecordPastRegFeeModal from './RecordPastRegFeeModal';
+import VoidRegFeeModal from './VoidRegFeeModal';
 import CreateQuotationDrawer from './CreateQuotationDrawer';
 import CreateProductInvoiceDrawer from './CreateProductInvoiceDrawer';
 import RecordPaymentDrawer from './RecordPaymentDrawer';
@@ -923,6 +925,10 @@ const ClientDetailPage = () => {
   const canCancelInvoice = hasPermission('INVOICE_CANCEL');
   const canDeleteRegFeeInvoice = hasPermission('REG_FEE_INVOICE_DELETE');
   const [regFeeDeleteTarget, setRegFeeDeleteTarget] = useState(null);
+  const canVoidRegFee = hasPermission('CLIENT_VOID_REG_FEE');
+  const [showVoidRegFee, setShowVoidRegFee] = useState(false);
+  // A PENDING client can still have an unpaid fee charge or invoice, which can be voided too.
+  const [regFeeCharged, setRegFeeCharged] = useState(false);
   const invoiceEditPermissions = useMemo(() => ({
     CARE: canEditCare,
     REG_FEE: canEditRegFee,
@@ -3285,6 +3291,16 @@ const ClientDetailPage = () => {
                     )}
                   </div>
 
+                  {canVoidRegFee && (feeStatus !== 'PENDING' || regFeeCharged) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVoidRegFee(true)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      <Ban className="h-3.5 w-3.5" /> Void fee
+                    </button>
+                  )}
+
                   {/* Less common actions, tucked away so the primary flow stays uncluttered */}
                   <div className="mt-3 border-t border-gray-100 pt-3">
                     <button
@@ -3365,7 +3381,8 @@ const ClientDetailPage = () => {
                 </DataCard>
                 <RegistrationAuditPanel
                   clientId={clientId}
-                  refreshKey={`${clientProfile.reg_fee_status}|${clientProfile.reg_fee_paid_at || ''}|${clientProfile.reg_fee_amount}|${regFeeInvoices.length}`}
+                  onLoaded={(a) => setRegFeeCharged(Number(a?.totals?.invoiced || 0) > 0 || (a?.pdf_invoices || []).some((i) => i.status !== 'VOID'))}
+                  refreshKey={`${clientProfile.reg_fee_status}|${clientProfile.reg_fee_paid_at || ''}|${clientProfile.reg_fee_amount}|${regFeeInvoices.map((i) => i.status).join()}`}
                 />
                 </>
               );
@@ -4027,6 +4044,20 @@ const ClientDetailPage = () => {
         preselectedClientId={clientId}
         preselectedClientName={detail?.client_profile?.full_name}
       />
+
+      {showVoidRegFee && (
+        <VoidRegFeeModal
+          clientId={clientId}
+          clientName={clientProfile?.full_name}
+          onClose={() => setShowVoidRegFee(false)}
+          onDone={async () => {
+            await refreshAfterInvoiceEdit();
+            await reloadClientSalesperson();
+            setLastInvoicePdfUrl(null);
+            setShowVoidRegFee(false);
+          }}
+        />
+      )}
 
       <RecordPastRegFeeModal
         open={showPastRegFeeModal}

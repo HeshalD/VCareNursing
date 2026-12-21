@@ -2357,7 +2357,7 @@ exports.updateRegFeeStatus = async (req, res) => {
            AND transaction_type = 'CREDIT' LIMIT 1`, [client_id]);
       if (credit.rows.length > 0) {
         return res.status(409).json({
-          message: 'A registration fee payment is recorded for this client, so it cannot be reset to Pending. Reverse the payment first (Client Payments → edit/void).',
+          message: 'A registration fee payment is recorded for this client, so it cannot be reset to Pending. Void the registration fee instead.',
         });
       }
     }
@@ -2643,7 +2643,7 @@ exports.backdateRegFeePayment = async (req, res) => {
     // unless one already exists — the UPDATE below flips an existing SENT one to PAID.
     try {
       const existingInv = await db.query(
-        `SELECT 1 FROM client_reg_fee_invoices WHERE client_id = $1 LIMIT 1`, [client_id]
+        `SELECT 1 FROM client_reg_fee_invoices WHERE client_id = $1 AND status <> 'VOID' LIMIT 1`, [client_id]
       );
       if (existingInv.rows.length === 0) {
         const nameRow = await db.query(
@@ -3071,6 +3071,7 @@ exports.getClientRegFeeInvoices = async (req, res) => {
     const result = await db.query(
       `SELECT crfi.invoice_id, crfi.invoice_code, crfi.amount, crfi.pdf_url, crfi.status, crfi.created_at,
               crfi.whatsapp_resent_at, crfi.period_start, crfi.period_end,
+              crfi.voided_at, rv.reason AS void_reason, rv.voided_by_name,
               crfi.original_amount, crfi.edited_at, crfi.edited_by_name, crfi.edit_reason, crfi.edit_count,
               ba.account_nickname AS bank_account_nickname, ba.bank_name,
               CASE WHEN cp.display_name_source = 'COMPANY_NAME' AND NULLIF(cp.company_name, '') IS NOT NULL
@@ -3078,6 +3079,7 @@ exports.getClientRegFeeInvoices = async (req, res) => {
        FROM client_reg_fee_invoices crfi
        LEFT JOIN bank_accounts ba ON crfi.bank_account_id = ba.account_id
        LEFT JOIN client_profiles cp ON crfi.client_id = cp.client_profile_id
+       LEFT JOIN reg_fee_voids rv ON rv.void_id = crfi.reg_fee_void_id
        WHERE crfi.client_id = $1
        ORDER BY crfi.created_at DESC`,
       [client_id]
@@ -3153,6 +3155,10 @@ exports.editRegFeeInvoiceDate = async (req, res) => {
       return res.status(404).json({ message: 'Invoice not found.' });
     }
     const inv = invRes.rows[0];
+    if (inv.status === 'VOID') {
+      await dbClient.query('ROLLBACK');
+      return res.status(409).json({ message: 'This invoice was voided, so its date cannot be changed.' });
+    }
     if (inv.old_date === s) {
       await dbClient.query('ROLLBACK');
       return res.status(400).json({ message: 'The invoice already has that date.' });
@@ -3240,7 +3246,7 @@ exports.editRegFeeInvoiceDate = async (req, res) => {
  * @route   DELETE /api/client/reg-fee-invoices/:invoice_id   { reason }
  * @desc    Deletes an UNPAID (SENT) registration fee invoice, the unpaid fee charge it raised,
  *          and its overdue row. If it was the client's only open invoice the client goes back to
- *          PENDING. The charge has to go with it: the invoice-document cron recreates an invoice
+ *          PENDING (or EXPIRED, if it had a past membership). The charge has to go with it: the invoice-document cron recreates an invoice
  *          for any fee charge that has none. A paid invoice is refused - reverse the payment first.
  * @access  Private (REG_FEE_INVOICE_DELETE)
  */
@@ -3322,7 +3328,7 @@ exports.deleteRegFeeInvoice = async (req, res) => {
     if (left.rows.length === 0) {
       const upd = await dbClient.query(
         `UPDATE client_profiles
-         SET reg_fee_status = 'PENDING', reg_fee_invoiced_at = NULL,
+         SET reg_fee_status = CASE WHEN reg_fee_expires_at <= NOW() THEN 'EXPIRED' ELSE 'PENDING' END, reg_fee_invoiced_at = NULL,
              reg_fee_receipt_token = NULL, reg_fee_receipt_token_expires_at = NULL
          WHERE client_profile_id = $1 AND reg_fee_status = 'INVOICED'`,
         [inv.client_id]
@@ -3371,7 +3377,7 @@ exports.resendRegFeeInvoice = async (req, res) => {
   const { invoice_id } = req.params;
   try {
     const result = await db.query(
-      `SELECT crfi.invoice_id, crfi.invoice_code, crfi.amount, crfi.pdf_url, crfi.client_id,
+      `SELECT crfi.invoice_id, crfi.invoice_code, crfi.amount, crfi.pdf_url, crfi.client_id, crfi.status,
               cp.full_name, cp.company_name, cp.display_name_source, cp.reg_fee_receipt_token,
               u.mobile_number,
               ba.bank_name, ba.account_holder_name, ba.account_number, ba.branch_name
@@ -3388,6 +3394,9 @@ exports.resendRegFeeInvoice = async (req, res) => {
     }
 
     const inv = result.rows[0];
+    if (inv.status === 'VOID') {
+      return res.status(409).json({ status: 'error', message: 'This invoice was voided, so it cannot be sent.' });
+    }
     if (!inv.mobile_number) {
       return res.status(400).json({ status: 'error', message: 'Client has no mobile number on file.' });
     }
@@ -3525,7 +3534,7 @@ exports.getRegistrationFeesOverview = async (req, res) => {
          LEFT JOIN LATERAL (
            SELECT invoice_id, invoice_code, pdf_url
            FROM client_reg_fee_invoices
-           WHERE client_id = cp.client_profile_id
+           WHERE client_id = cp.client_profile_id AND status <> 'VOID'
            ORDER BY created_at DESC
            LIMIT 1
          ) inv ON true

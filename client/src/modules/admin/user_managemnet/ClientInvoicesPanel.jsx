@@ -77,6 +77,7 @@ const STATUS_FILTERS = [
   { id: 'ALL', label: 'All' },
   { id: 'ATTENTION', label: 'Needs attention' },
   { id: 'SETTLED', label: 'Paid / billed' },
+  { id: 'VOID', label: 'Void' },
 ];
 
 const PAGE = 25;
@@ -210,20 +211,22 @@ export default function ClientInvoicesPanel({
         ? { label: 'Overdue', tone: 'red', settled: false }
         : isPaid ? { label: 'Paid', tone: 'green', settled: true }
           : inv.status === 'SENT' ? { label: 'Unpaid', tone: 'amber', settled: false }
+            : inv.status === 'VOID' ? { label: 'Void', tone: 'gray', settled: true, void: true }
             : { label: inv.status, tone: 'gray', settled: false };
       out.push({
         id: `reg-${inv.invoice_id}`, type: 'REG_FEE', date: inv.created_at, code: inv.invoice_code,
         title: 'Registration fee',
-        sub: inv.period_start && inv.period_end ? `Covers ${fmtDate(inv.period_start)} – ${fmtDate(inv.period_end)}` : null,
+        sub: state.void ? `Voided ${fmtDate(inv.voided_at)}${inv.voided_by_name ? ` by ${inv.voided_by_name}` : ''}${inv.void_reason ? ` · ${inv.void_reason}` : ''}`
+          : inv.period_start && inv.period_end ? `Covers ${fmtDate(inv.period_start)} – ${fmtDate(inv.period_end)}` : null,
         amount: inv.amount, state,
         busyKey: inv.invoice_id,
         preview: () => openPreview(invoicePreview.url(inv.pdf_url, { title: `Registration fee invoice ${inv.invoice_code || ''}`.trim(), filename: `${inv.invoice_code || 'Invoice'}.pdf` })),
         previewDisabled: !inv.pdf_url,
         download: { href: inv.pdf_url || '' },
-        resend: () => actions.resendRegFee(inv.invoice_id),
+        resend: state.void ? null : () => actions.resendRegFee(inv.invoice_id),
         payTarget: !state.settled && inv.invoice_id === currentRegFee?.invoice_id && inv.status !== 'PAID' ? { type: 'REG_FEE' } : null,
         editRecord: inv,
-        editDate: canEdit.DATE && onEdit ? () => onEdit({ kind: 'DATE', regFee: true, invoiceId: inv.invoice_id, currentDate: toLocalISO(inv.created_at), label: 'Registration fee', code: inv.invoice_code }) : null,
+        editDate: canEdit.DATE && onEdit && !state.void ? () => onEdit({ kind: 'DATE', regFee: true, invoiceId: inv.invoice_id, currentDate: toLocalISO(inv.created_at), label: 'Registration fee', code: inv.invoice_code }) : null,
         cancel: canEdit.REG_FEE_DELETE && actions.deleteRegFee && inv.status === 'SENT' ? () => actions.deleteRegFee(inv) : null,
         edit: inv.invoice_id === currentRegFee?.invoice_id
           ? edit('REG_FEE', { invoiceId: inv.invoice_id, currentAmount: inv.amount, label: 'Registration fee', code: inv.invoice_code })
@@ -233,7 +236,7 @@ export default function ClientInvoicesPanel({
 
     // Registration fee entries with no PDF document. Only when the client has no registration PDF
     // at all, so a fee is never listed twice.
-    if (registrationAudit && regFeeInvoices.length === 0) {
+    if (registrationAudit && regFeeInvoices.every((i) => i.status === 'VOID')) {
       const { ledger = [], legacy, totals } = registrationAudit;
       const owed = Number(totals?.owed || 0);
       ledger.filter((l) => l.kind === 'INVOICE').forEach((l) => {
@@ -351,7 +354,8 @@ export default function ClientInvoicesPanel({
   const q = search.trim().toLowerCase();
   const matchesSearch = (r) => !q || [r.code, r.title, r.sub, TYPES[r.type].label, r.state.label, r.booking?.service_type]
     .some((v) => String(v || '').toLowerCase().includes(q));
-  const matchesStatus = (r) => statusFilter === 'ALL' || (statusFilter === 'SETTLED' ? r.state.settled : !r.state.settled);
+  const matchesStatus = (r) => statusFilter === 'ALL'
+    || (statusFilter === 'VOID' ? !!r.state.void : statusFilter === 'SETTLED' ? r.state.settled && !r.state.void : !r.state.settled);
   const dateOk = (r) => r.type === 'CARE' || inRange(r.date);
 
   const baseRows = rows.filter((r) => dateOk(r) && matchesSearch(r) && matchesStatus(r));

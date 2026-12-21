@@ -334,4 +334,4 @@ const payFromWallet = async (client, { client_id, targets, allowOtherEarmarks = 
   return { items, total, breakdown, wallet_before: walletBefore, wallet_after: round2(walletBefore - total), bookings_touched: [...touchedBookings] };
 };
 
-module.exports = { payFromWallet, listPayable };
+module.exports = { payFromWallet, listPayable, clearOverdueIfPaid };

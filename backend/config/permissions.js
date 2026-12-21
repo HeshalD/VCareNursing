@@ -141,6 +141,7 @@ const PERMISSIONS = {
   CLIENT_WAIVE_REG_FEE:        { label: 'Waive Registration Fee',           module: 'User Management', entity: 'Client Billing', verb: 'Waive Reg. Fee',      category: 'action' },
   // Deletes an UNPAID registration fee invoice together with the unpaid fee charge it raised (the
   // charge must go too, or the invoice-document cron recreates the invoice). Paid invoices are blocked.
+  CLIENT_VOID_REG_FEE:         { label: 'Void Registration Fee',            module: 'User Management', entity: 'Client Billing', verb: 'Void Reg. Fee',       category: 'action' },
   REG_FEE_INVOICE_DELETE:      { label: 'Delete Registration Fee Invoice',  module: 'User Management', entity: 'Client Billing', verb: 'Delete Reg. Fee Invoice', category: 'action' },
   REG_FEE_OVERRIDE:            { label: 'Override Registration Fee Check',  module: 'User Management', entity: 'Client Billing', verb: 'Override Reg. Fee Check', category: 'action' },
   CLIENT_RECORD_PAST_REG_FEE:  { label: 'Record Past Registration Fee',       module: 'User Management', entity: 'Client Billing', verb: 'Record Past Reg. Fee', category: 'action' },

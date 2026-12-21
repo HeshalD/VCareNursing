@@ -173,8 +173,9 @@ You'll be asked to set your own password on first login. - VCare Nursing`;
 // Idempotent: a repeat send just restates the amount while the fee is still unpaid.
 const markRegFeeInvoicedFromQuote = async ({ quoteId, clientId, pdfUrl, sentBy }) => {
   const itemRes = await db.query(
-    `SELECT amount, salesperson_id FROM quote_line_items
-     WHERE quote_id = $1 AND is_registration_fee = true LIMIT 1`,
+    // (a quotation whose fee was voided is not invoiced again by re-sending it)
+    `SELECT li.amount, li.salesperson_id FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
+     WHERE li.quote_id = $1 AND li.is_registration_fee = true AND q.reg_fee_voided_at IS NULL LIMIT 1`,
     [quoteId]
   );
   const item = itemRes.rows[0];

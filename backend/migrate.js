@@ -3096,6 +3096,40 @@ async function runMigration() {
   await db.query(`ALTER TABLE client_reg_fee_invoices ADD COLUMN IF NOT EXISTS period_start TIMESTAMP WITH TIME ZONE`);
   await db.query(`ALTER TABLE client_reg_fee_invoices ADD COLUMN IF NOT EXISTS period_end TIMESTAMP WITH TIME ZONE`);
 
+  // Voided registration fees (services/registrationFeeVoid.js). Voiding removes the fee's charge and
+  // payment from the ledger, so the full copy of what was removed lives here.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS reg_fee_voids (
+      void_id               UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+      client_id             UUID NOT NULL REFERENCES client_profiles(client_profile_id) ON DELETE CASCADE,
+      fee_state             VARCHAR(20) NOT NULL,
+      amount                NUMERIC(12,2) NOT NULL,
+      money_received        NUMERIC(12,2) NOT NULL DEFAULT 0,
+      money_action          VARCHAR(20),
+      reason                TEXT NOT NULL,
+      period_start          TIMESTAMP WITH TIME ZONE,
+      period_end            TIMESTAMP WITH TIME ZONE,
+      previous_status       VARCHAR(20),
+      new_status            VARCHAR(20),
+      refund_transaction_id UUID,
+      booking_ids           UUID[] NOT NULL DEFAULT '{}',
+      quote_ids             UUID[] NOT NULL DEFAULT '{}',
+      snapshot              JSONB NOT NULL DEFAULT '{}',
+      effects               JSONB NOT NULL DEFAULT '[]',
+      voided_by             UUID,
+      voided_by_name        VARCHAR(255),
+      created_at            TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_reg_fee_voids_client ON reg_fee_voids(client_id, created_at DESC)`);
+  await db.query(`ALTER TABLE client_reg_fee_invoices ADD COLUMN IF NOT EXISTS voided_at TIMESTAMP WITH TIME ZONE`);
+  await db.query(`ALTER TABLE client_reg_fee_invoices ADD COLUMN IF NOT EXISTS reg_fee_void_id UUID`);
+  // Ledger rows a void converted or created (wallet credit, refund). Profit & Loss skips the refund:
+  // the fee's income was already taken off, so counting it as an expense would deduct it twice.
+  await db.query(`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS reg_fee_void_id UUID`);
+  // Set when the fee this quotation billed was voided: later payments on it never settle the fee again.
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS reg_fee_voided_at TIMESTAMP WITH TIME ZONE`);
+
   // Temporary staging table for registrations awaiting OTP verification.
   // Rows are promoted to users + client_profiles on successful OTP verify, then deleted.
   await db.query(`

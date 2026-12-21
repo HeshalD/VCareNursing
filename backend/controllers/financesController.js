@@ -743,6 +743,8 @@ async function computeIncomeExpenseSeries({ periodStart, periodEndExclusive }) {
            COALESCE(SUM(amount), 0) AS amount
     FROM transactions
     WHERE created_at >= $1 AND created_at < $2 AND status = 'COMPLETED'
+      -- A voided registration fee already lost its income; its refund is not an expense on top.
+      AND NOT (category = 'CLIENT_REFUND' AND reg_fee_void_id IS NOT NULL)
     GROUP BY 1, 2
   `;
   // Sold products' cost basis: joins each PRODUCT_SALE/RENTAL_PAYMENT

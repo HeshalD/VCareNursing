@@ -822,10 +822,16 @@ const recordAllocatedPayment = async (req, res) => {
     const total_paid_so_far = parseFloat(paidCheck.rows[0].total_paid);
 
     const regFeeItemRes = await client.query(
-      `SELECT line_item_id, amount, salesperson_id FROM quote_line_items WHERE quote_id = $1 AND is_registration_fee = true LIMIT 1`,
+      `SELECT li.line_item_id, li.amount, li.salesperson_id, q.reg_fee_voided_at IS NOT NULL AS voided
+       FROM quote_line_items li JOIN quotations q ON q.quote_id = li.quote_id
+       WHERE li.quote_id = $1 AND li.is_registration_fee = true LIMIT 1`,
       [quote_id]
     );
     const regFeeItem = regFeeItemRes.rows[0] || null;
+    if (regFeeItem?.voided && parseFloat(regFeeItem.amount) - total_paid_so_far > 0.01) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ status: 'error', message: 'The registration fee on this quotation was voided. Edit the quotation to take the fee off, then record the payment.' });
+    }
     const regFeeAmount = regFeeItem ? parseFloat(regFeeItem.amount) : 0;
     const regFeeRemaining = regFeeItem ? Math.max(regFeeAmount - total_paid_so_far, 0) : 0;
     const serviceTotalRemaining = Math.max(

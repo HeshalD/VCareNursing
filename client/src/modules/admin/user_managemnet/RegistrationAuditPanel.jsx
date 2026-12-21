@@ -27,6 +27,8 @@ const SOURCE_TONE = {
   DIRECT: 'bg-emerald-50 text-emerald-700',
 };
 
+const MONEY_LABEL = { WALLET: 'moved to wallet', REFUND: 'refunded to client', NEVER_RECEIVED: 'never received, removed' };
+
 const PROBLEM_HELP = {
   PAID_NO_RECORD: 'Mark it paid with a real payment, or correct the status.',
   PAID_NOT_INVOICED: 'Invoice the fee so it appears in Total Invoiced.',
@@ -46,7 +48,7 @@ function Chip({ label, value, hint, tone = 'text-gray-900' }) {
   );
 }
 
-export default function RegistrationAuditPanel({ clientId, refreshKey }) {
+export default function RegistrationAuditPanel({ clientId, refreshKey, onLoaded }) {
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,7 +62,7 @@ export default function RegistrationAuditPanel({ clientId, refreshKey }) {
         setLoading(true);
         setError('');
         const res = await apiClient.getClientRegistrationAudit(clientId);
-        if (!cancelled) setAudit(res?.data || null);
+        if (!cancelled) { setAudit(res?.data || null); onLoaded?.(res?.data || null); }
       } catch (e) {
         if (!cancelled) setError(e?.message || 'Could not load the registration fee record.');
       } finally {
@@ -68,6 +70,7 @@ export default function RegistrationAuditPanel({ clientId, refreshKey }) {
       }
     })();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, refreshKey]);
 
   if (loading && !audit) {
@@ -80,7 +83,8 @@ export default function RegistrationAuditPanel({ clientId, refreshKey }) {
   if (error) return <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>;
   if (!audit) return null;
 
-  const { status, ledger, legacy, totals, contribution, check, history, pdf_invoices: pdfs } = audit;
+  const { status, ledger, legacy, totals, contribution, check, history, voids = [], pdf_invoices: allPdfs } = audit;
+  const pdfs = allPdfs.filter((p) => p.status !== 'VOID');
   const nothingYet = ledger.length === 0 && !legacy && !totals.waived;
 
   return (
@@ -215,6 +219,24 @@ export default function RegistrationAuditPanel({ clientId, refreshKey }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* Voided fees */}
+        {voids.length > 0 && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+            <div className="text-xs font-semibold text-gray-700">Voided fees</div>
+            <ul className="mt-1 divide-y divide-gray-200">
+              {voids.map((v) => (
+                <li key={v.id} className="py-1.5 text-xs text-gray-600">
+                  <span className="font-semibold text-gray-800">{fmtMoney(v.amount)}</span>
+                  {v.period_start ? ` · ${fmtDate(v.period_start)} – ${fmtDate(v.period_end)}` : ' · unpaid invoice'}
+                  {v.invoice_codes?.length > 0 && ` · ${v.invoice_codes.join(', ')}`}
+                  {v.money_received > 0 && ` · ${fmtMoney(v.money_received)} ${MONEY_LABEL[v.money_action] || ''}`}
+                  <div className="text-gray-500">Voided {fmtDate(v.date)} by {v.voided_by_name || 'Admin'}: {v.reason}</div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

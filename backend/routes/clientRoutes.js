@@ -11,6 +11,8 @@ const { uploadPaymentReceipt } = require('../middleware/uploadMiddleware');
 router.use(protect);
 
 // client profile endpoints
+const registrationFeeVoidController = require('../controllers/registrationFeeVoidController');
+
 router.get('/profile/user/:user_id', clientController.getClientProfileByUserId);
 router.get('/active-bookings/:client_id', clientController.getActiveBookingByClientID);
 router.get('/active-bookings', clientController.getActiveBookingByClientID);
@@ -47,6 +49,10 @@ router.get('/:client_id/wallet-pay/info', protect, requirePermission('INVOICE_PA
 router.post('/:client_id/wallet-pay/preview', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), walletPaymentController.previewWalletPay);
 router.post('/:client_id/wallet-pay', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), walletPaymentController.walletPay);
 router.get('/:client_id/financial-breakdown/:metric', protect, requirePermission('VIEW_USER_MANAGEMENT'), clientController.getClientFinancialBreakdown);
+// Void a registration fee (paid, waived, expired or unpaid)
+router.get('/:client_id/voidable-reg-fees', protect, requirePermission('CLIENT_VOID_REG_FEE'), registrationFeeVoidController.getVoidableFees);
+router.post('/:client_id/void-reg-fee/preview', protect, requirePermission('CLIENT_VOID_REG_FEE'), registrationFeeVoidController.previewVoid);
+router.post('/:client_id/void-reg-fee', protect, requirePermission('CLIENT_VOID_REG_FEE'), registrationFeeVoidController.voidFee);
 // Registration fee invoices — must stay above the generic '/:client_id' catch-all route below.
 router.get('/reg-fee-integrity', protect, requirePermission('VIEW_USER_MANAGEMENT'), clientController.getRegFeeIntegrity);
 router.get('/all-reg-fee-invoices', protect, requirePermission('VIEW_USER_MANAGEMENT'), clientController.getAllRegFeeInvoices);

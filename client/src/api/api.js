@@ -2191,6 +2191,19 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Void a registration fee (backend/services/registrationFeeVoid.js)
+  async getVoidableRegFees(clientId) {
+    return this.request(`/client/${clientId}/voidable-reg-fees`);
+  }
+
+  async previewVoidRegFee(clientId, payload) {
+    return this.request(`/client/${clientId}/void-reg-fee/preview`, { method: 'POST', body: JSON.stringify(payload) });
+  }
+
+  async voidRegFee(clientId, payload) {
+    return this.request(`/client/${clientId}/void-reg-fee`, { method: 'POST', body: JSON.stringify(payload) });
+  }
+
   async deleteRegFeeInvoice(invoiceId, reason) {
     return this.request(`/client/reg-fee-invoices/${invoiceId}`, {
       method: 'DELETE',

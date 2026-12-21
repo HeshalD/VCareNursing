@@ -228,29 +228,33 @@ async function reopenRegistrationIfUncovered(client, clientId, effects) {
       [clientId]
     );
     effects.push(`Client registration fee is no longer covered - status set back to ${next}`);
-    // The salesperson who was credited for this registration loses that credit and count.
-    const origin = (await client.query(
-      `SELECT id, salesperson_id, credited_amount, is_current FROM client_salesperson_assignments
-       WHERE client_id = $1 AND is_origin = true FOR UPDATE`, [clientId]
-    )).rows[0];
-    if (origin) {
-      await client.query(
-        `UPDATE internal_staff
-         SET registrations_total_amount = GREATEST(registrations_total_amount - $2, 0),
-             registrations_brought_count = GREATEST(registrations_brought_count - 1, 0),
-             updated_at = NOW()
-         WHERE id = $1`,
-        [origin.salesperson_id, num(origin.credited_amount)]
-      );
-      const total = (await client.query('SELECT COUNT(*)::int AS n FROM client_salesperson_assignments WHERE client_id = $1', [clientId])).rows[0].n;
-      if (total === 1) {
-        await client.query('DELETE FROM client_salesperson_assignments WHERE id = $1', [origin.id]);
-      } else {
-        // Keep the switch history; the row just stops being the credited origin.
-        await client.query('UPDATE client_salesperson_assignments SET is_origin = false, credited_amount = 0 WHERE id = $1', [origin.id]);
-      }
-      effects.push(`Salesperson registration credit of ${money(origin.credited_amount)} (and 1 registration count) deducted`);
+    await removeRegistrationCredit(client, clientId, effects);
+  }
+}
+
+// The salesperson who was credited for this registration loses that credit and count.
+async function removeRegistrationCredit(client, clientId, effects) {
+  const origin = (await client.query(
+    `SELECT id, salesperson_id, credited_amount, is_current FROM client_salesperson_assignments
+     WHERE client_id = $1 AND is_origin = true FOR UPDATE`, [clientId]
+  )).rows[0];
+  if (origin) {
+    await client.query(
+      `UPDATE internal_staff
+       SET registrations_total_amount = GREATEST(registrations_total_amount - $2, 0),
+           registrations_brought_count = GREATEST(registrations_brought_count - 1, 0),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [origin.salesperson_id, num(origin.credited_amount)]
+    );
+    const total = (await client.query('SELECT COUNT(*)::int AS n FROM client_salesperson_assignments WHERE client_id = $1', [clientId])).rows[0].n;
+    if (total === 1) {
+      await client.query('DELETE FROM client_salesperson_assignments WHERE id = $1', [origin.id]);
+    } else {
+      // Keep the switch history; the row just stops being the credited origin.
+      await client.query('UPDATE client_salesperson_assignments SET is_origin = false, credited_amount = 0 WHERE id = $1', [origin.id]);
     }
+    effects.push(`Salesperson registration credit of ${money(origin.credited_amount)} (and 1 registration count) deducted`);
   }
 }
 
@@ -1656,4 +1660,4 @@ async function getEditContext(receipt_id) {
   return ctx;
 }
 
-module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, getEditContext, PaymentEditError, restoreWalletFloor };
+module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, getEditContext, PaymentEditError, restoreWalletFloor, pairBookingWalletDraws, removeRegistrationCredit };

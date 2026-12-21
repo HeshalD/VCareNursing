@@ -17,7 +17,7 @@ const BOOKED = `EXISTS (SELECT 1 FROM bookings b WHERE b.client_id = cp.client_p
 const REG = (type) => `EXISTS (SELECT 1 FROM transactions r WHERE r.client_id = cp.client_profile_id
                           AND r.category::text = 'REGISTRATION_FEE' AND r.transaction_type = '${type}')`;
 const OD = `EXISTS (SELECT 1 FROM overdue_invoices o WHERE o.client_id = cp.client_profile_id AND o.source_type = 'REGISTRATION_FEE')`;
-const PDF = `EXISTS (SELECT 1 FROM client_reg_fee_invoices i WHERE i.client_id = cp.client_profile_id)`;
+const PDF = `EXISTS (SELECT 1 FROM client_reg_fee_invoices i WHERE i.client_id = cp.client_profile_id AND i.status <> 'VOID')`;
 
 const CHECKS = [
   {

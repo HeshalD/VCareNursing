@@ -1777,7 +1777,7 @@ async function ensureRegFeeInvoiceRecord(serviceQuoteId, { clientId, registratio
             `UPDATE client_reg_fee_invoices crfi SET status = 'PAID',
                     period_start = cp.reg_fee_paid_at, period_end = cp.reg_fee_expires_at
              FROM client_profiles cp
-             WHERE crfi.invoice_id = $1 AND cp.client_profile_id = $2 AND crfi.status <> 'PAID'`,
+             WHERE crfi.invoice_id = $1 AND cp.client_profile_id = $2 AND crfi.status NOT IN ('PAID', 'VOID')`,
             [existing.rows[0].invoice_id, clientId]
         );
         return;

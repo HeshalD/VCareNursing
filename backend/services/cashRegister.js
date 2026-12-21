@@ -419,6 +419,40 @@ async function reviewSession({ sessionId, note, actor }) {
   return await getSessionRow(sessionId);
 }
 
+async function insertClientRefundRow(client, { sessionId, clientId, value, notes, referenceNumber, pettyCashId, actor }) {
+  const c = await client.query('SELECT client_profile_id FROM client_profiles WHERE client_profile_id = $1', [clientId]);
+  if (!c.rows.length) fail(404, 'Client not found');
+  const tx = await client.query(
+    `INSERT INTO transactions
+       (client_id, category, transaction_type, amount, payment_method, bank_account_id, reference_number,
+        notes, transaction_date, status, is_manual, created_by, verified_by,
+        register_session_id, register_cashier_id, register_entry_kind)
+     VALUES ($1,'CLIENT_REFUND','DEBIT',$2,'CASH',$3,$4,$5,CURRENT_DATE,'COMPLETED',TRUE,$6,$6,$7,$6,'CLIENT_REFUND')
+     RETURNING transaction_id`,
+    [clientId, value, pettyCashId, referenceNumber || null, notes, actor.user_id, sessionId]
+  );
+  return { transaction_id: tx.rows[0].transaction_id };
+}
+
+// A cash refund paid from the open drawer as part of a larger change (voiding a registration fee).
+// Runs in the caller's transaction, with the same rules as recordCashOut.
+async function insertCashRefund(client, { sessionId, clientId, value, notes, referenceNumber = null, actor }) {
+  const pettyCashId = await getPettyCashAccountId();
+  if (!pettyCashId) fail(500, 'Petty cash account is not configured');
+  const session = (await client.query('SELECT * FROM cash_register_sessions WHERE session_id = $1 FOR UPDATE', [sessionId])).rows[0];
+  if (!session || session.status !== 'OPEN') fail(409, 'This register day is closed');
+  const totals = await getSessionTotals(session, client);
+  if (value > totals.expected_cash + 0.005) {
+    fail(400, `Only ${totals.expected_cash.toFixed(2)} of cash is in the drawer - cannot pay out ${value.toFixed(2)}.`);
+  }
+  const row = await insertClientRefundRow(client, { sessionId, clientId, value, notes, referenceNumber, pettyCashId, actor });
+  await recordEvent(client, {
+    sessionId, type: 'CASH_OUT', actor,
+    details: { kind: 'CLIENT_REFUND', amount: value, paid_to: null, client_id: clientId, bank_account_id: null, notes, transaction_id: row.transaction_id },
+  });
+  return row;
+}
+
 // ─── Cash out ────────────────────────────────────────────────────────────────────────
 // Money leaving the drawer. All three kinds are CASH rows on the Petty Cash account (the
 // physical cash pot), stamped to the session so they reduce the expected cash.
@@ -469,18 +503,7 @@ async function recordCashOut({ sessionId, kind, amount, paidTo, clientId, bankAc
       );
       result = { transaction_id: tx.rows[0].transaction_id };
     } else if (kind === 'CLIENT_REFUND') {
-      const c = await client.query('SELECT client_profile_id FROM client_profiles WHERE client_profile_id = $1', [clientId]);
-      if (!c.rows.length) fail(404, 'Client not found');
-      const tx = await client.query(
-        `INSERT INTO transactions
-           (client_id, category, transaction_type, amount, payment_method, bank_account_id, reference_number,
-            notes, transaction_date, status, is_manual, created_by, verified_by,
-            register_session_id, register_cashier_id, register_entry_kind)
-         VALUES ($1,'CLIENT_REFUND','DEBIT',$2,'CASH',$3,$4,$5,CURRENT_DATE,'COMPLETED',TRUE,$6,$6,$7,$6,'CLIENT_REFUND')
-         RETURNING transaction_id`,
-        [clientId, value, pettyCashId, referenceNumber || null, cleanNotes, actor.user_id, sessionId]
-      );
-      result = { transaction_id: tx.rows[0].transaction_id };
+      result = await insertClientRefundRow(client, { sessionId, clientId, value, notes: cleanNotes, referenceNumber, pettyCashId, actor });
     } else {
       const dest = await client.query('SELECT account_id, account_nickname, is_active, is_petty_cash FROM bank_accounts WHERE account_id = $1', [bankAccountId]);
       const bank = dest.rows[0];
@@ -602,6 +625,7 @@ module.exports = {
   CASH_OUT_KINDS,
   getSessionRow,
   getOpenSession,
+  insertCashRefund,
   getSessionTotals,
   getSessionEntries,
   describeSession,

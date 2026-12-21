@@ -52,7 +52,7 @@ const SOURCE_LABEL = {
 };
 
 async function getClientRegistrationAudit(clientId) {
-  const [profileRes, txRes, invoiceRes, overdueRes, historyRes, outstanding] = await Promise.all([
+  const [profileRes, txRes, invoiceRes, overdueRes, historyRes, outstanding, voidRes] = await Promise.all([
     db.query(
       `SELECT client_profile_id, client_code, reg_fee_status, reg_fee_amount, reg_fee_invoiced_at,
               reg_fee_paid_at, reg_fee_expires_at, is_registration_fee_paid, import_batch_id, created_at, reg_fee_pre_system
@@ -98,6 +98,13 @@ async function getClientRegistrationAudit(clientId) {
       [clientId]
     ),
     queryRegistrationOutstanding(clientId),
+    db.query(
+      `SELECT v.void_id AS id, v.fee_state, v.amount, v.money_received, v.money_action, v.reason, v.period_start, v.period_end,
+              v.new_status, v.voided_by_name, v.created_at AS date,
+              ARRAY(SELECT i.invoice_code FROM client_reg_fee_invoices i WHERE i.reg_fee_void_id = v.void_id) AS invoice_codes
+       FROM reg_fee_voids v WHERE v.client_id = $1 ORDER BY v.created_at DESC`,
+      [clientId]
+    ),
   ]);
 
   const profile = profileRes.rows[0];
@@ -236,6 +243,7 @@ async function getClientRegistrationAudit(clientId) {
     totals: { invoiced: invoicedTotal, paid: paidTotal, paid_cash: paidCash, paid_wallet: paidWallet, waived, owed, overpaid },
     contribution,
     check: { balanced: problems.length === 0, problems },
+    voids: voidRes.rows.map((v) => ({ ...v, amount: num(v.amount), money_received: num(v.money_received) })),
     history: historyRes.rows.map((h) => ({ date: h.created_at, action: h.action_type, by: h.actor_name, role: h.actor_role, details: h.details })),
   };
 }

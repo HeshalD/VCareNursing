@@ -166,7 +166,7 @@ exports.listInvoices = async (req, res) => {
             ),
             db.query(
                 `SELECT invoice_id AS id, invoice_code, amount, status, created_at
-                 FROM client_reg_fee_invoices WHERE client_id = $1 ORDER BY created_at DESC`,
+                 FROM client_reg_fee_invoices WHERE client_id = $1 AND status <> 'VOID' ORDER BY created_at DESC`,
                 [clientId]
             ),
         ]);
@@ -220,7 +220,7 @@ exports.getInvoicePdf = async (req, res) => {
             pdfUrl = inv?.pdf_url;
             filename = `${own.rows[0].invoice_code || 'Invoice'}.pdf`;
         } else if (kind === 'REG_FEE') {
-            const own = await db.query('SELECT invoice_code, pdf_url FROM client_reg_fee_invoices WHERE invoice_id = $1 AND client_id = $2', [id, clientId]);
+            const own = await db.query('SELECT invoice_code, pdf_url FROM client_reg_fee_invoices WHERE invoice_id = $1 AND client_id = $2 AND status <> \'VOID\'', [id, clientId]);
             if (!own.rows.length) return res.status(404).json({ message: 'Invoice not found.' });
             pdfUrl = own.rows[0].pdf_url;
             filename = `${own.rows[0].invoice_code || 'Invoice'}.pdf`;

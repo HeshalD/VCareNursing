@@ -1119,7 +1119,7 @@ const convertToBookingInternal = async (req, res) => {
                 reference: quoteData.estimate_number || bookingQuoteId,
                 verified_by: req.user?.user_id || null,
             });
-            const feeCovered = regFee.settled || (!regFee.charged && regFee.paidOnQuote <= 0.005);
+            const feeCovered = regFee.settled || (!regFee.voided && !regFee.charged && regFee.paidOnQuote <= 0.005);
             if (feeCovered) {
                 await client.query(
                     `UPDATE patient_profiles SET is_registration_fee_paid = TRUE WHERE patient_id = $1`,

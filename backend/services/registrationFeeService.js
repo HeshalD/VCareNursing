@@ -41,6 +41,10 @@ async function chargeRegistrationFeeForBooking(client, {
   const result = { charged: false, fee, paidOnQuote: 0, drawnFromWallet: 0, outstanding: 0, settled: false };
   if (fee <= 0) return result;
 
+  // The fee on this quotation was voided: the booking is not charged for it.
+  const voided = await client.query(`SELECT reg_fee_voided_at FROM quotations WHERE quote_id = $1`, [quote_id]);
+  if (voided.rows[0]?.reg_fee_voided_at) return { ...result, voided: true };
+
   const profileRes = await client.query(
     `SELECT reg_fee_status FROM client_profiles WHERE client_profile_id = $1 FOR UPDATE`,
     [client_id]

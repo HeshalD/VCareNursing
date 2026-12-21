@@ -40,7 +40,7 @@ async function ensureRegFeeInvoiceDocs({ clientId = null, limit = 25 } = {}) {
                      WHERE t.client_id = cp.client_profile_id AND t.category::text = 'REGISTRATION_FEE'
                        AND t.transaction_type = 'DEBIT' ORDER BY created_at LIMIT 1) d ON true
        WHERE ($1::uuid IS NULL OR cp.client_profile_id = $1::uuid)
-         AND NOT EXISTS (SELECT 1 FROM client_reg_fee_invoices i WHERE i.client_id = cp.client_profile_id)
+         AND NOT EXISTS (SELECT 1 FROM client_reg_fee_invoices i WHERE i.client_id = cp.client_profile_id AND i.status <> 'VOID')
        ORDER BY d.created_at
        LIMIT $2`,
       [clientId, limit]
@@ -75,7 +75,7 @@ async function ensureRegFeeInvoiceDocs({ clientId = null, limit = 25 } = {}) {
         try {
           await tx.query('BEGIN');
           // Re-check inside the transaction so two sweeps can never both insert.
-          const exists = await tx.query(`SELECT 1 FROM client_reg_fee_invoices WHERE client_id = $1 LIMIT 1`, [c.client_id]);
+          const exists = await tx.query(`SELECT 1 FROM client_reg_fee_invoices WHERE client_id = $1 AND status <> 'VOID' LIMIT 1`, [c.client_id]);
           if (exists.rows.length === 0) {
             if (fullyPaid) {
               await tx.query(
