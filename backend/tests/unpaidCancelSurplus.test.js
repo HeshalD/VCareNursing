@@ -104,3 +104,17 @@ test('no tracking row at all: the payment is left alone', async () => {
   assert.equal(await releaseClosedBookingSurplus(c, b.booking_id), 0);
   assert.equal(await wallet(), 0);
 });
+
+test('a released surplus pays what the same client owes on another open booking', async () => {
+  const r = await c.query(
+    `SELECT booking_id FROM bookings b WHERE booking_id <> $1 AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.booking_id = b.booking_id) LIMIT 1`, [b.booking_id]);
+  const other = r.rows[0].booking_id;
+  await setup({ days: 2, paid: 3 * RATE, status: 'COMPLETED' });
+  await c.query(`UPDATE bookings SET client_id = $2, status = 'ACTIVE' WHERE booking_id = $1`, [other, b.client_id]);
+  await c.query(`INSERT INTO transactions (client_id, booking_id, category, transaction_type, amount, status, notes)
+                 VALUES ($1, $2, 'SERVICE_INVOICE', 'DEBIT', $3, 'COMPLETED', 'owed')`, [b.client_id, other, RATE]);
+  const { releaseClosedBookingSurplus } = require('../services/bookingSurplus');
+  assert.equal(await releaseClosedBookingSurplus(c, b.booking_id), RATE);
+  assert.equal(await bookingOwingNow(c, other), 0);
+  assert.equal(await wallet(), 0);
+});

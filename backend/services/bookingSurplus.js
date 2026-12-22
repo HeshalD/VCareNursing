@@ -115,8 +115,24 @@ const releaseClosedBookingSurplus = async (client, booking_id, { anyStatus = fal
       [booking_id]
     );
     await reconcileBookingDays(client, booking_id);
+    await applyWalletToOpenBookings(client, booking.client_id);
   }
   return released;
+};
+
+// Money just put in the wallet should pay what the client's open bookings already owe, as every other
+// wallet credit does (settleBookingOutstandingFromWallet). Without it the client reads as owing the
+// full amount while holding the cash in the wallet (CL-03372: overdue 14,500 vs statement 10,000).
+const applyWalletToOpenBookings = async (client, client_id) => {
+  // Required lazily: walletService requires bookingSettlement, which requires this module.
+  const { settleBookingOutstandingFromWallet } = require('./walletService');
+  const open = await client.query(
+    `SELECT booking_id FROM bookings
+     WHERE client_id = $1 AND status IN ('ACTIVE', 'OVERDUE', 'PAUSED', 'SCHEDULED')
+     ORDER BY created_at`,
+    [client_id]
+  );
+  for (const b of open.rows) await settleBookingOutstandingFromWallet(client, { booking_id: b.booking_id, client_id });
 };
 
 // True when part of this payment row was moved to the wallet, so editing or deleting the
