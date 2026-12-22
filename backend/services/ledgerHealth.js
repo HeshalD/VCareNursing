@@ -386,7 +386,41 @@ const clientBreakdownCheck = {
   },
 };
 
-const ALL_CHECKS = [...CHECKS, ...registrationFeeChecks, clientBreakdownCheck];
+// Money left on a booking with nothing left to settle (CL-03372: a day cancelled "unpaid" while the
+// booking's cash had covered it). A closed booking should hold none (it goes back to the wallet at
+// completion); an open one may legitimately hold a prepayment, which is its wallet earmark.
+const strandedSurplusCheck = {
+  key: 'booking_stranded_surplus', group: 'Bookings', severity: 'WARNING',
+  title: 'Booking holds money nobody can use',
+  help: 'A booking has been paid more than it was charged and the extra is not a prepayment, so it offsets nothing and the client reads as owing money they already paid. Release it to the wallet.',
+  run: async () => {
+    const { getBookingSurplus } = require('./bookingSurplus');
+    const bookings = await q(`
+      SELECT b.booking_id, b.booking_code, b.status, b.client_id, COALESCE(b.wallet_earmarked, 0) AS earmark
+      FROM bookings b WHERE EXISTS (SELECT 1 FROM transactions t WHERE t.booking_id = b.booking_id)`);
+    const client = await db.pool.connect();
+    const rows = [];
+    try {
+      await client.query('BEGIN READ ONLY');
+      for (const b of bookings) {
+        const surplus = await getBookingSurplus(client, b.booking_id);
+        const closed = ['COMPLETED', 'TERMINATED', 'CANCELLED'].includes(b.status);
+        const stranded = closed ? surplus : surplus - parseFloat(b.earmark);
+        if (stranded > 0.005) {
+          rows.push({ entity_type: 'BOOKING', entity_id: b.booking_id, entity_label: b.booking_code, client_id: b.client_id, booking_id: b.booking_id,
+            amount: stranded, link_path: bookingPath(b.booking_id),
+            detail: `${b.booking_code} (${b.status}) holds ${rs(stranded)} more than it was charged, with no unpaid day left to settle. Move it to the client's wallet.` });
+        }
+      }
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+    return rows;
+  },
+};
+
+const ALL_CHECKS = [...CHECKS, ...registrationFeeChecks, clientBreakdownCheck, strandedSurplusCheck];
 
 // ─── Running and recording ───────────────────────────────────────────────────
 

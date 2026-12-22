@@ -1,7 +1,7 @@
 // Voiding a client's registration fee (permission CLIENT_VOID_REG_FEE). Rules: services/registrationFeeVoid.js
 const db = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
-const { listFees, voidRegistrationFee } = require('../services/registrationFeeVoid');
+const { listFees, voidRegistrationFee, voidDuplicateInvoice } = require('../services/registrationFeeVoid');
 
 const getActor = async (req) => {
   const r = await db.query(`SELECT COALESCE((SELECT full_name FROM staff_profiles WHERE user_id = $1 LIMIT 1),
@@ -34,6 +34,11 @@ const argsFrom = (req, actor) => ({
   actor,
 });
 
+// scope 'INVOICE' voids one duplicate invoice document; otherwise the whole fee.
+const run = (req, args, dryRun) => (req.body.scope === 'INVOICE'
+  ? voidDuplicateInvoice({ clientId: args.clientId, invoiceId: req.body.invoice_id, reason: args.reason, actor: args.actor, dryRun })
+  : voidRegistrationFee({ ...args, dryRun }));
+
 /** @route GET /api/client/:client_id/voidable-reg-fees */
 exports.getVoidableFees = async (req, res) => {
   try {
@@ -47,7 +52,7 @@ exports.previewVoid = async (req, res) => {
     const args = argsFrom(req, await getActor(req));
     // The preview is shown before the reason is typed.
     const reason = String(args.reason || '').trim().length >= 5 ? args.reason : 'Preview only';
-    const data = await voidRegistrationFee({ ...args, reason, dryRun: true });
+    const data = await run(req, { ...args, reason }, true);
     res.status(200).json({ status: 'success', data });
   } catch (err) { sendError(res, err, 'preview the void'); }
 };
@@ -57,12 +62,12 @@ exports.voidFee = async (req, res) => {
   try {
     const actor = await getActor(req);
     const args = argsFrom(req, actor);
-    const data = await voidRegistrationFee(args);
+    const data = await run(req, args, false);
     logActivity({
       actorUserId: actor.user_id, actorName: actor.name, actorRole: actor.role,
       actionType: 'REG_FEE_VOIDED', entityType: 'CLIENT', entityId: String(args.clientId),
       details: {
-        void_id: data.void_id, amount: data.amount, invoice_codes: data.invoice_codes, money_action: data.money_action,
+        void_id: data.void_id, scope: data.scope || 'FEE', amount: data.amount, invoice_codes: data.invoice_codes, money_action: data.money_action,
         previous_status: data.previous_status, new_status: data.new_status, reason: String(args.reason).trim(),
       },
     }).catch((e) => console.error('Activity log failed (void reg fee):', e.message));

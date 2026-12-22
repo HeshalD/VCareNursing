@@ -12,7 +12,7 @@ const { dayCorrectionJoin, dayCorrectionColumns } = require('../utils/editedAmou
 const { sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendStaffNewAssignment, sendClientStaffSwapped, sendClientWelcomeNew, sendCandidateProfile } = require('../utils/metaWhatsapp');
 const { sendSms } = require('../utils/sms');
 const { reconcileBookingDays, releaseDay, paidOnDay } = require('../services/dayAllocation');
-const { createServiceInvoice, calculateShiftSlotCharge, checkAndFlagBookingOverdue, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice } = require('../services/billingService');
+const { createServiceInvoice, calculateShiftSlotCharge, checkAndFlagBookingOverdue, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice, isDayReallyUnpaid, releaseCancelledDaySurplus } = require('../services/billingService');
 const {
     getBookingFinancialTotals,
     getBookingSettlementSnapshot,
@@ -5277,6 +5277,7 @@ const reverseDaysAfterAssignmentEnd = async (client, {
         // Which days were actually paid is decided before anything is reversed, from a fresh allocation.
         await reconcileBookingDays(client, booking_id);
         const paidBefore = new Map();
+        let cancelledUnpaidTotal = 0;
         for (const inv of invRes.rows) {
             if (inv.status === 'INVOICED') paidBefore.set(inv.daily_invoice_id, await paidOnDay(client, inv.daily_invoice_id));
         }
@@ -5294,7 +5295,12 @@ const reverseDaysAfterAssignmentEnd = async (client, {
             }
             const amount = Number(inv.amount || 0);
             // A day the client never paid is cancelled with no charge — there is nothing to refund.
-            const unpaid = amount > 0.005 && (paidBefore.get(inv.daily_invoice_id) || 0) <= 0.005;
+            // ...and only if the booking really owes for it: cash sitting elsewhere on the booking means
+            // the day was paid in practice (isDayReallyUnpaid).
+            const unpaid = await isDayReallyUnpaid(client, {
+                booking_id, amount, allocatedUnpaid: amount > 0.005 && (paidBefore.get(inv.daily_invoice_id) || 0) <= 0.005,
+            });
+            if (unpaid) cancelledUnpaidTotal += amount;
             const reversalTransactionId = unpaid
                 ? await cancelUnpaidServiceInvoice(client, {
                     booking_id, client_id, amount, serviceDate: inv.service_date, reason: pauseReason,
@@ -5316,6 +5322,7 @@ const reverseDaysAfterAssignmentEnd = async (client, {
             invoices.push({ service_date: inv.service_date, action: unpaid ? 'CANCELLED_UNPAID' : 'REFUNDED', amount });
         }
         await reconcileBookingDays(client, booking_id);
+        await releaseCancelledDaySurplus(client, booking_id, cancelledUnpaidTotal);
     }
 
     return { salaries, invoices };

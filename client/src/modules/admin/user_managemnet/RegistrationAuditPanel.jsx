@@ -27,7 +27,7 @@ const SOURCE_TONE = {
   DIRECT: 'bg-emerald-50 text-emerald-700',
 };
 
-const MONEY_LABEL = { WALLET: 'moved to wallet', REFUND: 'refunded to client', NEVER_RECEIVED: 'never received, removed' };
+const MONEY_LABEL = { DUPLICATE_INVOICE: 'duplicate invoice only, the fee stays', WALLET: 'moved to wallet', REFUND: 'refunded to client', NEVER_RECEIVED: 'never received, removed' };
 
 const PROBLEM_HELP = {
   PAID_NO_RECORD: 'Mark it paid with a real payment, or correct the status.',
@@ -232,7 +232,7 @@ export default function RegistrationAuditPanel({ clientId, refreshKey, onLoaded 
                   <span className="font-semibold text-gray-800">{fmtMoney(v.amount)}</span>
                   {v.period_start ? ` · ${fmtDate(v.period_start)} – ${fmtDate(v.period_end)}` : ' · unpaid invoice'}
                   {v.invoice_codes?.length > 0 && ` · ${v.invoice_codes.join(', ')}`}
-                  {v.money_received > 0 && ` · ${fmtMoney(v.money_received)} ${MONEY_LABEL[v.money_action] || ''}`}
+                  {v.money_action === 'DUPLICATE_INVOICE' ? ` · ${MONEY_LABEL.DUPLICATE_INVOICE}` : v.money_received > 0 && ` · ${fmtMoney(v.money_received)} ${MONEY_LABEL[v.money_action] || ''}`}
                   <div className="text-gray-500">Voided {fmtDate(v.date)} by {v.voided_by_name || 'Admin'}: {v.reason}</div>
                 </li>
               ))}

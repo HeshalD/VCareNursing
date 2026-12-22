@@ -145,22 +145,28 @@ async function loadClientFees(client, clientId, { lock = false } = {}) {
   return { profile, fees: buildFees({ profile, invoices, txs }) };
 }
 
-// Payments of a fee that a client receipt was issued for: removing them would leave the receipt
-// claiming money that is not in the ledger.
-async function creditsWithReceipt(client, clientId, credits) {
-  const linked = credits.filter((t) => t.payment_tracking_id);
-  const others = credits.filter((t) => !t.payment_tracking_id);
-  if (others.length === 0) return linked;
-  const found = (await client.query(
-    `SELECT DISTINCT t.transaction_id FROM transactions t
-     JOIN payment_receipts r ON r.client_id = t.client_id AND r.voided_at IS NULL
-      AND r.total_amount >= t.amount - 0.005
-      AND ABS(EXTRACT(EPOCH FROM (r.payment_date - t.created_at))) <= 120
-     WHERE t.client_id = $1 AND t.transaction_id = ANY($2::uuid[])`,
-    [clientId, others.map((t) => t.transaction_id)]
-  )).rows.map((r) => r.transaction_id);
-  return [...linked, ...others.filter((t) => found.includes(t.transaction_id))];
+// The live client receipts issued for these payments. A receipt is a printed promise that the money
+// was received, so "never received" has to void it, and a receipt that ALSO covers other charges
+// (a quotation payment often pays the fee and the service charges on one receipt) cannot be voided
+// for the fee alone: the rest of it was received.
+async function receiptsFor(client, clientId, credits) {
+  if (credits.length === 0) return { receipts: [], feeOnly: true, paymentIds: [] };
+  const paymentIds = [...new Set(credits.map((t) => t.payment_tracking_id).filter(Boolean))];
+  const receipts = (await client.query(
+    `SELECT DISTINCT r.receipt_id, r.receipt_code, r.total_amount, r.source_type, r.source_id
+     FROM payment_receipts r
+     WHERE r.client_id = $1 AND r.voided_at IS NULL
+       AND ((r.source_type = 'QUOTE_PAYMENT' AND r.source_id = ANY($2::uuid[]))
+         OR EXISTS (SELECT 1 FROM transactions t
+                    WHERE t.transaction_id = ANY($3::uuid[]) AND r.total_amount >= t.amount - 0.005
+                      AND ABS(EXTRACT(EPOCH FROM (r.payment_date - t.created_at))) <= 120))`,
+    [clientId, paymentIds, credits.map((t) => t.transaction_id)]
+  )).rows;
+  const received = sum(credits);
+  return { receipts, paymentIds, feeOnly: receipts.every((r) => num(r.total_amount) <= received + 0.005) };
 }
+
+const receiptNote = (r) => `${r.receipts.map((x) => `${x.receipt_code} (${rs(x.total_amount)})`).join(', ')} also covers other charges that were received, so it cannot be voided for the fee alone. Choose Move to wallet or Refunded, or delete that payment from Client Payments to reverse everything on it.`;
 
 // What the admin saw; the void is refused if it no longer matches.
 const fingerprint = (fee) => [
@@ -173,7 +179,7 @@ async function listFees(clientId, runner = db) {
   const { fees } = await loadClientFees(runner, clientId);
   const out = [];
   for (const f of [...fees].reverse()) {
-    const receipted = await creditsWithReceipt(runner, clientId, f.cashCredits);
+    const rc = await receiptsFor(runner, clientId, f.cashCredits);
     out.push({
       key: f.key,
       fingerprint: fingerprint(f),
@@ -184,7 +190,10 @@ async function listFees(clientId, runner = db) {
       invoice_codes: f.invoices.map((i) => i.invoice_code),
       paid_cash: sum(f.cashCredits),
       paid_wallet: sum(f.walletCredits),
-      can_be_never_received: f.cashCredits.length > 0 && receipted.length === 0,
+      can_be_never_received: f.cashCredits.length > 0 && rc.feeOnly,
+      never_received_note: f.cashCredits.length > 0 && !rc.feeOnly ? receiptNote(rc) : null,
+      receipts: rc.receipts.map((x) => x.receipt_code),
+      invoices: f.invoices.map((i) => ({ invoice_id: i.invoice_id, invoice_code: i.invoice_code, status: i.status, amount: money(i.amount) })),
     });
   }
   return out;
@@ -283,6 +292,7 @@ async function voidFeeInTransaction(client, { clientId, feeKey, feeFingerprint =
   const cash = sum(fee.cashCredits);
   const fromWallet = sum(fee.walletCredits);
   let action = null;
+  let receiptInfo = { receipts: [], paymentIds: [] };
 
   if (cash > 0) {
     if (!MONEY_ACTIONS.includes(moneyAction)) fail(400, 'Choose what happens to the money the client paid.');
@@ -290,8 +300,9 @@ async function voidFeeInTransaction(client, { clientId, feeKey, feeFingerprint =
     if (action === 'REFUND' && !REFUND_METHODS.includes(refund?.payment_method)) {
       fail(400, `Choose how the refund is paid (${REFUND_METHODS.join(', ')}).`);
     }
-    if (action === 'NEVER_RECEIVED' && (await creditsWithReceipt(client, clientId, fee.cashCredits)).length > 0) {
-      fail(409, 'A receipt was issued for this payment, so it cannot be voided as "never received". Delete the payment from Client Payments instead.');
+    if (action === 'NEVER_RECEIVED') {
+      receiptInfo = await receiptsFor(client, clientId, fee.cashCredits);
+      if (!receiptInfo.feeOnly) fail(409, receiptNote(receiptInfo));
     }
     for (const t of fee.cashCredits) {
       if (await hasReleasedSurplus(client, t.transaction_id)) {
@@ -388,6 +399,25 @@ async function voidFeeInTransaction(client, { clientId, feeKey, feeFingerprint =
     }
     if (action === 'NEVER_RECEIVED') {
       effects.push(`Payment of ${rs(cash)} removed (never received)`);
+      if (receiptInfo.receipts.length) {
+        await client.query(
+          `UPDATE payment_receipts SET voided_at = NOW(), voided_by = $2, void_reason = $3 WHERE receipt_id = ANY($1::uuid[])`,
+          [receiptInfo.receipts.map((r) => r.receipt_id), actor.user_id, `Registration fee voided as never received: ${why}`]
+        );
+        snapshot.receipts = receiptInfo.receipts;
+        effects.push(`Receipt ${receiptInfo.receipts.map((r) => r.receipt_code).join(', ')} voided`);
+      }
+      // The quotation payment record of a fee-only payment goes too, once nothing else points at it.
+      for (const pid of receiptInfo.paymentIds) {
+        const used = (await client.query(
+          `SELECT (SELECT COUNT(*) FROM transactions WHERE payment_tracking_id = $1)
+                + (SELECT COUNT(*) FROM booking_payment_tracking WHERE payment_tracking_id = $1) AS n`, [pid]
+        )).rows[0].n;
+        if (Number(used) === 0) {
+          const row = (await client.query('DELETE FROM payment_tracking WHERE payment_id = $1 RETURNING *', [pid])).rows[0];
+          if (row) (snapshot.payment_tracking = snapshot.payment_tracking || []).push(row);
+        }
+      }
     } else if (action === 'WALLET') {
       walletDelta += cash;
       effects.push(`${rs(cash)} moved to the client's wallet`);
@@ -493,6 +523,83 @@ async function voidFeeInTransaction(client, { clientId, feeKey, feeFingerprint =
   };
 }
 
+// ─── One duplicate invoice ───────────────────────────────────────────────────────────
+// A fee can end up with two invoice DOCUMENTS (a quotation payment and the invoice sweep both made
+// one, CL-05844), and sometimes a second CHARGE on the ledger. Voiding the whole fee would take the
+// money away too, so this voids just the one invoice: the fee, its payment and the client's status
+// stay. A second charge with nothing paid against it is removed so it stops showing as owed.
+async function voidDuplicateInvoiceInTransaction(client, { clientId, invoiceId, reason, actor }) {
+  const why = String(reason || '').trim();
+  if (why.length < 5) fail(400, 'A reason (at least 5 characters) is required to void an invoice.');
+  const { profile, fees } = await loadClientFees(client, clientId, { lock: true });
+  const fee = fees.find((f) => f.invoices.some((i) => i.invoice_id === invoiceId));
+  if (!fee) fail(404, 'That invoice is not part of a live registration fee.');
+  if (fee.invoices.length < 2) fail(409, 'This is the only invoice of its fee. Void the whole fee instead.');
+  const inv = fee.invoices.find((i) => i.invoice_id === invoiceId);
+
+  const effects = [`Invoice ${inv.invoice_code} marked Void. The fee and its payment are not touched`];
+  const warnings = [];
+  const overdue = (await client.query(
+    `SELECT * FROM overdue_invoices WHERE client_id = $1 AND source_type = 'REGISTRATION_FEE'
+       AND (source_id = $2 OR invoice_code = $3) FOR UPDATE`, [clientId, invoiceId, inv.invoice_code]
+  )).rows;
+
+  // A fee is charged once. Keep the charge on a booking, else the first one.
+  const keep = fee.charges.find((t) => t.booking_id) || fee.charges[0];
+  const extras = fee.charges.filter((t) => t !== keep);
+  const removed = [];
+  if (extras.length) {
+    const paid = sum(fee.cashCredits) + sum(fee.walletCredits);
+    if (paid > sum(fee.charges) - sum(extras) + 0.005) {
+      warnings.push(`The fee is charged ${fee.charges.length} times and paid more than once. Void the whole fee to deal with the money.`);
+    } else {
+      for (const t of extras) {
+        if (t.booking_id) { warnings.push('A second charge sits on a booking, so it was kept. Void the whole fee to remove it.'); continue; }
+        removed.push(t);
+      }
+      if (removed.length) {
+        await client.query('DELETE FROM transactions WHERE transaction_id = ANY($1::uuid[])', [removed.map((t) => t.transaction_id)]);
+        effects.push(`Second charge of ${rs(sum(removed))} removed`);
+      }
+    }
+  }
+
+  const voidId = (await client.query(
+    `INSERT INTO reg_fee_voids (client_id, fee_state, amount, money_received, money_action, reason, period_start, period_end,
+                                previous_status, new_status, voided_by, voided_by_name, snapshot, effects)
+     VALUES ($1, $2, $3, 0, 'DUPLICATE_INVOICE', $4, $5, $6, $7, $7, $8, $9, $10, $11) RETURNING void_id`,
+    [clientId, fee.state, money(inv.amount), why, fee.start ? new Date(fee.start) : null,
+      fee.end && Number.isFinite(fee.end) ? new Date(fee.end) : null, profile.reg_fee_status, actor.user_id, actor.name,
+      JSON.stringify({ invoices: [inv], overdue_invoices: overdue, transactions: removed }), JSON.stringify(effects)]
+  )).rows[0].void_id;
+  if (overdue.length) await client.query('DELETE FROM overdue_invoices WHERE overdue_invoice_id = ANY($1::uuid[])', [overdue.map((o) => o.overdue_invoice_id)]);
+  await client.query(
+    `UPDATE client_reg_fee_invoices SET status = 'VOID', voided_at = NOW(), reg_fee_void_id = $2 WHERE invoice_id = $1`, [invoiceId, voidId]
+  );
+
+  const walletNow = money(profile.wallet_balance);
+  return {
+    void_id: voidId, scope: 'INVOICE', fee_state: fee.state, amount: money(inv.amount), money_action: null,
+    previous_status: profile.reg_fee_status, new_status: profile.reg_fee_status,
+    wallet_before: walletNow, wallet_after: walletNow, invoice_codes: [inv.invoice_code], effects, warnings,
+  };
+}
+
+async function voidDuplicateInvoice({ dryRun = false, ...args }) {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await voidDuplicateInvoiceInTransaction(client, args);
+    await client.query(dryRun ? 'ROLLBACK' : 'COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 /** Voids the fee; with dryRun, works out the same result and rolls it back. */
 async function voidRegistrationFee({ dryRun = false, ...args }) {
   const client = await db.pool.connect();
@@ -509,4 +616,4 @@ async function voidRegistrationFee({ dryRun = false, ...args }) {
   }
 }
 
-module.exports = { listFees, voidRegistrationFee, voidFeeInTransaction, buildFees, statusFromFees, RegFeeVoidError };
+module.exports = { listFees, voidRegistrationFee, voidFeeInTransaction, voidDuplicateInvoice, voidDuplicateInvoiceInTransaction, buildFees, statusFromFees, RegFeeVoidError };

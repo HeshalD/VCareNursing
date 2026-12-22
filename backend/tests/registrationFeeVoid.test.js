@@ -5,7 +5,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') }
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../config/db');
-const { buildFees, statusFromFees, voidFeeInTransaction } = require('../services/registrationFeeVoid');
+const { buildFees, statusFromFees, voidFeeInTransaction, voidDuplicateInvoiceInTransaction } = require('../services/registrationFeeVoid');
 const { computeRegFeeSplit } = require('../services/registrationFeeSplit');
 const { chargeRegistrationFeeForBooking, recordRegFeeInvoiceDebit } = require('../services/registrationFeeService');
 const { expireDueMemberships } = require('../cron/regFeeExpiry');
@@ -141,16 +141,33 @@ test('never received: payment removed, but refused when a receipt exists', async
   const p = await profile();
   assert.deepEqual([p.status, p.wallet], ['PENDING', 0]);
 
-  await c.query('ROLLBACK');
-  await begin({ status: 'PAID', paid: ago(20) });
-  const id = await tx('CREDIT', { at: ago(20), method: 'BANK_TRANSFER' });
-  const pt = (await c.query(`SELECT payment_id FROM payment_tracking p WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.payment_tracking_id = p.payment_id AND t.category = 'REGISTRATION_FEE') LIMIT 1`)).rows[0];
-  await c.query(`UPDATE transactions SET payment_tracking_id = $2 WHERE transaction_id = $1`, [id, pt.payment_id]);
-  const [fee2] = await fees();
-  await refused(() => voidIt(fee2.key, { moneyAction: 'NEVER_RECEIVED' }), 409);
-  // The payment link is dropped only when another ledger row already uses it.
-  await voidIt(fee2.key, { moneyAction: 'WALLET' });
-  assert.equal((await profile()).wallet, 10000);
+  // A receipt that also covers other charges blocks it; a fee-only receipt is voided with the payment.
+  const receipt = async (total, pt) => (await c.query(
+    `INSERT INTO payment_receipts (client_id, source_type, source_id, total_amount, line_items, whatsapp_sent, payment_date)
+     VALUES ($1, 'QUOTE_PAYMENT', $2, $3, '[]', false, $4) RETURNING receipt_id`, [b.client_id, pt, total, ago(20)])).rows[0].receipt_id;
+  for (const total of [23500, 10000]) {
+    await c.query('ROLLBACK');
+    await begin({ status: 'PAID', paid: ago(20) });
+    const q = (await c.query(`SELECT quote_id FROM quotations LIMIT 1`)).rows[0].quote_id;
+    const pt = (await c.query(
+      `INSERT INTO payment_tracking (quote_id, client_id, amount_received, payment_method, status, payment_date)
+       VALUES ($1, $2, 10000, 'BANK_TRANSFER', 'VERIFIED', $3) RETURNING payment_id`, [q, b.client_id, ago(20)])).rows[0].payment_id;
+    const id = await tx('CREDIT', { at: ago(20), method: 'BANK_TRANSFER' });
+    await c.query(`UPDATE transactions SET payment_tracking_id = $2 WHERE transaction_id = $1`, [id, pt]);
+    const rid = await receipt(total, pt);
+    const [fee2] = await fees();
+    if (total > 10000) {
+      await refused(() => voidIt(fee2.key, { moneyAction: 'NEVER_RECEIVED' }), 409);
+      await voidIt(fee2.key, { moneyAction: 'WALLET' });
+      assert.equal((await profile()).wallet, 10000);
+    } else {
+      const r = await voidIt(fee2.key, { moneyAction: 'NEVER_RECEIVED' });
+      assert.ok(r.effects.some((e) => e.startsWith('Receipt')));
+      assert.ok((await c.query('SELECT voided_at FROM payment_receipts WHERE receipt_id = $1', [rid])).rows[0].voided_at);
+      assert.equal((await c.query('SELECT 1 FROM payment_tracking WHERE payment_id = $1', [pt])).rows.length, 0);
+      assert.deepEqual(await ledger(), []);
+    }
+  }
 });
 
 test('waived, and paid with no record: no money question', async () => {
@@ -211,6 +228,28 @@ test('unpaid duplicate invoice of the same year is voided with the paid one', as
   const r = await voidIt((await fees())[0].key);
   assert.deepEqual(r.invoice_codes.sort(), ['INV-DUP', 'INV-PAID']);
   assert.equal(r.new_status, 'PENDING');
+});
+
+test('a duplicate invoice is voided alone: fee, payment and status stay; a second charge goes', async () => {
+  const paid = ago(10);
+  await begin({ status: 'PAID', paid });
+  await tx('DEBIT', { at: paid }); await tx('DEBIT', { at: paid }); await tx('CREDIT', { at: paid, method: 'BANK_TRANSFER', bankId: bank });
+  await invoice('INV-ONE', 'PAID', paid, paid); await invoice('INV-TWO', 'PAID', paid, paid);
+  await c.query(`INSERT INTO overdue_invoices (client_id, source_type, invoice_code, amount) VALUES ($1, 'REGISTRATION_FEE', 'INV-TWO', 10000)`, [b.client_id]);
+  const id = (code) => c.query('SELECT invoice_id FROM client_reg_fee_invoices WHERE invoice_code = $1', [code]).then((r) => r.rows[0].invoice_id);
+  const r = await voidDuplicateInvoiceInTransaction(c, { clientId: b.client_id, invoiceId: await id('INV-TWO'), reason: 'Duplicate invoice', actor });
+  assert.deepEqual([r.previous_status, r.new_status, r.wallet_after], ['PAID', 'PAID', 0]);
+  assert.deepEqual((await ledger()).map((x) => x.type).sort(), ['CREDIT', 'DEBIT']);
+  assert.deepEqual((await c.query('SELECT invoice_code, status FROM client_reg_fee_invoices WHERE client_id = $1 ORDER BY invoice_code', [b.client_id])).rows, [
+    { invoice_code: 'INV-ONE', status: 'PAID' }, { invoice_code: 'INV-TWO', status: 'VOID' }]);
+  assert.equal((await c.query(`SELECT 1 FROM overdue_invoices WHERE client_id = $1`, [b.client_id])).rows.length, 0);
+  assert.equal((await profile()).status, 'PAID');
+  // the last invoice of a fee cannot be voided on its own
+  await refused(() => voidDuplicateInvoiceInTransaction(c, { clientId: b.client_id, invoiceId: null, reason: 'Duplicate invoice', actor }), 404);
+  await refused(() => voidDuplicateInvoiceInTransaction(c, { clientId: b.client_id, invoiceId: undefined, reason: 'x', actor }), 400);
+  assert.equal((await fees()).length, 1);
+  const [only] = (await c.query(`SELECT invoice_id FROM client_reg_fee_invoices WHERE invoice_code = 'INV-ONE'`)).rows;
+  await refused(() => voidDuplicateInvoiceInTransaction(c, { clientId: b.client_id, invoiceId: only.invoice_id, reason: 'Duplicate invoice', actor }), 409);
 });
 
 test('fee on a booking, paid from the wallet: wallet, payment row and balance follow', async () => {

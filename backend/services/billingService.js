@@ -5,6 +5,7 @@
 const { bookingChargeSql, bookingSettledSql } = require('./clientFinancials');
 const { getBookingFinancialTotals } = require('./bookingSettlement');
 const { drawWalletForBooking, settleOwedFromWallet } = require('./walletService');
+const { releaseClosedBookingSurplus } = require('./bookingSurplus');
 
 // ─── Billing Engine (per-booking client charge calculation) ───────────────────
 
@@ -404,7 +405,42 @@ const cancelUnpaidServiceInvoice = async (client, { booking_id, client_id, amoun
   return r.rows[0].transaction_id;
 };
 
+// What the booking owes right now (charges minus settled credits) — the same figure as the client's
+// overdue amount, never negative.
+const bookingOwingNow = async (client, booking_id) => {
+  const r = await client.query(
+    `SELECT COALESCE(SUM(amount) FILTER (WHERE ${bookingChargeSql()}), 0)
+          - COALESCE(SUM(amount) FILTER (WHERE ${bookingSettledSql()}), 0) AS owing
+     FROM transactions WHERE booking_id = $1`,
+    [booking_id]
+  );
+  return Math.max(Math.round(parseFloat(r.rows[0].owing) * 100) / 100, 0);
+};
+
+// A day may be cancelled with NO charge only when the booking really owes for it. The per-day
+// allocation can say "unpaid" while the booking's cash is sitting elsewhere (on another day, or
+// unallocated): cancelling that day as unpaid left the cash with nothing to settle (CL-03372 /
+// BK-00259, 22 Nov 2026 — Rs.4,500 stranded). If the booking owes less than the day's amount,
+// the day was paid in practice and must take the normal refund path.
+// `allocatedUnpaid` is the day-level verdict; call inside the caller's transaction, once per day.
+const isDayReallyUnpaid = async (client, { booking_id, amount, allocatedUnpaid }) => {
+  if (!allocatedUnpaid) return false;
+  const owing = await bookingOwingNow(client, booking_id);
+  return owing >= Number(amount || 0) - 0.005;
+};
+
+// Backstop after unpaid days were cancelled: whatever cash the cancel left with nothing to settle
+// goes to the client's wallet (capped at the cancelled amount, so a genuine prepayment on an open
+// booking is never touched). Returns the amount moved.
+const releaseCancelledDaySurplus = async (client, booking_id, cancelledAmount) => {
+  if (!(cancelledAmount > 0.005)) return 0;
+  return releaseClosedBookingSurplus(client, booking_id, { anyStatus: true, maxAmount: cancelledAmount });
+};
+
 module.exports = {
+  bookingOwingNow,
+  isDayReallyUnpaid,
+  releaseCancelledDaySurplus,
   calculateLiveInCharge,
   calculateShiftCharge,
   calculateShiftSlotCharge,

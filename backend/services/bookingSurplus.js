@@ -31,15 +31,19 @@ const getBookingSurplus = async (client, booking_id) => {
 // payment is split (the released part becomes a WALLET_TOPUP with the same method, bank and
 // date, so money-received totals do not change); a wallet draw is simply given back.
 // Returns the amount released.
-const releaseClosedBookingSurplus = async (client, booking_id) => {
+//   anyStatus  release even though the booking is still open (used right after a day is cancelled
+//              or revoked, when the cash that covered that day has nothing left to settle)
+//   maxAmount  never release more than this (an open booking may hold a genuine prepayment)
+const releaseClosedBookingSurplus = async (client, booking_id, { anyStatus = false, maxAmount = null } = {}) => {
   const bookingRes = await client.query(
     `SELECT client_id, status, booking_code FROM bookings WHERE booking_id = $1 FOR UPDATE`,
     [booking_id]
   );
   const booking = bookingRes.rows[0];
-  if (!booking || !booking.client_id || !CLOSED_STATUSES.includes(booking.status)) return 0;
+  if (!booking || !booking.client_id || (!anyStatus && !CLOSED_STATUSES.includes(booking.status))) return 0;
 
   let left = await getBookingSurplus(client, booking_id);
+  if (maxAmount != null) left = round2(Math.min(left, maxAmount));
   if (left <= 0.005) return 0;
 
   const payments = await client.query(
@@ -58,13 +62,16 @@ const releaseClosedBookingSurplus = async (client, booking_id) => {
     const take = round2(Math.min(amount, left));
     const keep = round2(amount - take);
 
-    // The payment-tracking row written alongside this ledger row. Without it, leave it alone.
+    // The payment-tracking row written alongside this ledger row. Normally it holds exactly this
+    // payment; when one receipt covered several ledger rows (a registration fee paid together with the
+    // booking, CL-05733 / BK-00293) the row holds their total, so it also matches when it is larger.
+    // Closest amount first, so an exact row wins. Without any row, leave it alone.
     const bpt = await client.query(
-      `SELECT booking_payment_id FROM booking_payment_tracking
+      `SELECT booking_payment_id, amount_received FROM booking_payment_tracking
        WHERE booking_id = $1 AND status = 'VERIFIED' AND payment_method IS NOT DISTINCT FROM $2
-         AND ABS(amount_received - $3) < 0.005
+         AND amount_received >= $3 - 0.005
          AND ABS(EXTRACT(EPOCH FROM (COALESCE(payment_date, created_at) - $4::timestamptz))) <= 120
-       ORDER BY ABS(EXTRACT(EPOCH FROM (COALESCE(payment_date, created_at) - $4::timestamptz)))
+       ORDER BY amount_received - $3, ABS(EXTRACT(EPOCH FROM (COALESCE(payment_date, created_at) - $4::timestamptz)))
        LIMIT 1 FOR UPDATE`,
       [booking_id, tx.payment_method, amount, tx.created_at]
     );
@@ -72,7 +79,7 @@ const releaseClosedBookingSurplus = async (client, booking_id) => {
 
     await client.query(
       `UPDATE booking_payment_tracking SET amount_received = $2 WHERE booking_payment_id = $1`,
-      [bpt.rows[0].booking_payment_id, keep]
+      [bpt.rows[0].booking_payment_id, round2(parseFloat(bpt.rows[0].amount_received) - take)]
     );
     await client.query(
       `UPDATE transactions

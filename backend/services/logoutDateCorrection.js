@@ -14,7 +14,7 @@
 
 const {
     creditStaffSalary, reverseStaffSalary, createServiceInvoice, reverseServiceInvoice,
-    cancelUnpaidServiceInvoice, checkAndFlagBookingOverdue,
+    cancelUnpaidServiceInvoice, checkAndFlagBookingOverdue, isDayReallyUnpaid, releaseCancelledDaySurplus,
 } = require('./billingService');
 const { drawWalletForBooking } = require('./walletService');
 const { reconcileBookingDays, releaseDay, paidOnDay } = require('./dayAllocation');
@@ -587,6 +587,7 @@ async function applyLogoutCorrection(client, {
 
     // Which days were actually paid is decided before anything is reversed.
     const paidBefore = new Map();
+    let cancelledUnpaidTotal = 0;
     if (cancels.length) {
         await reconcileBookingDays(client, booking_id);
         for (const day of cancels) paidBefore.set(day.charge.existing_id, await paidOnDay(client, day.charge.existing_id));
@@ -594,7 +595,10 @@ async function applyLogoutCorrection(client, {
     for (const day of cancels) {
         const d = day.service_date;
         const { existing_id: id, amount } = day.charge;
-        const unpaid = amount > 0.005 && (paidBefore.get(id) || 0) <= 0.005;
+        const unpaid = await isDayReallyUnpaid(client, {
+            booking_id, amount, allocatedUnpaid: amount > 0.005 && (paidBefore.get(id) || 0) <= 0.005,
+        });
+        if (unpaid) cancelledUnpaidTotal += amount;
         const reversalId = unpaid
             ? await cancelUnpaidServiceInvoice(client, {
                 booking_id, client_id: clientId, amount, serviceDate: d, reason: why,
@@ -612,6 +616,7 @@ async function applyLogoutCorrection(client, {
         );
         await releaseDay(client, id, 'Day revoked');
     }
+    await releaseCancelledDaySurplus(client, booking_id, cancelledUnpaidTotal);
 
     for (const day of adds) {
         const d = day.service_date;

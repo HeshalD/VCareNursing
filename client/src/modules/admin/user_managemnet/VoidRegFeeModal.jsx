@@ -27,6 +27,8 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
   const [fees, setFees] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [feeKey, setFeeKey] = useState('');
+  // 'FEE' = the whole fee, otherwise the id of one duplicate invoice to void on its own.
+  const [scope, setScope] = useState('FEE');
   const [action, setAction] = useState('');
   const [method, setMethod] = useState('BANK_TRANSFER');
   const [bankId, setBankId] = useState('');
@@ -49,6 +51,9 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
         // Opened from an invoice row: start on the fee that invoice belongs to.
         const own = invoiceCode && list.find((f) => f.invoice_codes.includes(invoiceCode));
         if (list.length) setFeeKey((own || list[0]).key);
+        // Opened from one of several invoices of a fee: start on voiding just that one.
+        const dup = own && own.invoices.length > 1 && own.invoices.find((i) => i.invoice_code === invoiceCode);
+        if (dup) setScope(dup.invoice_id);
       })
       .catch((e) => { if (!cancelled) setLoadError(e?.message || 'Could not load the registration fees.'); });
     apiClient.getBankAccounts()
@@ -59,16 +64,17 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
   }, [clientId]);
 
   const fee = useMemo(() => (fees || []).find((f) => f.key === feeKey) || null, [fees, feeKey]);
-  const needsMoney = !!fee && fee.paid_cash > 0;
+  const invoiceOnly = scope !== 'FEE' && !!fee?.invoices.some((i) => i.invoice_id === scope);
+  const needsMoney = !!fee && !invoiceOnly && fee.paid_cash > 0;
   const refundReady = action !== 'REFUND' || method === 'CASH' || !!bankId;
   const ready = !!fee && (!needsMoney || (!!action && refundReady));
 
-  const payload = useMemo(() => (fee ? {
+  const payload = useMemo(() => (fee && invoiceOnly ? { scope: 'INVOICE', invoice_id: scope } : fee ? {
     fee_key: fee.key,
     fingerprint: fee.fingerprint,
     money_action: needsMoney ? action : null,
     refund: needsMoney && action === 'REFUND' ? { payment_method: method, bank_account_id: method === 'CASH' ? null : bankId } : undefined,
-  } : null), [fee, needsMoney, action, method, bankId]);
+  } : null), [fee, invoiceOnly, scope, needsMoney, action, method, bankId]);
 
   useEffect(() => {
     const mine = ++seq.current;
@@ -80,7 +86,7 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
   const answered = ready && answer.payload === payload;
   const preview = { loading: ready && !answered, data: answered ? answer.data : null, error: answered ? answer.error : '' };
 
-  const pickFee = (key) => { setFeeKey(key); setAction(''); setError(''); };
+  const pickFee = (key) => { setFeeKey(key); setScope('FEE'); setAction(''); setError(''); };
 
   const submit = async () => {
     if (reason.trim().length < 5) { setError('Enter a reason (at least 5 characters).'); return; }
@@ -104,7 +110,9 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
     { id: 'REFUND', label: 'Refunded to client', help: 'Records the money going back to the client.' },
     {
       id: 'NEVER_RECEIVED', label: 'Never received',
-      help: fee.can_be_never_received ? 'The payment was entered by mistake. It is removed.' : 'Not available: a receipt was issued. Delete the payment from Client Payments instead.',
+      help: fee.can_be_never_received
+        ? `The payment was entered by mistake. It is removed${fee.receipts.length ? ` and receipt ${fee.receipts.join(', ')} is voided` : ''}.`
+        : (fee.never_received_note || 'Not available for this payment.'),
       disabled: !fee.can_be_never_received,
     },
   ] : [];
@@ -153,6 +161,30 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
                   })}
                 </div>
               </div>
+
+              {fee && fee.invoices.length > 1 && (
+                <div>
+                  <span className={labelCls}>This fee has {fee.invoices.length} invoices. What do you want to void?</span>
+                  <div className="space-y-2">
+                    {fee.invoices.map((i) => (
+                      <label key={i.invoice_id} className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 ${scope === i.invoice_id ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+                        <input type="radio" name="void-scope" className="mt-1" checked={scope === i.invoice_id} disabled={busy} onChange={() => { setScope(i.invoice_id); setAction(''); setError(''); }} />
+                        <span>
+                          <span className="block font-mono text-xs font-semibold text-gray-800">Only {i.invoice_code}</span>
+                          <span className="block text-xs text-gray-500">The duplicate document is voided. The fee, its payment and the client’s status stay.</span>
+                        </span>
+                      </label>
+                    ))}
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 ${scope === 'FEE' ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+                      <input type="radio" name="void-scope" className="mt-1" checked={scope === 'FEE'} disabled={busy} onChange={() => { setScope('FEE'); setAction(''); setError(''); }} />
+                      <span>
+                        <span className="block text-sm font-semibold text-gray-800">The whole fee</span>
+                        <span className="block text-xs text-gray-500">All its invoices, and you decide what happens to the money.</span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {needsMoney && (
                 <div>
@@ -236,7 +268,7 @@ export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = nu
             type="button" onClick={submit} disabled={busy || !p || reason.trim().length < 5}
             className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />} Void fee
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />} {invoiceOnly ? 'Void invoice' : 'Void fee'}
           </button>
         </div>
       </div>

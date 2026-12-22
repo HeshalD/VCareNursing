@@ -1783,6 +1783,28 @@ async function ensureRegFeeInvoiceRecord(serviceQuoteId, { clientId, registratio
         return;
     }
 
+    // The fee may already have an invoice document under another code: the sweep in
+    // services/regFeeInvoiceDocs.js makes one for any fee charge without a document, and the charge is
+    // written when the payment is. A second document for the same membership year is a duplicate
+    // (CL-05844), so settle the current one instead of adding another. A lapsed term does not count:
+    // a renewal gets its own invoice.
+    const current = await db.query(
+        `SELECT invoice_id FROM client_reg_fee_invoices
+         WHERE client_id = $1 AND status <> 'VOID' AND (period_end IS NULL OR period_end > NOW())
+         ORDER BY created_at DESC LIMIT 1`,
+        [clientId]
+    );
+    if (current.rows.length > 0) {
+        await db.query(
+            `UPDATE client_reg_fee_invoices crfi SET status = 'PAID',
+                    period_start = cp.reg_fee_paid_at, period_end = cp.reg_fee_expires_at
+             FROM client_profiles cp
+             WHERE crfi.invoice_id = $1 AND cp.client_profile_id = $2 AND crfi.status <> 'PAID'`,
+            [current.rows[0].invoice_id, clientId]
+        );
+        return;
+    }
+
     const bankResult = await db.query(
         `SELECT ba.account_id, ba.bank_name, ba.account_holder_name, ba.account_number, ba.branch_name
          FROM payment_tracking pt

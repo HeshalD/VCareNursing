@@ -1,7 +1,7 @@
 // controllers/dailyAttendanceController.js
 const bcrypt = require('bcrypt');
 const db = require('../config/db');
-const { creditStaffSalary, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice } = require('../services/billingService');
+const { creditStaffSalary, reverseStaffSalary, reverseServiceInvoice, cancelUnpaidServiceInvoice, bookingOwingNow, releaseCancelledDaySurplus } = require('../services/billingService');
 const { reconcileBookingDays, releaseDay, paidOnDay } = require('../services/dayAllocation');
 const { maybeAutoCompleteVisitingBooking } = require('../services/visitingBookings');
 const { correctInvoiceAmount, correctSalaryAmount, getCorrectionsForBooking } = require('../services/amountCorrections');
@@ -1240,9 +1240,17 @@ const loadDayPaidState = async (client, booking_id, targets) => {
             });
         }
     }
+    // A day with no allocation is only really unpaid while the booking owes for it: if the booking's
+    // cash is sitting on other days (or unallocated) the day was paid in practice and takes the
+    // refund path (billingService.isDayReallyUnpaid, CL-03372).
+    let owing = await bookingOwingNow(client, booking_id);
+    for (const s of state.values()) {
+        s.unpaid = s.amount > 0.005 && s.paid <= 0.005 && owing >= s.amount - 0.005;
+        if (s.unpaid) owing -= s.amount;
+    }
     return state;
 };
-const isUnpaidDay = (s) => !!s && s.amount > 0.005 && s.paid <= 0.005;
+const isUnpaidDay = (s) => !!s && s.unpaid === true;
 
 /**
  * @route   POST /api/bookings/:booking_id/attendance/revoke-preview
@@ -1344,6 +1352,7 @@ exports.revokeDays = async (req, res) => {
         const skipped = [];
         const salaryReversed = [];
         const invoiceReversed = [];
+        let cancelledUnpaidTotal = 0;
         const cancelledUnpaid = []; // days never paid → cancelled with no charge (see cancelUnpaidInvoice)
         let walletRefunded = 0;
         let appliedToUnpaid = 0;
@@ -1416,7 +1425,7 @@ exports.revokeDays = async (req, res) => {
                         notes: `Reversal of ${serviceDate} invoice — ${reason}`,
                         settlementAction
                     });
-                if (unpaid) cancelledUnpaid.push(serviceDate);
+                if (unpaid) { cancelledUnpaid.push(serviceDate); cancelledUnpaidTotal += Number(invoice.amount || 0); }
 
                 await client.query(
                     `UPDATE booking_daily_invoices
@@ -1445,6 +1454,7 @@ exports.revokeDays = async (req, res) => {
         }
 
         if (invoiceReversed.length > 0) await reconcileBookingDays(client, booking_id);
+        await releaseCancelledDaySurplus(client, booking_id, cancelledUnpaidTotal);
 
         if (revoked.length === 0) {
             await client.query('ROLLBACK');
