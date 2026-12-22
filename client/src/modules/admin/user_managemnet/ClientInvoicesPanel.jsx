@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle, AlertTriangle, Ban, CalendarDays, ChevronDown, ChevronRight, Download, Info, Loader2, MessageCircle, Pencil, RotateCcw, Search, Wallet, X,
+  AlertCircle, AlertTriangle, Ban, CalendarDays, ChevronDown, ChevronRight, Download, Info, Loader2, MessageCircle, Pencil, RotateCcw, Search, ShieldOff, Wallet, X,
 } from 'lucide-react';
 import DateInput, { toLocalISO } from '../../../components/common/DateInput';
 import EditedAmountBadge from '../components/EditedAmountBadge';
@@ -101,7 +101,7 @@ const iconBtn = 'inline-flex h-7 w-7 items-center justify-center rounded-md bord
 const resendBtn = 'inline-flex h-7 w-7 items-center justify-center rounded-md bg-green-600 text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50';
 const fieldCls = 'rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
-function Actions({ busy, onPreview, previewDisabled, download, onResend, onEdit, onEditDate, onPay, onCancel }) {
+function Actions({ busy, onPreview, previewDisabled, download, onResend, onEdit, onEditDate, onPay, onCancel, onVoid }) {
   return (
     <div className="flex items-center justify-end gap-1">
       {onPay && (
@@ -122,6 +122,11 @@ function Actions({ busy, onPreview, previewDisabled, download, onResend, onEdit,
       {onCancel && (
         <button type="button" disabled={busy} onClick={onCancel} title="Cancel this unpaid invoice" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40">
           <Ban className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {onVoid && (
+        <button type="button" disabled={busy} onClick={onVoid} title="Void this registration fee" aria-label="Void this registration fee" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
+          <ShieldOff className="h-3.5 w-3.5" />
         </button>
       )}
       <PreviewButton onClick={onPreview} disabled={previewDisabled} className={iconBtn} />
@@ -228,6 +233,7 @@ export default function ClientInvoicesPanel({
         editRecord: inv,
         editDate: canEdit.DATE && onEdit && !state.void ? () => onEdit({ kind: 'DATE', regFee: true, invoiceId: inv.invoice_id, currentDate: toLocalISO(inv.created_at), label: 'Registration fee', code: inv.invoice_code }) : null,
         cancel: canEdit.REG_FEE_DELETE && actions.deleteRegFee && inv.status === 'SENT' ? () => actions.deleteRegFee(inv) : null,
+        voidFee: canEdit.REG_FEE_VOID && actions.voidRegFee && !state.void ? () => actions.voidRegFee(inv.invoice_code) : null,
         edit: inv.invoice_id === currentRegFee?.invoice_id
           ? edit('REG_FEE', { invoiceId: inv.invoice_id, currentAmount: inv.amount, label: 'Registration fee', code: inv.invoice_code })
           : null,
@@ -249,6 +255,7 @@ export default function ClientInvoicesPanel({
           sub: `Ledger entry · ${l.source_label} · no PDF document`,
           amount: l.amount, state, busyKey: l.id,
           preview: () => {}, previewDisabled: true, download: { href: '' }, resend: null, editRecord: null, edit: null,
+          voidFee: canEdit.REG_FEE_VOID && actions.voidRegFee ? () => actions.voidRegFee(null) : null,
           payTarget: !state.settled ? { type: 'REG_FEE' } : null,
         });
       });
@@ -260,6 +267,7 @@ export default function ClientInvoicesPanel({
           state: legacy.kind === 'PAID_BEFORE_SYSTEM' ? { label: 'Paid before system', tone: 'blue', settled: true } : { label: 'No payment recorded', tone: 'amber', settled: false },
           busyKey: 'regledger-legacy',
           preview: () => {}, previewDisabled: true, download: { href: '' }, resend: null, editRecord: null, edit: null,
+          voidFee: canEdit.REG_FEE_VOID && actions.voidRegFee ? () => actions.voidRegFee(null) : null,
         });
       }
     }
@@ -703,6 +711,7 @@ export default function ClientInvoicesPanel({
                         onEdit={r.edit}
                         onEditDate={r.editDate}
                         onCancel={r.cancel}
+                        onVoid={r.voidFee}
                       />
                     </td>
                   </tr>

@@ -4,7 +4,8 @@ const { logActivity } = require('../utils/activityLogger');
 const { listFees, voidRegistrationFee } = require('../services/registrationFeeVoid');
 
 const getActor = async (req) => {
-  const r = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [req.user.user_id]);
+  const r = await db.query(`SELECT COALESCE((SELECT full_name FROM staff_profiles WHERE user_id = $1 LIMIT 1),
+                     (SELECT full_name FROM internal_staff WHERE user_id = $1 LIMIT 1)) AS full_name`, [req.user.user_id]);
   const raw = Array.isArray(req.user.role) ? req.user.role[0] : req.user.role;
   return {
     user_id: req.user.user_id,

@@ -23,7 +23,7 @@ const METHODS = [['BANK_TRANSFER', 'Bank transfer'], ['CASH', 'Cash'], ['CHEQUE'
 const fieldCls = 'w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100';
 const labelCls = 'mb-1 block text-xs font-semibold text-gray-600';
 
-export default function VoidRegFeeModal({ clientId, clientName, onClose, onDone }) {
+export default function VoidRegFeeModal({ clientId, clientName, invoiceCode = null, onClose, onDone }) {
   const [fees, setFees] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [feeKey, setFeeKey] = useState('');
@@ -46,13 +46,16 @@ export default function VoidRegFeeModal({ clientId, clientName, onClose, onDone 
         if (cancelled) return;
         const list = res?.data || [];
         setFees(list);
-        if (list.length) setFeeKey(list[0].key);
+        // Opened from an invoice row: start on the fee that invoice belongs to.
+        const own = invoiceCode && list.find((f) => f.invoice_codes.includes(invoiceCode));
+        if (list.length) setFeeKey((own || list[0]).key);
       })
       .catch((e) => { if (!cancelled) setLoadError(e?.message || 'Could not load the registration fees.'); });
     apiClient.getBankAccounts()
       .then((res) => { if (!cancelled) setBanks((res?.data || []).filter((a) => a.is_active && !a.is_petty_cash)); })
       .catch(() => {});
     return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId]);
 
   const fee = useMemo(() => (fees || []).find((f) => f.key === feeKey) || null, [fees, feeKey]);

@@ -927,6 +927,7 @@ const ClientDetailPage = () => {
   const [regFeeDeleteTarget, setRegFeeDeleteTarget] = useState(null);
   const canVoidRegFee = hasPermission('CLIENT_VOID_REG_FEE');
   const [showVoidRegFee, setShowVoidRegFee] = useState(false);
+  const [voidInvoiceCode, setVoidInvoiceCode] = useState(null); // the invoice row it was opened from
   // A PENDING client can still have an unpaid fee charge or invoice, which can be voided too.
   const [regFeeCharged, setRegFeeCharged] = useState(false);
   const invoiceEditPermissions = useMemo(() => ({
@@ -938,7 +939,8 @@ const ClientDetailPage = () => {
     CANCEL: canCancelInvoice,
     DATE: canEditInvoiceDate,
     REG_FEE_DELETE: canDeleteRegFeeInvoice,
-  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canEditInvoiceDate, canCancelInvoice, canDeleteRegFeeInvoice]);
+    REG_FEE_VOID: canVoidRegFee,
+  }), [canEditCare, canEditRegFee, canEditInvoiceAmount, canEditInvoiceDate, canCancelInvoice, canDeleteRegFeeInvoice, canVoidRegFee]);
 
   // An edit can move the client's totals, wallet/ledger and every invoice list.
   const refreshAfterInvoiceEdit = async () => {
@@ -1744,6 +1746,7 @@ const ClientDetailPage = () => {
             actions={{
               resendRegFee: handleResendRegFeeInvoice,
               deleteRegFee: setRegFeeDeleteTarget,
+              voidRegFee: (code) => { setVoidInvoiceCode(code || null); setShowVoidRegFee(true); },
               downloadDaily: handleDownloadDailyInvoice,
               resendDaily: handleResendDailyInvoice,
               downloadProduct: handleDownloadProductInvoice,
@@ -3294,7 +3297,7 @@ const ClientDetailPage = () => {
                   {canVoidRegFee && (feeStatus !== 'PENDING' || regFeeCharged) && (
                     <button
                       type="button"
-                      onClick={() => setShowVoidRegFee(true)}
+                      onClick={() => { setVoidInvoiceCode(null); setShowVoidRegFee(true); }}
                       className="mt-3 inline-flex items-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                     >
                       <Ban className="h-3.5 w-3.5" /> Void fee
@@ -4049,6 +4052,7 @@ const ClientDetailPage = () => {
         <VoidRegFeeModal
           clientId={clientId}
           clientName={clientProfile?.full_name}
+          invoiceCode={voidInvoiceCode}
           onClose={() => setShowVoidRegFee(false)}
           onDone={async () => {
             await refreshAfterInvoiceEdit();
