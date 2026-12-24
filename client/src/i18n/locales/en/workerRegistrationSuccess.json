@@ -39,5 +39,11 @@
   "actions": {
     "viewServiceTeam": "View Service Team",
     "backToHome": "Back to Home"
+  },
+  "uploadDocs": {
+    "title": "Upload your Grama Niladhari and Police reports",
+    "optional": "Optional",
+    "description": "Have them with you? Upload them now to speed up your application. You can add both sides of each report. If not, we will send you a link later.",
+    "button": "Upload documents now"
   }
 }

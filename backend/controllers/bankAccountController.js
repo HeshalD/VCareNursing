@@ -2,6 +2,7 @@ const db = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
 const { MANUAL_CATEGORIES, flowOf } = require('../utils/transactionFlow');
 const { userHasPermission } = require('../middleware/authMiddleware');
+const bankAccountPayments = require('../services/bankAccountPayments');
 
 function extractActorRole(role) {
   const raw = Array.isArray(role) ? role[0] : role;
@@ -699,6 +700,124 @@ const verifyAccountTransaction = async (req, res) => {
 };
 
 /**
+ * Actual payments through a bank account (receipts, payments without receipts,
+ * money out, transfers) - not split the way the ledger splits them.
+ * GET /api/bank-accounts/:account_id/payments
+ */
+const getAccountPaymentsView = async (req, res) => {
+  try {
+    const { account_id } = req.params;
+    const { start_date, end_date, verified } = req.query;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+
+    if (!account_id || !uuidRe.test(account_id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid account ID format' });
+    }
+    if ((start_date && !dateRe.test(start_date)) || (end_date && !dateRe.test(end_date))) {
+      return res.status(400).json({ status: 'error', message: 'Dates must be YYYY-MM-DD' });
+    }
+
+    const accountCheck = await db.query(
+      `SELECT account_id, account_nickname, account_number, bank_name FROM bank_accounts WHERE account_id = $1`,
+      [account_id]
+    );
+    if (accountCheck.rows.length === 0) {
+      return res.status(404).json({ status: 'error', message: 'Bank account not found' });
+    }
+
+    const result = await bankAccountPayments.getAccountPayments(account_id, { start_date, end_date, verified });
+    res.status(200).json({
+      status: 'success',
+      account: accountCheck.rows[0],
+      payments: result.payments,
+      summary: result.summary,
+    });
+  } catch (error) {
+    console.error('Error fetching account payments:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to fetch account payments', error: error.message });
+  }
+};
+
+/**
+ * Tick / untick one payment against the bank statement (Payments view).
+ * PATCH /api/bank-accounts/:account_id/payments/:kind/:row_id/verify
+ * kind is RECEIPT | CPR | BPT | PT | INVPAY | TX (TX = a ledger row listed as-is).
+ */
+const verifyAccountPayment = async (req, res) => {
+  const { account_id, kind, row_id } = req.params;
+  const { verified } = req.body;
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  if (!account_id || !uuidRe.test(account_id) || !row_id || !uuidRe.test(row_id)) {
+    return res.status(400).json({ status: 'error', message: 'Invalid account or payment ID format' });
+  }
+  if (typeof verified !== 'boolean') {
+    return res.status(400).json({ status: 'error', message: '"verified" must be a boolean' });
+  }
+  if (kind !== 'TX' && !bankAccountPayments.SOURCE_KINDS.includes(kind)) {
+    return res.status(400).json({ status: 'error', message: 'Unknown payment kind' });
+  }
+
+  const actorUserId = req.user?.user_id || null;
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    let data;
+    if (kind === 'TX') {
+      const upd = await client.query(
+        `UPDATE transactions
+            SET bank_verified = $1, bank_verified_by = $2, bank_verified_at = $3
+          WHERE transaction_id = $4 AND bank_account_id = $5
+        RETURNING bank_verified, bank_verified_by, bank_verified_at`,
+        [verified, verified ? actorUserId : null, verified ? new Date() : null, row_id, account_id]
+      );
+      data = upd.rows[0] || null;
+    } else {
+      data = await bankAccountPayments.setPaymentVerified(client, {
+        accountId: account_id, kind, rowId: row_id, verified, actorUserId,
+      });
+    }
+    if (!data) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ status: 'error', message: 'Payment not found for this bank account' });
+    }
+    await client.query('COMMIT');
+
+    (async () => {
+      try {
+        const actorRole = extractActorRole(req.user?.role);
+        const nameRes = await db.query('SELECT full_name FROM staff_profiles WHERE user_id = $1', [actorUserId]);
+        await logActivity({
+          actorUserId,
+          actorName: nameRes.rows[0]?.full_name || 'Admin',
+          actorRole,
+          actionType: verified ? 'BANK_TRANSACTION_VERIFIED' : 'BANK_TRANSACTION_UNVERIFIED',
+          entityType: kind === 'TX' ? 'transaction' : 'payment',
+          entityId: null,
+          details: { account_id, kind, row_id, view: 'payments' },
+        });
+      } catch (e) {
+        console.error('[BankAccount] Activity log error:', e.message);
+      }
+    })();
+
+    res.status(200).json({
+      status: 'success',
+      message: verified ? 'Payment marked as verified' : 'Payment marked as unverified',
+      data,
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.status) return res.status(error.status).json({ status: 'error', message: error.message });
+    console.error('Error verifying account payment:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to update payment verification status', error: error.message });
+  } finally {
+    client.release();
+  }
+};
+
+/**
  * Get reconciliation report for a bank account
  * GET /api/bank-accounts/:account_id/reconciliation
  */
@@ -1068,6 +1187,8 @@ module.exports = {
   deactivateBankAccount,
   getAccountTransactions,
   verifyAccountTransaction,
+  getAccountPaymentsView,
+  verifyAccountPayment,
   getAccountReconciliation,
   recordPettyCashTransaction,
   transferFunds

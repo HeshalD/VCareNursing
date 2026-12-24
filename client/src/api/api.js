@@ -1035,15 +1035,6 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff/check-staff-mobile/${encodeURIComponent(mobile)}`);
   }
 
-  async adminUploadComplianceDocs(applicationId, field, file) {
-    const formData = new FormData();
-    formData.append(field, file);
-    return this.request(`/staff/applications/${applicationId}/admin-upload-docs`, {
-      method: 'POST',
-      body: formData,
-    });
-  }
-
   async submitApplication(applicationData, documentFiles, profilePictureFile, nicFrontFile, nicBackFile) {
 
     const formData = new FormData();
@@ -1186,14 +1177,45 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
-  async getDocUploadPortal(token) {
-    return this.request(`/staff/doc-upload/${token}`);
+  // ── Multi-page compliance documents (Grama Niladhari / Police report) ──
+  // scope: { mode: 'applicant', applicationId } | { mode: 'staff', token }
+  //      | { mode: 'admin', ownerKind: 'application' | 'staff', ownerId }
+  // docType: 'GRAMA_NILADHARI' | 'POLICE_REPORT'
+  complianceBasePath(scope) {
+    if (scope.mode === 'applicant') return `/staff/application-docs/${encodeURIComponent(scope.applicationId)}`;
+    if (scope.mode === 'staff') return `/staff/doc-upload/${encodeURIComponent(scope.token)}`;
+    return `/staff/compliance/${scope.ownerKind}/${encodeURIComponent(scope.ownerId)}`;
   }
 
-  async uploadComplianceDocs(token, formData) {
-    return this.request(`/staff/doc-upload/${token}`, {
+  async getComplianceDocs(scope) {
+    return this.request(this.complianceBasePath(scope));
+  }
+
+  async addCompliancePages(scope, docType, files) {
+    const formData = new FormData();
+    for (const file of files) formData.append('files', file);
+    return this.request(`${this.complianceBasePath(scope)}/${docType}/pages`, { method: 'POST', body: formData });
+  }
+
+  async deleteCompliancePage(scope, pageId) {
+    return this.request(`${this.complianceBasePath(scope)}/pages/${pageId}`, { method: 'DELETE' });
+  }
+
+  async reorderCompliancePages(scope, docType, pageIds) {
+    return this.request(`${this.complianceBasePath(scope)}/${docType}/order`, {
+      method: 'PUT',
+      body: JSON.stringify({ page_ids: pageIds }),
+    });
+  }
+
+  async verifyComplianceDoc(scope, docType) {
+    return this.request(`${this.complianceBasePath(scope)}/${docType}/verify`, { method: 'POST' });
+  }
+
+  async rejectComplianceDoc(scope, docType, reason) {
+    return this.request(`${this.complianceBasePath(scope)}/${docType}/reject`, {
       method: 'POST',
-      body: formData,
+      body: JSON.stringify({ reason }),
     });
   }
 
@@ -3095,6 +3117,21 @@ Add the registration fee to the quotation, or settle it from the client page.`);
       ? `/bank-accounts/${accountId}/transactions?${query}`
       : `/bank-accounts/${accountId}/transactions`;
     return this.request(endpoint);
+  }
+
+  // Banks page "Payments" view: actual payments through the account, not split by ledger category.
+  async getBankAccountPayments(accountId, filters = {}) {
+    const query = new URLSearchParams(filters).toString();
+    return this.request(query
+      ? `/bank-accounts/${accountId}/payments?${query}`
+      : `/bank-accounts/${accountId}/payments`);
+  }
+
+  async verifyBankAccountPayment(accountId, kind, rowId, verified) {
+    return this.request(`/bank-accounts/${accountId}/payments/${kind}/${rowId}/verify`, {
+      method: 'PATCH',
+      body: JSON.stringify({ verified }),
+    });
   }
 
   async getBankAccountReconciliation(accountId) {

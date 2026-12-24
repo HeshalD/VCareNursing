@@ -29,6 +29,7 @@ import apiClient from '../../../api/api';
 import { useAuth } from '../../../context/AuthContext';
 import StaffSidebar from './StaffSidebar';
 import StaffCareTimeline from '../../admin/user_managemnet/StaffCareTimeline';
+import { COMPLIANCE_DOC_TYPES, getComplianceDoc, isComplianceComplete } from '../../../utils/complianceDocs';
 
 const formatDate = (dateStr) => {
   if (!dateStr) return null;
@@ -301,7 +302,7 @@ const WorkerDashboardDemo = () => {
                   <ShieldCheck className="h-4 w-4 text-violet-500" />
                   <p className="font-semibold text-slate-900 text-sm">{t('documents.title')}</p>
                 </div>
-                {staffData.grama_niladhari_url && staffData.police_report_url ? (
+                {isComplianceComplete(staffData.compliance_docs) ? (
                   <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                     <CheckCircle2 className="h-3 h-3" /> {t('documents.complete')}
                   </span>
@@ -315,38 +316,44 @@ const WorkerDashboardDemo = () => {
                 {t('documents.description')}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { label: t('documents.gramaNiladhari'), url: staffData.grama_niladhari_url },
-                  { label: t('documents.policeReport'), url: staffData.police_report_url },
-                ].map(({ label, url }) => (
-                  <div
-                    key={label}
-                    className={`flex items-center gap-3 rounded-xl border p-3 ${url ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}
-                  >
-                    <FileText className={`h-4 w-4 flex-shrink-0 ${url ? 'text-emerald-600' : 'text-amber-500'}`} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-slate-800 truncate">{label}</p>
-                      <p className={`text-xs font-medium ${url ? 'text-emerald-700' : 'text-amber-700'}`}>
-                        {url ? t('documents.uploaded') : t('documents.pending')}
-                      </p>
+                {COMPLIANCE_DOC_TYPES.map((docType) => {
+                  const doc = getComplianceDoc(staffData.compliance_docs, docType);
+                  const tone = {
+                    VERIFIED: { box: 'border-emerald-200 bg-emerald-50', icon: 'text-emerald-600', text: 'text-emerald-700' },
+                    AWAITING_REVIEW: { box: 'border-sky-200 bg-sky-50', icon: 'text-sky-600', text: 'text-sky-700' },
+                    REJECTED: { box: 'border-red-200 bg-red-50', icon: 'text-red-500', text: 'text-red-600' },
+                    NOT_SUBMITTED: { box: 'border-amber-200 bg-amber-50', icon: 'text-amber-500', text: 'text-amber-700' },
+                  }[doc.status];
+                  return (
+                    <div key={docType} className={`flex items-start gap-3 rounded-xl border p-3 ${tone.box}`}>
+                      <FileText className={`h-4 w-4 mt-0.5 flex-shrink-0 ${tone.icon}`} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-slate-800 truncate">
+                          {t(docType === 'GRAMA_NILADHARI' ? 'documents.gramaNiladhari' : 'documents.policeReport')}
+                        </p>
+                        <p className={`text-xs font-medium ${tone.text}`}>
+                          {t(`documents.status.${doc.status}`)}
+                          {doc.pages > 0 && <> · {t('documents.pages', { count: doc.pages })}</>}
+                        </p>
+                        {doc.status === 'REJECTED' && doc.rejection_reason && (
+                          <p className="text-[11px] text-red-600 mt-0.5">{t('documents.rejectedReason', { reason: doc.rejection_reason })}</p>
+                        )}
+                      </div>
                     </div>
-                    {url && (
-                      <button onClick={() => window.open(url, '_blank')} className="text-emerald-600 hover:text-emerald-700" title={t('documents.view')}>
-                        <Eye className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-              {(!staffData.grama_niladhari_url || !staffData.police_report_url) && (
-                <Link
-                  to={`/staff/documents/${staffData.doc_upload_token}`}
-                  className="flex items-center justify-center gap-2 w-full rounded-xl bg-violet-600 text-white text-sm font-medium py-2.5 hover:bg-violet-500 transition-all shadow-md shadow-violet-600/20"
-                >
-                  <Upload className="h-4 w-4" />
-                  {t('documents.uploadButton')}
-                </Link>
-              )}
+              <Link
+                to={`/staff/documents/${staffData.doc_upload_token}`}
+                className={`flex items-center justify-center gap-2 w-full rounded-xl text-sm font-medium py-2.5 transition-all ${
+                  isComplianceComplete(staffData.compliance_docs)
+                    ? 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    : 'bg-violet-600 text-white hover:bg-violet-500 shadow-md shadow-violet-600/20'
+                }`}
+              >
+                {isComplianceComplete(staffData.compliance_docs) ? <Eye className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+                {isComplianceComplete(staffData.compliance_docs) ? t('documents.viewButton') : t('documents.uploadButton')}
+              </Link>
             </div>
           )}
 

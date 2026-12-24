@@ -133,6 +133,31 @@ router.patch(
 );
 
 /**
+ * @route   GET /api/bank-accounts/:account_id/payments
+ * @desc    Actual payments through the account (receipts, payments without receipts,
+ *          money out, transfers) - the "Payments" view on the Banks page
+ * @query   start_date, end_date, verified
+ */
+router.get(
+  '/:account_id/payments',
+  protect,
+  requirePermission('VIEW_BANK_ACCOUNTS'),
+  bankAccountController.getAccountPaymentsView
+);
+
+/**
+ * @route   PATCH /api/bank-accounts/:account_id/payments/:kind/:row_id/verify
+ * @desc    Mark a payment as bank-verified/unverified (Payments view)
+ * @body    verified: boolean
+ */
+router.patch(
+  '/:account_id/payments/:kind/:row_id/verify',
+  protect,
+  requirePermission('BANK_TRANSACTION_VERIFY'),
+  bankAccountController.verifyAccountPayment
+);
+
+/**
  * @route   GET /api/bank-accounts/:account_id/reconciliation
  * @desc    Get reconciliation report for a bank account
  * @access  Private (SUPER_ADMIN, ACCOUNTS)

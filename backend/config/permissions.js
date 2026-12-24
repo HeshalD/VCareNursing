@@ -182,6 +182,8 @@ const PERMISSIONS = {
   APPLICATION_SEND_AGREEMENT:  { label: 'Send Application Agreement',       module: 'Worker Verifications', entity: 'Application',      verb: 'Send Agreement',    category: 'action' },
   STAFF_DOC_SEND_REQUEST:      { label: 'Send Document Request',            module: 'Worker Verifications', entity: 'Staff Document',   verb: 'Send Request',      category: 'action' },
   STAFF_DOC_ADMIN_UPLOAD:      { label: 'Admin-Upload Staff Documents',     module: 'Worker Verifications', entity: 'Staff Document',   verb: 'Admin Upload',      category: 'action' },
+  // Verify or reject a Grama Niladhari / Police report. Verifying locks it for the staff side.
+  STAFF_DOC_VERIFY:            { label: 'Verify / Reject Staff Documents',  module: 'Worker Verifications', entity: 'Staff Document',   verb: 'Verify / Reject',   category: 'action' },
 
   // ── Change Requests ───────────────────────────────────────────────────────
   CHANGE_REQUEST_CLAIM:        { label: 'Claim Change Request',             module: 'Change Requests', entity: 'Change Request', verb: 'Claim',   category: 'action' },

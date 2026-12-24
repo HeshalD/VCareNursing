@@ -1326,6 +1326,21 @@ async function runMigration() {
     ADD COLUMN IF NOT EXISTS bank_verified_at TIMESTAMP WITH TIME ZONE
   `);
 
+  // Bank audit verification for the Banks page "Payments" view. That view lists
+  // actual client payments (receipts, plus payment records that never got a
+  // receipt) rather than ledger rows, so there is no transactions row to flag.
+  // One row here = that payment has been ticked off against the bank statement.
+  // source_kind: RECEIPT | CPR | BPT | PT | INVPAY (see services/bankAccountPayments.js).
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS payment_bank_verifications (
+      source_kind  VARCHAR(12) NOT NULL,
+      source_id    UUID NOT NULL,
+      verified_by  UUID REFERENCES users(user_id),
+      verified_at  TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (source_kind, source_id)
+    )
+  `);
+
   await db.query(`
     ALTER TABLE payment_tracking
     ADD COLUMN IF NOT EXISTS bank_account_id UUID REFERENCES bank_accounts(account_id),
@@ -4737,6 +4752,8 @@ async function runMigration() {
     )
   `);
 
+  await migrateComplianceDocuments();
+
   await migrateBookingQuotations();
 
   console.log('Migration completed successfully!');
@@ -4935,6 +4952,96 @@ async function seedQuotePresetItems() {
   } catch (error) {
     console.error('Error seeding quote preset items:', error.message);
     // Don't fail migration if seeding fails
+  }
+}
+
+// Multi-page compliance documents (Grama Niladhari report, Police report).
+// One compliance_documents row per owner + type, holding the review status; one
+// compliance_document_pages row per uploaded file. A document belongs to a staff
+// application (uploaded before acceptance), a staff profile, or both (an accepted
+// application's documents are linked to the new profile, not copied).
+// The old single-file columns staff_profiles.grama_niladhari_url / police_report_url
+// are kept but no longer written; their files are moved in here once as page 1,
+// awaiting review. See services/complianceDocs.js.
+async function migrateComplianceDocuments() {
+  // Set when the applicant passes OTP verification. The public applicant upload
+  // link (keyed on application_id) only works once this is set.
+  await db.query(`ALTER TABLE staff_applications ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMP WITH TIME ZONE`);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS compliance_documents (
+      document_id       UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+      doc_type          VARCHAR(30) NOT NULL CHECK (doc_type IN ('GRAMA_NILADHARI', 'POLICE_REPORT')),
+      application_id    UUID REFERENCES staff_applications(application_id) ON DELETE SET NULL,
+      staff_profile_id  UUID REFERENCES staff_profiles(staff_profile_id) ON DELETE CASCADE,
+      status            VARCHAR(20) NOT NULL DEFAULT 'NOT_SUBMITTED'
+                        CHECK (status IN ('NOT_SUBMITTED', 'AWAITING_REVIEW', 'VERIFIED', 'REJECTED')),
+      rejection_reason  TEXT,
+      reviewed_by       UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      reviewed_by_name  VARCHAR(150),
+      reviewed_at       TIMESTAMP WITH TIME ZONE,
+      created_at        TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at        TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK (application_id IS NOT NULL OR staff_profile_id IS NOT NULL)
+    )
+  `);
+  await db.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_compliance_doc_profile_type
+    ON compliance_documents (staff_profile_id, doc_type) WHERE staff_profile_id IS NOT NULL
+  `);
+  await db.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_compliance_doc_application_type
+    ON compliance_documents (application_id, doc_type) WHERE application_id IS NOT NULL
+  `);
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS compliance_document_pages (
+      page_id              UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+      document_id          UUID NOT NULL REFERENCES compliance_documents(document_id) ON DELETE CASCADE,
+      file_url             TEXT NOT NULL,
+      file_name            VARCHAR(255),
+      mime_type            VARCHAR(100),
+      size_bytes           INTEGER,
+      sort_order           INTEGER NOT NULL DEFAULT 0,
+      uploaded_by_kind     VARCHAR(20) NOT NULL CHECK (uploaded_by_kind IN ('APPLICANT', 'STAFF', 'ADMIN', 'LEGACY')),
+      uploaded_by_user_id  UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      uploaded_by_name     VARCHAR(150),
+      uploaded_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      -- Deleting a page only hides it; the row and the S3 file are kept as history.
+      deleted_at           TIMESTAMP WITH TIME ZONE,
+      deleted_by_kind      VARCHAR(20),
+      deleted_by_user_id   UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      deleted_by_name      VARCHAR(150)
+    )
+  `);
+  await db.query(`
+    CREATE INDEX IF NOT EXISTS idx_compliance_pages_document
+    ON compliance_document_pages (document_id, sort_order) WHERE deleted_at IS NULL
+  `);
+
+  // One-off backfill of the legacy single files (idempotent: a document is only
+  // created when the profile has none of that type, and a page only when the
+  // document has never had any page — so a page deleted later is not re-added).
+  for (const [docType, column] of [['GRAMA_NILADHARI', 'grama_niladhari_url'], ['POLICE_REPORT', 'police_report_url']]) {
+    await db.query(`
+      INSERT INTO compliance_documents (doc_type, staff_profile_id, status)
+      SELECT $1::varchar, sp.staff_profile_id, 'AWAITING_REVIEW'
+      FROM staff_profiles sp
+      WHERE sp.${column} IS NOT NULL AND sp.${column} <> ''
+        AND NOT EXISTS (
+          SELECT 1 FROM compliance_documents cd
+          WHERE cd.staff_profile_id = sp.staff_profile_id AND cd.doc_type = $1::varchar
+        )
+    `, [docType]);
+    await db.query(`
+      INSERT INTO compliance_document_pages (document_id, file_url, file_name, sort_order, uploaded_by_kind, uploaded_by_name)
+      SELECT cd.document_id, sp.${column}, regexp_replace(sp.${column}, '^.*/', ''), 1, 'LEGACY', 'Earlier upload'
+      FROM compliance_documents cd
+      JOIN staff_profiles sp ON sp.staff_profile_id = cd.staff_profile_id
+      WHERE cd.doc_type = $1::varchar
+        AND sp.${column} IS NOT NULL AND sp.${column} <> ''
+        AND NOT EXISTS (SELECT 1 FROM compliance_document_pages p WHERE p.document_id = cd.document_id)
+    `, [docType]);
   }
 }
 

@@ -629,6 +629,36 @@ const sendDocumentUploadRequest = (mobileNumber, staffName, docUploadToken) =>
     [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: docUploadToken }] }]
   );
 
+// Sent to a staff member / applicant when an admin rejects their Grama Niladhari or
+// Police report. Only called once STAFF_DOC_REJECTED_WA_APPROVED=true (template approved).
+// Body vars: {{1}} = name, {{2}} = document name, {{3}} = reason.
+// CTA button: "Upload Again" — Visit Website (Dynamic URL).
+//   Static URL base set in Meta template: https://vcarenursing.com/
+//   Dynamic suffix (button parameter): "staff/documents/<doc_upload_token>" or "apply/documents/<application_id>"
+//
+// META TEMPLATE SPEC — vcare_staff_doc_rejected (UTILITY, en)
+// Header: None
+// Body:
+//   Hi {{1}},
+//
+//   We could not accept the {{2}} you uploaded to VCare Nursing.
+//
+//   Reason: {{3}}
+//
+//   Please tap the button below to upload it again. Thank you.
+// Button: Call to Action → Visit Website → Dynamic URL
+//   Label: Upload Again
+//   URL:   https://vcarenursing.com/{{1}}
+const sendComplianceDocRejected = (mobileNumber, staffName, documentName, reason, linkSuffix) =>
+  sendTemplate(
+    formatNumber(mobileNumber),
+    'vcare_staff_doc_rejected',
+    'en',
+    [staffName, documentName, reason],
+    null,
+    [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: linkSuffix }] }]
+  );
+
 // Sent to client as a first-touch notice that their registration fee is outstanding.
 // Body vars: {{1}} = client name
 //
@@ -692,4 +722,4 @@ const sendRegFeeInvoice = (mobileNumber, clientName, amount, bankName, accountHo
 const sendStaffLeaveRejected = (mobileNumber, staffName, startDate, endDate, reason) =>
   sendTemplate(formatNumber(mobileNumber), 'vcare_leave_rejected', 'en', [staffName, startDate, endDate, reason]);
 
-module.exports = { sendText, sendMedia, sendAdminTemplate, mediaTypeFor,sendOtp,sendStaffAccountCreated, sendDocument, sendStaffWelcomeNew, sendStaffWelcomeExisting, sendClientWelcomeNew, sendStaffApplicationRejected, sendServiceRequestConfirmed, sendClientQuotation, sendClientProductQuotation, sendPaymentRecorded, sendPaymentReceipt, sendClientInvoice, sendBookingConfirmed, sendStaffNewAssignment, sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendClientStaffSwapped, sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendReviewRequest, sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected, sendClientBookingStatement, sendStaffAgreement, sendCandidateProfile, sendStaffLeaveApproved, sendStaffLeaveRejected, sendDocumentUploadRequest, sendRegFeeNotice, sendRegFeeInvoice, sendInternalStaffSalarySheet, sendComplaintReceived, sendComplaintReply, sendComplaintOutcome };
+module.exports = { sendText, sendMedia, sendAdminTemplate, mediaTypeFor,sendOtp,sendStaffAccountCreated, sendDocument, sendStaffWelcomeNew, sendStaffWelcomeExisting, sendClientWelcomeNew, sendStaffApplicationRejected, sendServiceRequestConfirmed, sendClientQuotation, sendClientProductQuotation, sendPaymentRecorded, sendPaymentReceipt, sendClientInvoice, sendBookingConfirmed, sendStaffNewAssignment, sendClientTerminationRequested, sendClientTerminationApproved, sendStaffAssignmentTerminated, sendClientForceTerminated, sendStaffForceTerminated, sendClientStaffSwapped, sendStaffDeductionNotice, sendStaffBonusNotice, sendStaffSalarySheet, sendReviewRequest, sendStaffAdvanceRequestSent, sendStaffAdvanceApproved, sendStaffAdvanceRejected, sendClientBookingStatement, sendStaffAgreement, sendCandidateProfile, sendStaffLeaveApproved, sendStaffLeaveRejected, sendDocumentUploadRequest, sendComplianceDocRejected, sendRegFeeNotice, sendRegFeeInvoice, sendInternalStaffSalarySheet, sendComplaintReceived, sendComplaintReply, sendComplaintOutcome };

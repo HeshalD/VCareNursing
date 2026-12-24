@@ -15,11 +15,6 @@ const folderMap = {
   police_report: 'vcare_compliance_docs',
 };
 
-const docReportFolderMap = {
-  grama_niladhari: 'vcare_compliance_docs',
-  police_report: 'vcare_compliance_docs',
-};
-
 const uploadApplicationFiles = multer({
   storage: multerS3({
     s3,
@@ -46,32 +41,43 @@ const uploadApplicationFiles = multer({
   { name: 'profile_picture', maxCount: 1 },
   { name: 'nic_front', maxCount: 1 },
   { name: 'nic_back', maxCount: 1 },
-  { name: 'grama_niladhari', maxCount: 1 },
-  { name: 'police_report', maxCount: 1 },
+  // Multi-page compliance documents (proxy staff creation); stored as pages via
+  // services/complianceDocs.js, which also enforces the 5-page limit.
+  { name: 'grama_niladhari', maxCount: 5 },
+  { name: 'police_report', maxCount: 5 },
 ]);
 
-const uploadDocReportFiles = multer({
+// Compliance document pages (Grama Niladhari / Police report): up to 5 files per
+// request under field "files", PDF/JPG/PNG only, 10 MB each.
+const COMPLIANCE_MIME = /^(application\/pdf|image\/jpeg|image\/jpg|image\/png)$/;
+const uploadCompliancePagesRaw = multer({
   storage: multerS3({
     s3,
     bucket: BUCKET,
     contentType: multerS3.AUTO_CONTENT_TYPE,
     key: (req, file, cb) => {
-      const folder = docReportFolderMap[file.fieldname] || 'vcare_compliance_docs';
       const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-      cb(null, `${folder}/${Date.now()}_${safeName}`);
+      cb(null, `vcare_compliance_docs/${Date.now()}_${safeName}`);
     },
   }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 5 },
   fileFilter: (req, file, cb) => {
-    if (docReportFolderMap[file.fieldname] !== undefined) {
-      cb(null, true);
-    } else {
-      cb(new Error('Unexpected field: ' + file.fieldname));
-    }
+    if (file.fieldname !== 'files') return cb(new Error('Unexpected field: ' + file.fieldname));
+    if (!COMPLIANCE_MIME.test(file.mimetype)) return cb(new Error('Only PDF, JPG and PNG files are allowed.'));
+    cb(null, true);
   },
-}).fields([
-  { name: 'grama_niladhari', maxCount: 1 },
-  { name: 'police_report', maxCount: 1 },
-]);
+}).array('files', 5);
+
+// Turns multer errors into a 400 JSON reply instead of the generic error handler.
+const uploadCompliancePages = (req, res, next) => {
+  uploadCompliancePagesRaw(req, res, (err) => {
+    if (!err) return next();
+    let message = err.message || 'Upload failed.';
+    if (err.code === 'LIMIT_FILE_SIZE') message = 'Each file must be 10 MB or smaller.';
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') message = 'You can upload at most 5 files at a time.';
+    return res.status(400).json({ message });
+  });
+};
 
 const uploadPaymentReceipt = multer({
   storage: multerS3({
@@ -132,4 +138,4 @@ const uploadComplaintFiles = multer({
   },
 }).array('files', 5);
 
-module.exports = { uploadApplicationFiles, uploadDocReportFiles, uploadPaymentReceipt, uploadManagedDocument, uploadComplaintFiles };
+module.exports = { uploadApplicationFiles, uploadCompliancePages, COMPLIANCE_MIME, uploadPaymentReceipt, uploadManagedDocument, uploadComplaintFiles };

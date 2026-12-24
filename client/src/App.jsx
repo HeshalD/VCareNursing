@@ -191,6 +191,7 @@ function App() {
             <Route path="/services/join-team" element={<WorkersTeamPage />} />
             <Route path="/services/apply" element={<WorkerRegistrationPage />} />
             <Route path="/staff/documents/:token" element={<StaffDocumentUploadPage />} />
+            <Route path="/apply/documents/:applicationId" element={<StaffDocumentUploadPage />} />
             <Route path="/client/pay-receipt/:token" element={<ClientPaymentReceiptPage />} />
             <Route path="/verify-staff-otp" element={<VerifyStaffOTP />} />
             <Route path="/worker-registration-success" element={<WorkerRegistrationSuccessPage />} />

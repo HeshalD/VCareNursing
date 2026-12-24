@@ -5,6 +5,7 @@ import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
+import { complianceOverall, COMPLIANCE_OVERALL_STYLES } from '../../../utils/complianceDocs';
 
 const ROLE_LABELS = {
   CARETAKER: 'Caretaker',
@@ -25,13 +26,13 @@ function formatRoles(raw) {
   return parseRoles(raw).map(r => ROLE_LABELS[r] || r).join(', ') || '—';
 }
 
+// Grama Niladhari / Police report state: shown for accepted applications, and for
+// pending ones once the applicant has uploaded something after applying.
 function docStatus(app) {
-  if (app.status !== 'ACCEPTED') return null;
-  const gn = !!app.grama_niladhari_url;
-  const pr = !!app.police_report_url;
-  if (gn && pr) return 'full';
-  if (gn || pr) return 'partial';
-  return 'none';
+  if (app.status === 'REJECTED') return null;
+  const overall = complianceOverall(app.compliance_docs);
+  if (app.status !== 'ACCEPTED' && overall === 'none') return null;
+  return overall;
 }
 
 const STATUS_TABS = ['All', 'PENDING', 'ACCEPTED', 'REJECTED'];
@@ -247,10 +248,8 @@ const WorkerVerification = () => {
 
                       {/* Compliance Documents */}
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {app.status === 'ACCEPTED' ? (
-                          ds === 'full'    ? <Pill color="green" label="Fully Uploaded" /> :
-                          ds === 'partial' ? <Pill color="amber" label="1 Uploaded" /> :
-                                            <Pill color="slate" label="Not Uploaded" />
+                        {ds ? (
+                          <Pill color={COMPLIANCE_OVERALL_STYLES[ds].color} label={COMPLIANCE_OVERALL_STYLES[ds].label} />
                         ) : (
                           <span className="text-xs text-slate-300">—</span>
                         )}

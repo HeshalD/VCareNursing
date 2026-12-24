@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle, ArrowRight, Phone, Mail, Calendar, Briefcase, Home, FileText, User } from 'lucide-react';
+import { CheckCircle, ArrowRight, Phone, Mail, Calendar, Briefcase, Home, FileText, User, Upload, ShieldCheck } from 'lucide-react';
 import Navbar from '../../../components/layout/Navbar';
 import Footer from '../../../components/layout/Footer';
 // import LanguageToggle from '../../../i18n/LanguageToggle'; // hidden for this release
@@ -177,6 +177,34 @@ const WorkerRegistrationSuccessPage = () => {
                 </div>
               </div>
             </div>
+          </motion.div>
+        )}
+
+        {/* Upload Grama Niladhari / Police reports now (optional) */}
+        {applicationData?.application_id && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25 }}
+            className="bg-white rounded-2xl shadow-lg border-2 border-indigo-100 p-8 mb-8 flex flex-col sm:flex-row sm:items-center gap-6"
+          >
+            <div className="w-12 h-12 bg-indigo-50 rounded-xl flex items-center justify-center flex-shrink-0">
+              <ShieldCheck className="w-6 h-6 text-indigo-600" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-slate-900">{t('uploadDocs.title')}</h2>
+                <span className="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-xs font-semibold">{t('uploadDocs.optional')}</span>
+              </div>
+              <p className="text-sm text-slate-500 mt-1">{t('uploadDocs.description')}</p>
+            </div>
+            <button
+              onClick={() => navigate(`/apply/documents/${applicationData.application_id}`)}
+              className="flex items-center justify-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-full font-bold hover:bg-indigo-500 transition-all shadow-lg shadow-indigo-600/20 flex-shrink-0"
+            >
+              <Upload className="w-4 h-4" />
+              {t('uploadDocs.button')}
+            </button>
           </motion.div>
         )}
 

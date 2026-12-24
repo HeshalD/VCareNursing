@@ -143,137 +143,184 @@ exports.sendDocumentRequestByStaffId = async (req, res) => {
   }
 };
 
-// Public (token-gated, no auth): return staff name + document upload status.
-exports.getDocUploadPortal = async (req, res) => {
-  const { token } = req.params;
 
+// ── Multi-page compliance documents (Grama Niladhari / Police report) ─────────
+// Three entry points share the same handlers (services/complianceDocs.js):
+//   applicant  /api/staff/application-docs/:applicationId   public, phone-verified PENDING application
+//   staff      /api/staff/doc-upload/:token                  public, doc_upload_token from WhatsApp
+//   admin      /api/staff/compliance/:ownerKind/:ownerId     protected (ownerKind: application | staff)
+
+const compliance = require('../services/complianceDocs');
+const { resolveActorName } = require('../utils/activityLogger');
+const { sendComplianceDocRejected } = require('../utils/metaWhatsapp');
+
+const sendError = (res, err, context) => {
+  if (err instanceof compliance.ComplianceError) {
+    return res.status(err.status).json({ message: err.message, code: err.code });
+  }
+  console.error(`${context} Error:`, err.message);
+  return res.status(500).json({ message: 'Something went wrong. Please try again.' });
+};
+
+const resolvers = {
+  applicant: (req) => compliance.ownerFromApplicant(req.params.applicationId),
+  staff: (req) => compliance.ownerFromToken(req.params.token),
+  admin: (req) => compliance.ownerFromAdmin(req.params.ownerKind, req.params.ownerId),
+};
+
+const actorFor = async (mode, req, owner) => {
+  if (mode === 'applicant') return { kind: 'APPLICANT', userId: null, name: owner.name, role: 'APPLICANT' };
+  if (mode === 'staff') return { kind: 'STAFF', userId: null, name: owner.name, role: 'STAFF' };
+  let name = 'Admin';
+  try { name = (await resolveActorName(req.user.user_id)) || 'Admin'; } catch { /* keep default */ }
+  return { kind: 'ADMIN', userId: req.user.user_id, name, role: extractActorRole(req.user.role) };
+};
+
+const logComplianceActivity = async (actor, owner, actionType, details) => {
   try {
-    const result = await db.query(
-      `SELECT full_name, grama_niladhari_url, police_report_url
-       FROM staff_profiles WHERE doc_upload_token = $1`,
-      [token]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ message: 'Upload link is invalid or expired.' });
-    }
-
-    const { full_name, grama_niladhari_url, police_report_url } = result.rows[0];
-
-    res.status(200).json({
-      status: 'success',
-      data: { full_name, grama_niladhari_url, police_report_url },
+    await logActivity({
+      actorUserId: actor.userId,
+      actorName: actor.name,
+      actorRole: actor.role,
+      actionType,
+      entityType: owner.kind === 'application' ? 'STAFF_APPLICATION' : 'STAFF_PROFILE',
+      entityId: String(owner.id),
+      details: { staff_name: owner.name, ...details },
     });
-  } catch (error) {
-    console.error('Get Doc Upload Portal Error:', error.message);
-    res.status(500).json({ message: 'Error loading upload portal.' });
+  } catch (logErr) {
+    console.error(`Activity log failed (${actionType}):`, logErr.message);
   }
 };
 
-// Admin (protected): upload grama_niladhari and/or police_report on behalf of the staff member.
-exports.adminUploadDocuments = async (req, res) => {
-  const { applicationId } = req.params;
+const docLabel = (docType) => compliance.DOC_TYPES[docType]?.label || docType;
+
+const responseBody = async (mode, owner) => {
+  const documents = await compliance.listDocuments(owner, { includeDeleted: mode === 'admin' });
+  return {
+    status: 'success',
+    data: {
+      owner: { kind: owner.kind, name: owner.name, application_status: owner.applicationStatus || null },
+      documents,
+      max_pages: compliance.MAX_PAGES,
+    },
+  };
+};
+
+// GET: owner name + both documents with their pages.
+exports.getComplianceDocs = (mode) => async (req, res) => {
   try {
-    const appResult = await db.query(
-      `SELECT sp.staff_profile_id
-       FROM staff_applications sa
-       LEFT JOIN users u ON u.mobile_number = sa.mobile_number
-       LEFT JOIN staff_profiles sp ON sp.user_id = u.user_id
-       WHERE sa.application_id = $1 AND sa.status = 'ACCEPTED'`,
-      [applicationId]
-    );
-
-    if (appResult.rows.length === 0) {
-      return res.status(404).json({ message: 'Accepted application with linked staff profile not found.' });
-    }
-
-    const { staff_profile_id } = appResult.rows[0];
-    if (!staff_profile_id) {
-      return res.status(400).json({ message: 'Staff profile not found for this application.' });
-    }
-
-    const gramaNiladhariFile = req.files?.grama_niladhari?.[0];
-    const policeReportFile = req.files?.police_report?.[0];
-
-    if (!gramaNiladhariFile && !policeReportFile) {
-      return res.status(400).json({ message: 'No files were uploaded.' });
-    }
-
-    const updates = [];
-    const values = [];
-    if (gramaNiladhariFile) {
-      updates.push(`grama_niladhari_url = $${values.length + 1}`);
-      values.push(gramaNiladhariFile.location);
-    }
-    if (policeReportFile) {
-      updates.push(`police_report_url = $${values.length + 1}`);
-      values.push(policeReportFile.location);
-    }
-    values.push(staff_profile_id);
-
-    const updated = await db.query(
-      `UPDATE staff_profiles SET ${updates.join(', ')} WHERE staff_profile_id = $${values.length} RETURNING grama_niladhari_url, police_report_url`,
-      values
-    );
-
-    res.status(200).json({ status: 'success', data: updated.rows[0] });
-  } catch (error) {
-    console.error('Admin Upload Documents Error:', error.message);
-    res.status(500).json({ message: 'Error uploading documents.' });
+    const owner = await resolvers[mode](req);
+    res.status(200).json(await responseBody(mode, owner));
+  } catch (err) {
+    sendError(res, err, `Get compliance docs (${mode})`);
   }
 };
 
-// Public (token-gated, no auth): accept grama_niladhari and/or police_report file uploads.
-exports.uploadDocuments = async (req, res) => {
-  const { token } = req.params;
-
+// Runs before multer so a locked or full document is refused before any file reaches S3.
+exports.precheckAddPages = (mode) => async (req, res, next) => {
   try {
-    const profileResult = await db.query(
-      `SELECT staff_profile_id FROM staff_profiles WHERE doc_upload_token = $1`,
-      [token]
-    );
+    const owner = await resolvers[mode](req);
+    const actor = await actorFor(mode, req, owner);
+    await compliance.assertCanAddPages(owner, req.params.docType, actor);
+    req.complianceOwner = owner;
+    req.complianceActor = actor;
+    next();
+  } catch (err) {
+    sendError(res, err, `Precheck compliance upload (${mode})`);
+  }
+};
 
-    if (profileResult.rows.length === 0) {
-      return res.status(404).json({ message: 'Upload link is invalid or expired.' });
-    }
-
-    const { staff_profile_id } = profileResult.rows[0];
-
-    const gramaNiladhariFile = req.files?.grama_niladhari?.[0];
-    const policeReportFile = req.files?.police_report?.[0];
-
-    if (!gramaNiladhariFile && !policeReportFile) {
-      return res.status(400).json({ message: 'No files were uploaded.' });
-    }
-
-    const updates = [];
-    const values = [];
-
-    if (gramaNiladhariFile) {
-      updates.push(`grama_niladhari_url = $${values.length + 1}`);
-      values.push(gramaNiladhariFile.location);
-    }
-    if (policeReportFile) {
-      updates.push(`police_report_url = $${values.length + 1}`);
-      values.push(policeReportFile.location);
-    }
-
-    values.push(staff_profile_id);
-
-    const updated = await db.query(
-      `UPDATE staff_profiles SET ${updates.join(', ')}
-       WHERE staff_profile_id = $${values.length}
-       RETURNING grama_niladhari_url, police_report_url`,
-      values
-    );
-
-    res.status(200).json({
-      status: 'success',
-      message: 'Documents uploaded successfully.',
-      data: updated.rows[0],
+exports.addCompliancePages = (mode) => async (req, res) => {
+  try {
+    const owner = req.complianceOwner;
+    const actor = req.complianceActor;
+    const docType = compliance.assertDocType(req.params.docType);
+    const files = req.files || [];
+    await compliance.addPages(owner, docType, files, actor);
+    await logComplianceActivity(actor, owner, 'COMPLIANCE_DOC_PAGES_ADDED', {
+      document: docLabel(docType), pages_added: files.length, uploaded_by: actor.kind,
     });
-  } catch (error) {
-    console.error('Upload Documents Error:', error.message);
-    res.status(500).json({ message: 'Error uploading documents.' });
+    res.status(200).json(await responseBody(mode, owner));
+  } catch (err) {
+    sendError(res, err, `Add compliance pages (${mode})`);
+  }
+};
+
+exports.deleteCompliancePage = (mode) => async (req, res) => {
+  try {
+    const owner = await resolvers[mode](req);
+    const actor = await actorFor(mode, req, owner);
+    const out = await compliance.deletePage(owner, req.params.pageId, actor);
+    await logComplianceActivity(actor, owner, 'COMPLIANCE_DOC_PAGE_DELETED', {
+      document: docLabel(out.doc_type), page_id: req.params.pageId, pages_left: out.remaining, deleted_by: actor.kind,
+    });
+    res.status(200).json(await responseBody(mode, owner));
+  } catch (err) {
+    sendError(res, err, `Delete compliance page (${mode})`);
+  }
+};
+
+exports.reorderCompliancePages = (mode) => async (req, res) => {
+  try {
+    const owner = await resolvers[mode](req);
+    const actor = await actorFor(mode, req, owner);
+    const out = await compliance.reorderPages(owner, req.params.docType, req.body?.page_ids, actor);
+    await logComplianceActivity(actor, owner, 'COMPLIANCE_DOC_PAGES_REORDERED', {
+      document: docLabel(out.doc_type), reordered_by: actor.kind,
+    });
+    res.status(200).json(await responseBody(mode, owner));
+  } catch (err) {
+    sendError(res, err, `Reorder compliance pages (${mode})`);
+  }
+};
+
+// Admin only.
+exports.verifyComplianceDoc = async (req, res) => {
+  try {
+    const owner = await resolvers.admin(req);
+    const actor = await actorFor('admin', req, owner);
+    const out = await compliance.verifyDocument(owner, req.params.docType, actor);
+    await logComplianceActivity(actor, owner, 'COMPLIANCE_DOC_VERIFIED', {
+      document: docLabel(out.doc_type), previous_status: out.previous_status,
+    });
+    res.status(200).json(await responseBody('admin', owner));
+  } catch (err) {
+    sendError(res, err, 'Verify compliance doc');
+  }
+};
+
+// Admin only. Sends the "document rejected" WhatsApp once Meta has approved the
+// template (STAFF_DOC_REJECTED_WA_APPROVED=true); until then the reason is only
+// shown on the upload page and staff dashboard.
+exports.rejectComplianceDoc = async (req, res) => {
+  try {
+    const owner = await resolvers.admin(req);
+    const actor = await actorFor('admin', req, owner);
+    const out = await compliance.rejectDocument(owner, req.params.docType, req.body?.reason, actor);
+
+    let whatsapp = 'disabled';
+    if (process.env.STAFF_DOC_REJECTED_WA_APPROVED === 'true' && owner.mobile) {
+      const linkSuffix = owner.kind === 'staff'
+        ? (owner.docUploadToken ? `staff/documents/${owner.docUploadToken}` : null)
+        : `apply/documents/${owner.id}`;
+      if (linkSuffix) {
+        try {
+          const r = await sendComplianceDocRejected(owner.mobile, owner.name, docLabel(out.doc_type), out.reason, linkSuffix);
+          whatsapp = r?.blocked ? 'blocked' : 'sent';
+        } catch (waErr) {
+          whatsapp = 'failed';
+          console.error('Compliance doc rejected WhatsApp failed:', waErr.response?.data || waErr.message);
+        }
+      }
+    }
+
+    await logComplianceActivity(actor, owner, 'COMPLIANCE_DOC_REJECTED', {
+      document: docLabel(out.doc_type), reason: out.reason, previous_status: out.previous_status, whatsapp,
+    });
+    const body = await responseBody('admin', owner);
+    body.whatsapp = whatsapp;
+    res.status(200).json(body);
+  } catch (err) {
+    sendError(res, err, 'Reject compliance doc');
   }
 };

@@ -10,6 +10,7 @@ const { creditRecruiterForStaff } = require('../services/recruiterService');
 const { toE164, toE164ListWithNames, isValidPhone } = require('../utils/phone');
 const { isValidNic, normalizeNic, NIC_FORMAT_MESSAGE } = require('../utils/nic');
 const { resolveCity } = require('../utils/cityHelper');
+const { linkApplicationToProfile } = require('../services/complianceDocs');
 
 const getUploadedFileUrl = (files, fieldName) => (files && files[fieldName] && files[fieldName][0]) ? files[fieldName][0].location : null;
 
@@ -235,6 +236,12 @@ exports.verifyStaffApplicationOtp = async (req, res) => {
 
     // Delete OTP so it can't be reused
     await db.query('DELETE FROM staff_app_otps WHERE application_id = $1', [application_id]);
+
+    // Unlocks the applicant's own document upload link (/apply/documents/:applicationId).
+    await db.query(
+      'UPDATE staff_applications SET phone_verified_at = COALESCE(phone_verified_at, NOW()) WHERE application_id = $1',
+      [application_id]
+    );
 
     // Fetch application details for the success response
     const appResult = await db.query(
@@ -581,6 +588,10 @@ exports.acceptApplication = async (req, res) => {
           [staffProfileId]
         );
     }
+
+    // 3.5 Hand over any Grama Niladhari / Police report pages the applicant uploaded
+    // before acceptance to the staff profile (linked, not copied).
+    await linkApplicationToProfile(client, application_id, staffProfileId);
 
     // 4. Update Application Status
     await client.query(

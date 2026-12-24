@@ -22,6 +22,17 @@ import { categoryBadge, relatedTo, flowAmountClass, flowSign } from '../../../co
 import DateInput from '../../../components/common/DateInput';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import BankSelect from '../../../components/common/BankSelect';
+import { monthOptions, monthToRange, csvEscape, formatMoney } from './bankAccountUtils';
+import {
+	StatusDot,
+	inputCls,
+	primaryBtnCls,
+	ghostBtnCls,
+	iconBtnCls,
+	Field,
+	StatTile,
+} from './bankAccountHelpers';
+import AccountPaymentsView from './AccountPaymentsView';
 
 const parseToken = (token) => {
 	try {
@@ -29,31 +40,6 @@ const parseToken = (token) => {
 	} catch {
 		return null;
 	}
-};
-
-const monthOptions = () => {
-	const options = [];
-	const now = new Date();
-	for (let i = 0; i < 12; i++) {
-		const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-		const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-		const label = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-		options.push({ value, label });
-	}
-	return options;
-};
-
-const monthToRange = (monthValue) => {
-	const [year, month] = monthValue.split('-').map(Number);
-	const start = new Date(year, month - 1, 1);
-	const end = new Date(year, month, 0);
-	const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-	return { start_date: fmt(start), end_date: fmt(end) };
-};
-
-const csvEscape = (value) => {
-	const str = String(value ?? '');
-	return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 };
 
 // Mirrors backend/utils/transactionFlow.js MANUAL_CATEGORIES — categories an
@@ -95,64 +81,11 @@ const initialFormState = {
 	opening_balance_date: ''
 };
 
-const formatMoney = (value) => {
-	const amount = parseFloat(value || 0);
-	return `LKR ${amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-};
-
-const TX_STATUS_CONFIG = {
-	COMPLETED: { dot: 'bg-emerald-500', text: 'text-emerald-700', label: 'Completed' },
-	PENDING: { dot: 'bg-amber-400', text: 'text-amber-700', label: 'Pending' },
-	REJECTED: { dot: 'bg-red-400', text: 'text-red-700', label: 'Rejected' },
-};
-
-const StatusDot = ({ status }) => {
-	const cfg = TX_STATUS_CONFIG[status] || { dot: 'bg-slate-400', text: 'text-slate-600', label: status || '—' };
-	return (
-		<span className={`inline-flex items-center gap-1.5 text-xs font-medium ${cfg.text}`}>
-			<span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cfg.dot}`} />
-			{cfg.label}
-		</span>
-	);
-};
-
-const inputCls = 'w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-colors';
-const primaryBtnCls = 'inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
-const ghostBtnCls = 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors';
-const iconBtnCls = 'inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors';
-
 const SectionHeader = ({ title }) => (
 	<div className="px-5 pt-5 pb-2.5 border-b border-slate-100">
 		<p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{title}</p>
 	</div>
 );
-
-const Field = ({ label, required, children }) => (
-	<div>
-		<label className="block text-xs font-medium text-slate-600 mb-1">
-			{label}{required && <span className="text-red-500 ml-0.5">*</span>}
-		</label>
-		{children}
-	</div>
-);
-
-// Small stat tile used in the account detail panel — keeps every summary number
-// (transaction counts, balances, reconciliation status) in one glanceable row
-// instead of splitting them across two separate panels.
-const StatTile = ({ label, value, tone = 'slate' }) => {
-	const tones = {
-		slate: 'text-slate-900',
-		emerald: 'text-emerald-700',
-		amber: 'text-amber-700',
-		blue: 'text-blue-700',
-	};
-	return (
-		<div className="bg-white border border-slate-200 rounded-xl p-3.5">
-			<p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{label}</p>
-			<p className={`mt-1 text-base font-semibold ${tones[tone]}`}>{value}</p>
-		</div>
-	);
-};
 
 const BankAccounts = () => {
 	const { adminToken } = useAdminAuth();
@@ -186,6 +119,9 @@ const BankAccounts = () => {
 	});
 	const [monthFilter, setMonthFilter] = useState('');
 	const [auditMode, setAuditMode] = useState(false);
+	// 'ledger' = the app's accounting rows; 'payments' = the actual payments through the account
+	const [viewMode, setViewMode] = useState('ledger');
+	const [paymentsRefreshKey, setPaymentsRefreshKey] = useState(0);
 	const [verifyingId, setVerifyingId] = useState(null);
 
 	const [reconciliationLoading, setReconciliationLoading] = useState(false);
@@ -493,6 +429,7 @@ const BankAccounts = () => {
 
 	const refreshDetail = async () => {
 		if (!selectedAccount) return;
+		setPaymentsRefreshKey((k) => k + 1);
 		await Promise.all([
 			loadTransactionsForAccount(selectedAccount),
 			loadReconciliationForAccount(selectedAccount)
@@ -636,18 +573,42 @@ const BankAccounts = () => {
 									{selectedAccount.account_nickname}
 									<span className="ml-2 font-mono text-xs font-normal text-slate-400">{selectedAccount.account_number}</span>
 								</h3>
-								<p className="text-xs text-slate-400 mt-0.5">Transactions and reconciliation status for this account</p>
+								<p className="text-xs text-slate-400 mt-0.5">
+									{viewMode === 'payments'
+										? 'Actual payments through this account, not split by how the app handles them'
+										: 'Transactions and reconciliation status for this account'}
+								</p>
 							</div>
 							<div className="flex items-center gap-1 shrink-0">
-								<button
-									onClick={handleDownloadSheet}
-									title="Download bank sheet (CSV)"
-									disabled={transactions.length === 0}
-									className={`${ghostBtnCls} disabled:opacity-50 disabled:cursor-not-allowed`}
-								>
-									<Download className="h-3.5 w-3.5" />
-									Download
-								</button>
+								<div className="mr-2 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="Account view">
+									{[
+										{ value: 'ledger', label: 'Ledger' },
+										{ value: 'payments', label: 'Payments' },
+									].map((opt) => (
+										<button
+											key={opt.value}
+											role="tab"
+											aria-selected={viewMode === opt.value}
+											onClick={() => setViewMode(opt.value)}
+											className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${viewMode === opt.value
+												? 'bg-white text-slate-900 shadow-sm'
+												: 'text-slate-500 hover:text-slate-700'}`}
+										>
+											{opt.label}
+										</button>
+									))}
+								</div>
+								{viewMode === 'ledger' && (
+									<button
+										onClick={handleDownloadSheet}
+										title="Download bank sheet (CSV)"
+										disabled={transactions.length === 0}
+										className={`${ghostBtnCls} disabled:opacity-50 disabled:cursor-not-allowed`}
+									>
+										<Download className="h-3.5 w-3.5" />
+										Download
+									</button>
+								)}
 								{isSuperAdmin && (
 									<button
 										onClick={() => setAuditMode((prev) => !prev)}
@@ -669,6 +630,16 @@ const BankAccounts = () => {
 							</div>
 						</div>
 
+						{viewMode === 'payments' ? (
+							<div className="p-5">
+								<AccountPaymentsView
+									account={selectedAccount}
+									auditMode={auditMode}
+									isSuperAdmin={isSuperAdmin}
+									refreshKey={paymentsRefreshKey}
+								/>
+							</div>
+						) : (
 						<div className="p-5 space-y-4">
 							{/* One merged summary row — replaces two separate stat panels that used to repeat the same numbers */}
 							<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -806,6 +777,7 @@ const BankAccounts = () => {
 								</div>
 							)}
 						</div>
+						)}
 					</div>
 				)}
 

@@ -70,6 +70,8 @@ import BankSelect from '../../../components/common/BankSelect';
 import CitySelect from '../../../components/common/CitySelect';
 import EditedAmountBadge from '../components/EditedAmountBadge';
 import { ClientLink, PatientLink } from '../components/EntityLinks';
+import ComplianceDocumentManager from '../../../components/compliance/ComplianceDocumentManager';
+import { complianceOverall, COMPLIANCE_OVERALL_STYLES, summaryFromDocuments } from '../../../utils/complianceDocs';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const moneyFormatter = new Intl.NumberFormat('en-LK', {
@@ -227,13 +229,6 @@ const DocButton = ({ label, url }) => (
     </div>
     <Eye className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-400 flex-shrink-0" />
   </button>
-);
-
-const DocStatusBadge = ({ submitted }) => (
-  <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${submitted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${submitted ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-    {submitted ? 'Submitted' : 'Pending'}
-  </span>
 );
 
 const StatusPill = ({ value }) => {
@@ -601,6 +596,8 @@ const StaffDetailPageV2 = () => {
   const { adminToken, isLoading: authLoading, hasPermission } = useAdminAuth();
   const navigate = useNavigate();
   const { staffProfileId } = useParams();
+  // Grama Niladhari / Police report status, reported by the documents card.
+  const [complianceSummary, setComplianceSummary] = useState(null);
   const [searchParams] = useSearchParams();
 
   const [detail, setDetail] = useState(null);
@@ -1279,8 +1276,6 @@ const StaffDetailPageV2 = () => {
       profile_picture: null,
       nic_front: null,
       nic_back: null,
-      grama_niladhari: null,
-      police_report: null,
       documents: [],
     },
     removeDocumentUrls: [],
@@ -1324,8 +1319,6 @@ const StaffDetailPageV2 = () => {
       if (files.profile_picture) fd.append('profile_picture', files.profile_picture);
       if (files.nic_front) fd.append('nic_front', files.nic_front);
       if (files.nic_back) fd.append('nic_back', files.nic_back);
-      if (files.grama_niladhari) fd.append('grama_niladhari', files.grama_niladhari);
-      if (files.police_report) fd.append('police_report', files.police_report);
       files.documents.forEach((file) => fd.append('documents', file));
       if (removeDocumentUrls.length > 0) fd.append('remove_document_urls', JSON.stringify(removeDocumentUrls));
 
@@ -2314,7 +2307,11 @@ const StaffDetailPageV2 = () => {
 
   const renderDocuments = () => {
     const documentUrls = safeArray(profile.document_urls);
-    const complianceSubmitted = !!(profile.grama_niladhari_url && profile.police_report_url);
+    const complianceState = complianceOverall(complianceSummary || profile.compliance_docs);
+    const complianceStyle = {
+      green: 'bg-emerald-50 text-emerald-700', amber: 'bg-amber-50 text-amber-700',
+      red: 'bg-red-50 text-red-600', slate: 'bg-slate-100 text-slate-500',
+    }[COMPLIANCE_OVERALL_STYLES[complianceState].color];
 
     return (
       <div className="flex flex-col gap-4">
@@ -2330,7 +2327,9 @@ const StaffDetailPageV2 = () => {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-white border border-slate-200 rounded-lg p-4">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">Compliance status</p>
-            <DocStatusBadge submitted={complianceSubmitted} />
+            <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full ${complianceStyle}`}>
+              {COMPLIANCE_OVERALL_STYLES[complianceState].label}
+            </span>
           </div>
           <MiniCard label="NIC on file" value={profile.nic_front_url && profile.nic_back_url ? 'Yes' : 'Incomplete'} color={profile.nic_front_url && profile.nic_back_url ? '#059669' : '#dc2626'} />
           <MiniCard label="Supporting docs" value={documentUrls.length} />
@@ -2396,26 +2395,16 @@ const StaffDetailPageV2 = () => {
         </div>
 
         <Card>
-          <CardHead title="Compliance documents" sub="Grama Niladhari report and Police report" />
+          <CardHead title="Compliance documents" sub="Grama Niladhari report and Police report: several pages each (e.g. both sides)" />
           <CardBody>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[
-                { label: 'Grama Niladhari Report', url: profile.grama_niladhari_url },
-                { label: 'Police Report', url: profile.police_report_url },
-              ].map(({ label, url }) => (
-                <div key={label} className="border border-slate-200 rounded-lg p-3.5">
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <p className="text-sm font-semibold text-slate-800">{label}</p>
-                    <DocStatusBadge submitted={!!url} />
-                  </div>
-                  {url ? (
-                    <DocButton label={label} url={url} />
-                  ) : (
-                    <p className="text-xs text-slate-400">Not uploaded yet.</p>
-                  )}
-                </div>
-              ))}
-            </div>
+            <ComplianceDocumentManager
+              scope={{ mode: 'admin', ownerKind: 'staff', ownerId: staffProfileId }}
+              mode="admin"
+              authToken={adminToken}
+              canEdit={hasPermission('STAFF_DOC_ADMIN_UPLOAD')}
+              canVerify={hasPermission('STAFF_DOC_VERIFY')}
+              onChange={(documents) => setComplianceSummary(summaryFromDocuments(documents))}
+            />
           </CardBody>
         </Card>
 
@@ -3043,10 +3032,9 @@ const StaffDetailPageV2 = () => {
               <EditFileField label="NIC Back" selectedFile={editModal.files.nic_back} currentUrl={profile.nic_back_url} onChange={(file) => editSetFile('nic_back', file)} />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <EditFileField label="Grama Niladhari Report" selectedFile={editModal.files.grama_niladhari} currentUrl={profile.grama_niladhari_url} onChange={(file) => editSetFile('grama_niladhari', file)} />
-              <EditFileField label="Police Report" selectedFile={editModal.files.police_report} currentUrl={profile.police_report_url} onChange={(file) => editSetFile('police_report', file)} />
-            </div>
+            <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              Grama Niladhari and Police reports (several pages each) are managed in the Compliance documents card on the Documents tab.
+            </p>
 
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Supporting Documents</label>

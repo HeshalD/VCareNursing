@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Check, X, Eye, FileText,
   AlertCircle, ShieldCheck, Loader2,
-  BadgeCheck, StickyNote, Building2, Plus, Trash2, Pencil, Camera, Send, Upload, Save, Lock
+  BadgeCheck, StickyNote, Building2, Plus, Trash2, Pencil, Camera, Send, Save, Lock
 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
@@ -17,6 +17,8 @@ import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFor
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import BankSelect from '../../../components/common/BankSelect';
 import CitySelect from '../../../components/common/CitySelect';
+import ComplianceDocumentManager from '../../../components/compliance/ComplianceDocumentManager';
+import { complianceOverall, summaryFromDocuments } from '../../../utils/complianceDocs';
 
 const STAFF_ROLES = ['CARETAKER', 'NURSING_ASSISTANT', 'NURSE', 'PHYSIOTHERAPIST', 'NANNY', 'COUNSELLOR'];
 const GENDERS = ['MALE', 'FEMALE', 'OTHER'];
@@ -100,7 +102,7 @@ const DocButton = ({ label, onClick }) => (
 const WorkerVerificationDetailsPage = () => {
   const { applicationId } = useParams();
   const navigate = useNavigate();
-  const { adminToken } = useAdminAuth();
+  const { adminToken, hasPermission } = useAdminAuth();
 
   const [application, setApplication] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -127,9 +129,8 @@ const WorkerVerificationDetailsPage = () => {
   const [agreementLanguage, setAgreementLanguage] = useState('');
 
   const [sendingDocRequest, setSendingDocRequest] = useState(false);
-  const [uploadingDoc, setUploadingDoc] = useState({ gn: false, police: false });
-  const gnInputRef = useRef(null);
-  const policeInputRef = useRef(null);
+  // Grama Niladhari / Police report status, kept in step with the documents card.
+  const [complianceSummary, setComplianceSummary] = useState({});
   const [docRequestSentAt, setDocRequestSentAt] = useState(null);
 
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -234,6 +235,7 @@ const WorkerVerificationDetailsPage = () => {
         if (data.status === 'ACCEPTED') setActiveStep('documents');
       }
       if (data.doc_request_sent_at) setDocRequestSentAt(data.doc_request_sent_at);
+      setComplianceSummary(data.compliance_docs || {});
       if (data.status === 'ACCEPTED' && data.staff_profile_id) {
         fetchBankAccounts(data.staff_profile_id);
       }
@@ -372,22 +374,6 @@ const WorkerVerificationDetailsPage = () => {
     }
   };
 
-  const handleAdminDocUpload = async (field, file) => {
-    if (!file) return;
-    const key = field === 'grama_niladhari' ? 'gn' : 'police';
-    setUploadingDoc(p => ({ ...p, [key]: true }));
-    setActionError('');
-    try {
-      apiClient.setToken(adminToken);
-      const res = await apiClient.adminUploadComplianceDocs(applicationId, field, file);
-      setApplication(prev => ({ ...prev, ...res.data }));
-    } catch (err) {
-      setActionError(err.message || 'Failed to upload document.');
-    } finally {
-      setUploadingDoc(p => ({ ...p, [key]: false }));
-    }
-  };
-
   const openApproveModal = async () => {
     setActionError('');
     setApproveModal({ isOpen: true, staffId: '', adminRemarks: '', recruiterId: '', staffIdLoading: true, staffIdConflict: '', checkingStaffId: false });
@@ -502,8 +488,19 @@ const WorkerVerificationDetailsPage = () => {
   const roles = parseRoles(application.applied_roles);
   const isPending = application.status === 'PENDING';
   const isAccepted = application.status === 'ACCEPTED';
-  const docsComplete = !!(application.grama_niladhari_url && application.police_report_url);
-  const docsPartial = !docsComplete && !!(application.grama_niladhari_url || application.police_report_url);
+  // Documents can be reviewed before approval too (applicants may upload them right after applying).
+  const docsOverall = complianceOverall(complianceSummary);
+  const docsComplete = docsOverall === 'verified';
+  const docsHint = {
+    verified: 'Verified',
+    review: 'Awaiting review',
+    partial: 'Partially uploaded',
+    rejected: 'Rejected, waiting for re-upload',
+    none: 'Not started',
+  }[docsOverall];
+  const complianceScope = isAccepted && application.staff_profile_id
+    ? { mode: 'admin', ownerKind: 'staff', ownerId: application.staff_profile_id }
+    : { mode: 'admin', ownerKind: 'application', ownerId: applicationId };
   const bankComplete = bankAccounts.length > 0;
   const steps = [
     {
@@ -511,8 +508,8 @@ const WorkerVerificationDetailsPage = () => {
       hint: isAccepted ? 'Approved' : application.status === 'REJECTED' ? 'Rejected' : 'Pending review',
     },
     {
-      id: 'documents', label: 'Document Upload', locked: !isAccepted, done: docsComplete,
-      hint: !isAccepted ? 'Locked until approved' : docsComplete ? 'Complete' : docsPartial ? 'Partially uploaded' : 'Not started',
+      id: 'documents', label: 'Documents', locked: false, done: docsComplete,
+      hint: docsHint,
     },
     {
       id: 'bank', label: 'Bank Account', locked: !isAccepted || !application.staff_profile_id, done: bankComplete,
@@ -581,7 +578,7 @@ const WorkerVerificationDetailsPage = () => {
         </div>
       )}
 
-      {/* Steps: Approval first; Document Upload and Bank Account unlock after approval, in any order */}
+      {/* Steps: Approval first; Documents can be reviewed at any time; Bank Account unlocks after approval */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
         {steps.map((step, i) => {
           const isActive = activeStep === step.id;
@@ -669,11 +666,13 @@ const WorkerVerificationDetailsPage = () => {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500">Compliance Docs</span>
-                    {application.grama_niladhari_url && application.police_report_url
-                      ? <span className="text-xs font-medium text-emerald-700 flex items-center gap-1"><Check className="w-3 h-3" /> Complete</span>
-                      : (application.grama_niladhari_url || application.police_report_url)
-                        ? <span className="text-xs font-medium text-amber-700">Partial</span>
-                        : <span className="text-xs text-slate-400">Pending</span>}
+                    {docsOverall === 'verified'
+                      ? <span className="text-xs font-medium text-emerald-700 flex items-center gap-1"><Check className="w-3 h-3" /> Verified</span>
+                      : docsOverall === 'rejected'
+                        ? <span className="text-xs font-medium text-red-600">Rejected</span>
+                        : docsOverall === 'none'
+                          ? <span className="text-xs text-slate-400">Pending</span>
+                          : <span className="text-xs font-medium text-amber-700">{docsOverall === 'review' ? 'Awaiting review' : 'Partial'}</span>}
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500">Bank Account</span>
@@ -917,7 +916,7 @@ const WorkerVerificationDetailsPage = () => {
 
           </>)}
 
-          {activeStep === 'documents' && isAccepted && (<>
+          {activeStep === 'documents' && (<>
           {/* Contractor Agreement */}
           {application.status === 'ACCEPTED' && (
             <div className="bg-white border border-slate-200 rounded-lg">
@@ -952,57 +951,46 @@ const WorkerVerificationDetailsPage = () => {
             </div>
           )}
 
-          {/* Compliance Documents */}
-          {application.status === 'ACCEPTED' && (
-            <div className="bg-white border border-slate-200 rounded-lg">
-              <SectionHeader title="Compliance Documents">
+          {/* Compliance Documents (Grama Niladhari / Police report, multi-page).
+              Before approval these are the pages the applicant uploaded after applying;
+              once approved they belong to the staff profile. */}
+          <div className="bg-white border border-slate-200 rounded-lg">
+            <SectionHeader title="Compliance Documents">
+              {application.status === 'ACCEPTED' && (
                 <div className="flex items-center gap-2">
                   {docRequestSentAt && (
                     <span className="text-xs text-slate-400">Requested {formatDate(docRequestSentAt)}</span>
                   )}
                   <button onClick={handleSendDocRequest} disabled={sendingDocRequest || !application.mobile_number}
+                    title={docsOverall !== 'none' ? 'Pages already received are shown below' : undefined}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 text-white text-xs font-semibold rounded-lg hover:bg-violet-500 transition-all disabled:opacity-60">
                     {sendingDocRequest ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
                     {docRequestSentAt ? 'Resend Request' : 'Send Request'}
                   </button>
                 </div>
-              </SectionHeader>
-
-              <input ref={gnInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden"
-                onChange={e => { if (e.target.files?.[0]) { handleAdminDocUpload('grama_niladhari', e.target.files[0]); e.target.value = ''; } }} />
-              <input ref={policeInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden"
-                onChange={e => { if (e.target.files?.[0]) { handleAdminDocUpload('police_report', e.target.files[0]); e.target.value = ''; } }} />
-
-              <div className="px-5 pb-5 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { key: 'gn', field: 'grama_niladhari', label: 'Grama Niladhari Report', url: application.grama_niladhari_url, ref: gnInputRef },
-                  { key: 'police', field: 'police_report', label: 'Police Report', url: application.police_report_url, ref: policeInputRef },
-                ].map(({ key, label, url, ref }) => (
-                  <div key={key} className="border border-slate-200 rounded-lg p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-semibold text-slate-700">{label}</p>
-                      {url
-                        ? <span className="text-xs font-medium text-emerald-700 flex items-center gap-1"><Check className="w-3 h-3" /> Uploaded</span>
-                        : <span className="text-xs text-amber-600">Pending</span>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {url && (
-                        <button onClick={() => window.open(url, '_blank')}
-                          className="flex items-center gap-1 text-xs text-blue-600 hover:underline">
-                          <Eye className="w-3 h-3" /> View
-                        </button>
-                      )}
-                      <button onClick={() => ref.current?.click()} disabled={uploadingDoc[key]}
-                        className="ml-auto flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 transition-all disabled:opacity-60">
-                        {uploadingDoc[key] ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
-                        {url ? 'Replace' : 'Upload'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              )}
+            </SectionHeader>
+            <div className="px-5 pb-5 pt-4">
+              {isPending && (
+                <p className="text-xs text-slate-500 mb-3">
+                  Pages the applicant uploaded after applying. You can review them now; they move to the staff profile on approval.
+                </p>
+              )}
+              {application.status === 'REJECTED' && (
+                <p className="text-xs text-slate-500 mb-3">This application was rejected; documents are shown for reference only.</p>
+              )}
+              <ComplianceDocumentManager
+                key={JSON.stringify(complianceScope)}
+                scope={complianceScope}
+                mode="admin"
+                authToken={adminToken}
+                readOnly={application.status === 'REJECTED'}
+                canEdit={hasPermission('STAFF_DOC_ADMIN_UPLOAD')}
+                canVerify={hasPermission('STAFF_DOC_VERIFY')}
+                onChange={(documents) => setComplianceSummary(summaryFromDocuments(documents))}
+              />
             </div>
-          )}
+          </div>
 
           </>)}
 

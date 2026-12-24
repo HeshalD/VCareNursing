@@ -5,17 +5,20 @@
   },
   "welcome": {
     "greeting": "Hello, {{name}}",
-    "instructions": "To complete your registration with VCare Nursing, please upload the two documents below. You can upload them in any order and return to this link at any time."
+    "instructions": "To complete your registration with VCare Nursing, please upload the two documents below. You can upload them in any order and return to this link at any time.",
+    "instructionsApplicant": "Thank you for applying to VCare Nursing. If you have your Grama Niladhari Report and Police Report with you, you can upload them now. This is optional; you can also send them later when we contact you."
   },
   "allDone": {
-    "title": "All documents submitted!",
+    "title": "Documents received",
     "desc": "Our team will review your documents and get in touch with you shortly."
   },
   "errors": {
     "invalidLink": "This upload link is invalid or has expired.",
     "linkNotValid": "Link Not Valid",
     "fileTypeError": "Only JPG, PNG or PDF files are accepted.",
-    "uploadFailed": "Upload failed. Please try again."
+    "uploadFailed": "Upload failed. Please try again.",
+    "fileTooLarge": "Each file must be 10 MB or smaller.",
+    "tooManyPages": "A document can have at most {{max}} pages. You can add {{left}} more."
   },
   "docCard": {
     "uploaded": "Uploaded",
@@ -23,7 +26,19 @@
     "view": "View",
     "uploading": "Uploading...",
     "replace": "Replace",
-    "upload": "Upload"
+    "upload": "Upload pages",
+    "pageCount": "{{count}} of {{max}} pages uploaded",
+    "page": "Page {{n}}",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove page",
+    "confirmRemove": "Remove",
+    "addMore": "Add more pages",
+    "maxReached": "Maximum of {{max}} pages reached.",
+    "reorderHint": "Use the arrows to put the pages in the right order.",
+    "multiHint": "Most reports have two sides. Upload each side as a separate page (up to {{max}} pages). You can select several photos or files at once.",
+    "rejectedReason": "Not accepted: {{reason}}",
+    "lockedNote": "VCare has verified this document, so it can no longer be changed. Please contact us if something is wrong."
   },
   "documents": {
     "gramaNiladhari": {
@@ -37,5 +52,22 @@
   },
   "footer": {
     "contact": "If you have any questions please contact the VCare Nursing office directly."
+  },
+  "allVerified": {
+    "title": "Your documents are verified",
+    "desc": "Thank you. There is nothing more to upload."
+  },
+  "needsAttention": {
+    "title": "Please upload again",
+    "desc": "One of your documents was not accepted. See the reason below and upload it again."
+  },
+  "status": {
+    "notSubmitted": "Not uploaded",
+    "awaitingReview": "Waiting for review",
+    "verified": "Verified",
+    "rejected": "Not accepted"
+  },
+  "done": {
+    "backHome": "Back to home"
   }
 }

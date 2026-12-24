@@ -1,4 +1,41 @@
 const db = require('../config/db');
+const complianceDocs = require('../services/complianceDocs');
+// Per-document status/page count for a staff row (alias sp); no file URLs.
+const STAFF_COMPLIANCE_SUMMARY_SQL = complianceDocs.complianceSummarySql('cd.staff_profile_id = sp.staff_profile_id');
+
+// Grama Niladhari / Police report files sent with the proxy create / edit staff forms.
+const complianceFilesFromForm = (files) => ({
+    GRAMA_NILADHARI: (files && files.grama_niladhari) || [],
+    POLICE_REPORT: (files && files.police_report) || [],
+});
+
+// Adds the form's files as compliance document pages (uploaded by the admin).
+// Returns null on success, or an error message (the profile itself was saved).
+async function addComplianceFormFiles(req, owner, complianceFiles) {
+    let actorName = 'Admin';
+    try { actorName = (await require('../utils/activityLogger').resolveActorName(req.user.user_id)) || 'Admin'; } catch { /* keep default */ }
+    const actor = { kind: 'ADMIN', userId: req.user.user_id, name: actorName };
+    const errors = [];
+    for (const docType of complianceDocs.DOC_TYPE_KEYS) {
+        const files = complianceFiles[docType];
+        if (!files.length) continue;
+        try {
+            await complianceDocs.addPages(owner, docType, files, actor);
+            try {
+                await logActivity({
+                    actorUserId: actor.userId, actorName, actorRole: null,
+                    actionType: 'COMPLIANCE_DOC_PAGES_ADDED', entityType: 'STAFF_PROFILE', entityId: String(owner.id),
+                    details: { staff_name: owner.name, document: complianceDocs.DOC_TYPES[docType].label, pages_added: files.length, uploaded_by: 'ADMIN' },
+                });
+            } catch (logErr) {
+                console.error('Activity log failed (compliance form pages):', logErr.message);
+            }
+        } catch (e) {
+            errors.push(`${complianceDocs.DOC_TYPES[docType].label}: ${e.message}`);
+        }
+    }
+    return errors.length ? errors.join(' ') : null;
+}
 const { buildCeftExport, buildLine, periodAmount, paidForPeriod, PERIOD_FIGURES_JOIN, WORK_DAY_SQL, WORK_DAY_JOIN } = require('../services/ceftExport');
 const bcrypt = require('bcrypt');
 const { userHasPermission } = require('../middleware/authMiddleware');
@@ -350,8 +387,7 @@ exports.getStaffByID = async (req, res) => {
                 sp.date_of_birth,
                 sp.experience_level,
                 sp.doc_upload_token,
-                sp.grama_niladhari_url,
-                sp.police_report_url,
+                ${STAFF_COMPLIANCE_SUMMARY_SQL} AS compliance_docs,
                 sp.languages,
                 sp.secondary_phone_numbers,
                 sp.youtube_links,
@@ -418,8 +454,7 @@ exports.getStaffByUserID = async (req, res) => {
                 sp.date_of_birth,
                 sp.experience_level,
                 sp.doc_upload_token,
-                sp.grama_niladhari_url,
-                sp.police_report_url,
+                ${STAFF_COMPLIANCE_SUMMARY_SQL} AS compliance_docs,
                 sp.languages,
                 sp.secondary_phone_numbers,
                 sp.youtube_links,
@@ -482,7 +517,8 @@ exports.getAdminStaffDetail = async (req, res) => {
         // 1) Profile + user
         const profileQuery = `
             SELECT sp.*, u.user_id, u.email, u.mobile_number, u.role, u.is_active,
-                   sa.agreement_sent_at
+                   sa.agreement_sent_at,
+                   ${STAFF_COMPLIANCE_SUMMARY_SQL} AS compliance_docs
             FROM staff_profiles sp
             JOIN users u ON sp.user_id = u.user_id
             LEFT JOIN LATERAL (
@@ -1741,8 +1777,7 @@ exports.getAllStaff = async (req, res) => {
                 sp.date_of_birth,
                 sp.experience_level,
                 sp.doc_upload_token,
-                sp.grama_niladhari_url,
-                sp.police_report_url,
+                ${STAFF_COMPLIANCE_SUMMARY_SQL} AS compliance_docs,
                 sp.languages,
                 sp.secondary_phone_numbers,
                 sp.youtube_links,
@@ -1861,8 +1896,6 @@ exports.getAvailableStaff = async (req, res) => {
                 sp.date_of_birth,
                 sp.experience_level,
                 sp.doc_upload_token,
-                sp.grama_niladhari_url,
-                sp.police_report_url,
                 sp.created_at,
                 sp.advance_threshold_amount,
                 u.user_id,
@@ -3909,8 +3942,15 @@ exports.updateStaffProfile = async (req, res) => {
     const uploadedProfilePicture = req.files && req.files.profile_picture ? req.files.profile_picture[0].location : null;
     const uploadedNicFront = getUploadedFileUrl(req.files, 'nic_front');
     const uploadedNicBack = getUploadedFileUrl(req.files, 'nic_back');
-    const uploadedGramaNiladhari = getUploadedFileUrl(req.files, 'grama_niladhari');
-    const uploadedPoliceReport = getUploadedFileUrl(req.files, 'police_report');
+    // Grama Niladhari / Police report files become extra pages of the multi-page
+    // compliance documents (services/complianceDocs.js); the old single-file columns
+    // are no longer written.
+    const complianceFiles = complianceFilesFromForm(req.files);
+    try {
+        complianceDocs.validateFormFiles(complianceFiles);
+    } catch (e) {
+        return res.status(e.status || 400).json({ status: 'error', message: e.message });
+    }
 
     try {
         // Validate staff exists
@@ -4083,8 +4123,6 @@ exports.updateStaffProfile = async (req, res) => {
         const finalProfilePicture = uploadedProfilePicture || existingStaff.profile_picture_url;
         const finalNicFront = uploadedNicFront || existingStaff.nic_front_url;
         const finalNicBack = uploadedNicBack || existingStaff.nic_back_url;
-        const finalGramaNiladhari = uploadedGramaNiladhari || existingStaff.grama_niladhari_url;
-        const finalPoliceReport = uploadedPoliceReport || existingStaff.police_report_url;
 
         // Update staff profile.
         // `completeness` mirrors the fields WorkerRegistrationPage.jsx's isFormValid()
@@ -4196,8 +4234,8 @@ exports.updateStaffProfile = async (req, res) => {
             normalizeNic(nic_number),
             finalNicFront || null,
             finalNicBack || null,
-            finalGramaNiladhari || null,
-            finalPoliceReport || null,
+            null, // grama_niladhari_url: legacy, kept as is
+            null, // police_report_url: legacy, kept as is
             experience_level || null,
             languagesToSet,
             youtubeLinksToSet,
@@ -4209,6 +4247,11 @@ exports.updateStaffProfile = async (req, res) => {
         ];
 
         const result = await db.query(updateQuery, updateValues);
+
+        let complianceError = null;
+        if (complianceFiles.GRAMA_NILADHARI.length || complianceFiles.POLICE_REPORT.length) {
+            complianceError = await addComplianceFormFiles(req, { kind: 'staff', id: staff_profile_id, name: result.rows[0].full_name }, complianceFiles);
+        }
 
         // Get updated user info
         const userQuery = `
@@ -4239,7 +4282,10 @@ exports.updateStaffProfile = async (req, res) => {
 
         res.status(200).json({
             status: 'success',
-            message: 'Staff profile updated successfully',
+            message: complianceError
+                ? `Staff profile updated, but the documents were not added: ${complianceError}`
+                : 'Staff profile updated successfully',
+            compliance_error: complianceError,
             data: {
                 ...result.rows[0],
                 user_info: {
@@ -4316,8 +4362,14 @@ exports.createStaffProfile = async (req, res) => {
     const uploadedProfilePicture = req.files && req.files.profile_picture ? req.files.profile_picture[0].location : null;
     const uploadedNicFront = req.files && req.files.nic_front ? req.files.nic_front[0].location : null;
     const uploadedNicBack = req.files && req.files.nic_back ? req.files.nic_back[0].location : null;
-    const uploadedGramaNiladhari = req.files && req.files.grama_niladhari ? req.files.grama_niladhari[0].location : null;
-    const uploadedPoliceReport = req.files && req.files.police_report ? req.files.police_report[0].location : null;
+    // Grama Niladhari / Police report: up to 5 pages each, stored as compliance
+    // document pages after the profile is created.
+    const complianceFiles = complianceFilesFromForm(req.files);
+    try {
+        complianceDocs.validateFormFiles(complianceFiles);
+    } catch (e) {
+        return res.status(e.status || 400).json({ status: 'error', message: e.message });
+    }
 
     try {
         // Validate required fields
@@ -4539,8 +4591,8 @@ exports.createStaffProfile = async (req, res) => {
             staff_code ? String(staff_code).trim() : null,
             experience_level || null,
             admin_remarks || null,
-            uploadedGramaNiladhari || null,
-            uploadedPoliceReport || null,
+            null, // grama_niladhari_url: legacy, see compliance pages below
+            null, // police_report_url: legacy, see compliance pages below
             createLanguages,
             createYoutubeLinks,
             JSON.stringify(createSecondaryPhones),
@@ -4549,6 +4601,11 @@ exports.createStaffProfile = async (req, res) => {
         ];
 
         const result = await db.query(insertQuery, insertValues);
+
+        let complianceError = null;
+        if (complianceFiles.GRAMA_NILADHARI.length || complianceFiles.POLICE_REPORT.length) {
+            complianceError = await addComplianceFormFiles(req, { kind: 'staff', id: result.rows[0].staff_profile_id, name: result.rows[0].full_name }, complianceFiles);
+        }
 
         // Activity log (non-fatal)
         try {
@@ -4587,7 +4644,10 @@ exports.createStaffProfile = async (req, res) => {
 
         res.status(201).json({
             status: 'success',
-            message: 'Staff profile created successfully',
+            message: complianceError
+                ? `Staff profile created, but the documents were not added: ${complianceError}`
+                : 'Staff profile created successfully',
+            compliance_error: complianceError,
             data: {
                 ...result.rows[0],
                 tempPassword,
@@ -4939,8 +4999,6 @@ exports.getTopRatedStaff = async (req, res) => {
                 sp.date_of_birth,
                 sp.experience_level,
                 sp.doc_upload_token,
-                sp.grama_niladhari_url,
-                sp.police_report_url,
                 sp.created_at,
                 sp.advance_threshold_amount,
                 CAST(sp.average_rating AS FLOAT) as average_rating,

@@ -36,6 +36,7 @@ const EVENTS = [
   { key: 'staff_application_rejected', group: 'Staff recruitment', label: 'Application rejected', desc: 'Rejection notice with the reason.', whatsapp: true, sms: true, templates: ['vcare_staff_application_rejected'] },
   { key: 'staff_agreement', group: 'Staff recruitment', label: 'Contractor agreement PDF', desc: 'Independent Contractor Agreement sent to an approved applicant.', whatsapp: true, sms: false, templates: ['vcare_staff_agreement'] },
   { key: 'staff_doc_upload_request', group: 'Staff recruitment', label: 'Document upload request', desc: 'Link to upload Grama Niladhari / Police reports.', whatsapp: true, sms: false, templates: ['vcare_staff_doc_upload_request'] },
+  { key: 'staff_doc_rejected', group: 'Staff recruitment', label: 'Compliance document rejected', desc: 'Tells staff / applicants their Grama Niladhari or Police report was rejected, with the reason and an upload link. Also needs STAFF_DOC_REJECTED_WA_APPROVED=true once Meta approves the template.', whatsapp: true, sms: false, templates: ['vcare_staff_doc_rejected'] },
   { key: 'staff_account_created', group: 'Staff recruitment', label: 'Staff account created (login details)', desc: 'Temporary credentials sent when an admin creates a staff profile.', whatsapp: true, sms: false, templates: ['vcare_staff_account_created'] },
 
   // ── Bookings & assignments ──

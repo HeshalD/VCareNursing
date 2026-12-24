@@ -7,6 +7,7 @@ import apiClient from '../../../api/api';
 import useAutoRefresh from '../../../hooks/useAutoRefresh';
 import useDebouncedValue from '../../../hooks/useDebouncedValue';
 import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
+import { complianceOverall } from '../../../utils/complianceDocs';
 
 const PAGE_SIZE = 50;
 
@@ -68,10 +69,15 @@ const GenderIcon = ({ gender }) => {
 };
 
 const DocsStatusDot = ({ worker }) => {
-  const submitted = !!(worker.grama_niladhari_url && worker.police_report_url);
-  const cfg = submitted
-    ? { dot: 'bg-emerald-500', text: 'text-emerald-700', label: 'Documents Submitted' }
-    : { dot: 'bg-amber-400',   text: 'text-amber-700',   label: 'Documents Pending' };
+  // Grama Niladhari / Police report: complete only once both are verified.
+  const overall = complianceOverall(worker.compliance_docs);
+  const cfg = {
+    verified: { dot: 'bg-emerald-500', text: 'text-emerald-700', label: 'Documents Verified' },
+    review:   { dot: 'bg-amber-400',   text: 'text-amber-700',   label: 'Documents Awaiting Review' },
+    partial:  { dot: 'bg-amber-400',   text: 'text-amber-700',   label: 'Documents Partial' },
+    rejected: { dot: 'bg-red-500',     text: 'text-red-600',     label: 'Documents Rejected' },
+    none:     { dot: 'bg-slate-300',   text: 'text-slate-500',   label: 'Documents Pending' },
+  }[overall];
 
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${cfg.text}`}>

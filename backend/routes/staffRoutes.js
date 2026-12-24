@@ -8,6 +8,13 @@ const { uploadApplicationFiles } = require('../middleware/uploadMiddleware');
 const { protect, restrictTo, requirePermission, userHasPermission } = require('../middleware/authMiddleware');
 const { complaintLink, describers: cl } = require('../middleware/complaintLink');
 const db = require('../config/db');
+const { complianceSummarySql, complianceCompleteSql } = require('../services/complianceDocs');
+
+// Which compliance documents belong to an application row (sa) on the Worker
+// Verifications pages: the staff profile's once accepted, the application's before.
+const COMPLIANCE_OWNER_SQL = `(CASE WHEN sa.status = 'ACCEPTED' AND sp.staff_profile_id IS NOT NULL
+  THEN cd.staff_profile_id = sp.staff_profile_id
+  ELSE cd.application_id = sa.application_id END)`;
 const { toE164 } = require('../utils/phone');
 
 // Public: Check if a mobile number is already registered as a non-CLIENT user
@@ -73,12 +80,10 @@ router.post('/resend-otp', staffAppController.resendStaffApplicationOtp);
 router.get('/applications', protect, requirePermission('VIEW_WORKER_VERIFICATIONS'), async (req, res) => {
   const apps = await db.query(`
     SELECT sa.*,
-      sp.grama_niladhari_url,
-      sp.police_report_url,
+      sp.staff_profile_id,
+      ${complianceSummarySql(COMPLIANCE_OWNER_SQL)} AS compliance_docs,
       CASE
-        WHEN sa.status = 'ACCEPTED'
-          AND (sp.grama_niladhari_url IS NULL OR sp.police_report_url IS NULL)
-        THEN false
+        WHEN sa.status = 'ACCEPTED' THEN ${complianceCompleteSql(COMPLIANCE_OWNER_SQL)}
         ELSE true
       END AS docs_complete,
       COALESCE((
@@ -101,9 +106,8 @@ router.get('/applications/:applicationId', protect, requirePermission('VIEW_WORK
       SELECT sa.*,
         sp.staff_profile_id,
         sp.doc_upload_token,
-        sp.grama_niladhari_url,
-        sp.police_report_url,
-        sp.doc_request_sent_at
+        sp.doc_request_sent_at,
+        ${complianceSummarySql(COMPLIANCE_OWNER_SQL)} AS compliance_docs
       FROM staff_applications sa
       LEFT JOIN users u ON u.mobile_number = sa.mobile_number
       LEFT JOIN staff_profiles sp ON sp.user_id = u.user_id

@@ -34,15 +34,24 @@
   },
   "documents": {
     "title": "Required Documents",
-    "complete": "Complete",
+    "complete": "Verified",
     "actionRequired": "Action required",
-    "description": "Upload your Grama Niladhari Report and Police Report to complete your registration.",
+    "description": "Upload your Grama Niladhari Report and Police Report (both sides, up to 5 pages each) to complete your registration. VCare will verify them.",
     "gramaNiladhari": "Grama Niladhari Report",
     "policeReport": "Police Report",
     "uploaded": "Uploaded",
     "pending": "Pending",
     "view": "View",
-    "uploadButton": "Upload Documents"
+    "uploadButton": "Upload / Update Documents",
+    "viewButton": "View Documents",
+    "pages": "{{count}} page(s)",
+    "rejectedReason": "Not accepted: {{reason}}",
+    "status": {
+      "NOT_SUBMITTED": "Not uploaded",
+      "AWAITING_REVIEW": "Waiting for review",
+      "VERIFIED": "Verified",
+      "REJECTED": "Not accepted, please upload again"
+    }
   },
   "stats": {
     "wallet": {
