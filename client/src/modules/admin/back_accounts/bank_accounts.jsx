@@ -33,6 +33,7 @@ import {
 	StatTile,
 } from './bankAccountHelpers';
 import AccountPaymentsView from './AccountPaymentsView';
+import CombinedStatementModal from './CombinedStatementModal';
 
 const parseToken = (token) => {
 	try {
@@ -133,6 +134,8 @@ const BankAccounts = () => {
 	const [pettyCashError, setPettyCashError] = useState('');
 
 	const pettyCashAccount = useMemo(() => accounts.find((a) => a.is_petty_cash), [accounts]);
+
+	const [showCombinedStatement, setShowCombinedStatement] = useState(false);
 
 	const [showTransferForm, setShowTransferForm] = useState(false);
 	const [transferForm, setTransferForm] = useState(initialTransferForm);
@@ -451,6 +454,12 @@ const BankAccounts = () => {
 					<button onClick={loadAccounts} title="Refresh" className={iconBtnCls}>
 						<RefreshCw className="h-4 w-4" />
 					</button>
+					{accounts.length > 0 && (
+						<button onClick={() => setShowCombinedStatement(true)} title="Download one statement covering all accounts" className={ghostBtnCls}>
+							<Download className="h-4 w-4" />
+							Combined Statement
+						</button>
+					)}
 					{accounts.length >= 2 && (
 						<button onClick={handleOpenTransferForm} className={ghostBtnCls}>
 							<ArrowRightLeft className="h-4 w-4" />
@@ -1011,6 +1020,14 @@ const BankAccounts = () => {
 						</div>
 					</div>
 				</div>
+			)}
+
+			{showCombinedStatement && (
+				<CombinedStatementModal
+					accounts={accounts}
+					initialView={viewMode}
+					onClose={() => setShowCombinedStatement(false)}
+				/>
 			)}
 
 			{/* ── Transfer Funds modal ─────────────────────────────────────────── */}

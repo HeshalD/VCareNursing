@@ -3,7 +3,7 @@ import { ChevronRight, CheckCircle2, Download, Wallet } from 'lucide-react';
 import apiClient from '../../../api/api';
 import { categoryBadge } from '../../../constants/transactionCategories';
 import DateInput from '../../../components/common/DateInput';
-import { monthOptions, monthToRange, csvEscape, formatMoney } from './bankAccountUtils';
+import { monthOptions, monthToRange, csvEscape, formatMoney, PAYMENT_TYPE_LABELS, partyOf } from './bankAccountUtils';
 import {
 	StatusDot,
 	inputCls,
@@ -19,24 +19,11 @@ import {
 // top-up / registration fee / booking payment lines. Backend:
 // services/bankAccountPayments.js.
 
-const PAYMENT_TYPE_LABELS = {
-	CLIENT_PAYMENT: 'Client payment',
-	BOOKING_PAYMENT: 'Booking payment',
-	QUOTE_PAYMENT: 'Quotation payment',
-	INVOICE_PAYMENT: 'Invoice payment',
-};
-
 const emptyFilters = { start_date: '', end_date: '', verified: '' };
 
 const typeCell = (p) => {
 	if (p.kind === 'TX') return categoryBadge(p.category, p.custom_label);
 	return <span className="text-xs font-medium text-slate-700">{PAYMENT_TYPE_LABELS[p.detail_type] || 'Payment'}</span>;
-};
-
-const partyOf = (p) => {
-	if (p.client_name) return { primary: p.client_name, secondary: p.client_code || 'Client' };
-	if (p.party_name) return { primary: p.party_name, secondary: p.kind === 'TX' ? '' : 'Client' };
-	return { primary: '—', secondary: '' };
 };
 
 const signed = (p) => `${p.direction === 'IN' ? '+ ' : '− '}${formatMoney(p.amount)}`;

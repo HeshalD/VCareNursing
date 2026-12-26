@@ -529,6 +529,7 @@ const getAccountTransactions = async (req, res) => {
         t.client_id,
         t.staff_profile_id,
         t.category,
+        t.transaction_type,
         t.external_party,
         t.bank_verified,
         t.bank_verified_at,

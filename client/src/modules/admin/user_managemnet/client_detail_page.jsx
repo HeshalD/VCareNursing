@@ -1393,14 +1393,22 @@ const ClientDetailPage = () => {
             {receipts.map((rcpt, index) => {
               const busy = receiptBusy === rcpt.receipt_id;
               const items = Array.isArray(rcpt.line_items) ? rcpt.line_items : [];
+              // An edited payment keeps its old receipt as a voided copy; the replacement is the live one.
+              const voided = !!rcpt.voided_at;
+              const replacedByCode = voided && rcpt.replaced_by_receipt_id
+                ? receipts.find((x) => x.receipt_id === rcpt.replaced_by_receipt_id)?.receipt_code
+                : null;
+              const voidedLabel = replacedByCode ? `Replaced by ${replacedByCode}` : 'Voided';
               return (
                 <ExpandableRow
                   key={rcpt.receipt_id || index}
                   summary={
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                      <span className="font-semibold text-gray-900 text-sm">{rcpt.receipt_code}</span>
-                      <span className="font-bold text-gray-800 text-sm">{formatMoney(rcpt.total_amount)}</span>
-                      {rcpt.whatsapp_sent ? (
+                      <span className={`font-semibold text-sm ${voided ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{rcpt.receipt_code}</span>
+                      <span className={`font-bold text-sm ${voided ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{formatMoney(rcpt.total_amount)}</span>
+                      {voided ? (
+                        <span title={rcpt.void_reason || undefined} className="inline-flex items-center rounded bg-gray-200 px-2 py-0.5 text-xs font-semibold text-gray-600">{voidedLabel}</span>
+                      ) : rcpt.whatsapp_sent ? (
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                           <Check className="h-3 w-3" /> Sent
                         </span>
@@ -1442,7 +1450,15 @@ const ClientDetailPage = () => {
                       </div>
                     )}
 
-                    {rcpt.send_error && (
+                    {voided && (
+                      <p className="text-xs text-gray-500">
+                        {replacedByCode
+                          ? `This payment was edited, so this receipt is no longer valid. To edit, delete or send the payment, use ${replacedByCode}.`
+                          : 'This receipt was voided and no longer counts as a payment.'}
+                      </p>
+                    )}
+
+                    {rcpt.send_error && !voided && (
                       <p className="text-xs text-red-600">Last WhatsApp send failed â€” try sending again.</p>
                     )}
 
@@ -1459,16 +1475,18 @@ const ClientDetailPage = () => {
                       ) : (
                         <span className="text-xs text-amber-600">Receipt PDF generatingâ€¦</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleSendReceipt(rcpt.receipt_id)}
-                        disabled={busy || !clientProfile.mobile_number}
-                        title={!clientProfile.mobile_number ? 'Client has no mobile number on record' : 'Send receipt via WhatsApp'}
-                        className="inline-flex items-center gap-1.5 rounded bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        {busy ? 'Sendingâ€¦' : rcpt.whatsapp_sent ? 'Resend Receipt' : 'Send Receipt'}
-                      </button>
+                      {!voided && (
+                        <button
+                          type="button"
+                          onClick={() => handleSendReceipt(rcpt.receipt_id)}
+                          disabled={busy || !clientProfile.mobile_number}
+                          title={!clientProfile.mobile_number ? 'Client has no mobile number on record' : 'Send receipt via WhatsApp'}
+                          className="inline-flex items-center gap-1.5 rounded bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          {busy ? 'Sendingâ€¦' : rcpt.whatsapp_sent ? 'Resend Receipt' : 'Send Receipt'}
+                        </button>
+                      )}
                       {canEditPayments && !rcpt.voided_at && (
                         <button
                           type="button"

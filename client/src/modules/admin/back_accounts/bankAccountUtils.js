@@ -29,3 +29,16 @@ export const formatMoney = (value) => {
 	const amount = parseFloat(value || 0);
 	return `LKR ${amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
+
+export const PAYMENT_TYPE_LABELS = {
+	CLIENT_PAYMENT: 'Client payment',
+	BOOKING_PAYMENT: 'Booking payment',
+	QUOTE_PAYMENT: 'Quotation payment',
+	INVOICE_PAYMENT: 'Invoice payment',
+};
+
+export const partyOf = (p) => {
+	if (p.client_name) return { primary: p.client_name, secondary: p.client_code || 'Client' };
+	if (p.party_name) return { primary: p.party_name, secondary: p.kind === 'TX' ? '' : 'Client' };
+	return { primary: '—', secondary: '' };
+};
