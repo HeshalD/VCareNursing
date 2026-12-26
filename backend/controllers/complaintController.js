@@ -475,8 +475,10 @@ async function describeLinks(c, { forClient = false } = {}) {
   if (c.staff_profile_id) {
     const r = await db.query(
       `SELECT sp.staff_profile_id, sp.full_name, sp.staff_code, sp.designation, sp.is_active,
-              (SELECT ROUND(AVG(rating)::numeric, 1) FROM staff_reviews sr WHERE sr.staff_profile_id = sp.staff_profile_id) AS avg_rating,
-              (SELECT COUNT(*)::int FROM staff_reviews sr WHERE sr.staff_profile_id = sp.staff_profile_id) AS review_count
+              (SELECT ROUND(AVG(rating)::numeric, 1) FROM staff_reviews sr WHERE sr.staff_profile_id = sp.staff_profile_id
+                 AND sr.is_visible AND sr.approval_status = 'APPROVED' AND sr.deleted_at IS NULL) AS avg_rating,
+              (SELECT COUNT(*)::int FROM staff_reviews sr WHERE sr.staff_profile_id = sp.staff_profile_id
+                 AND sr.is_visible AND sr.approval_status = 'APPROVED' AND sr.deleted_at IS NULL) AS review_count
        FROM staff_profiles sp WHERE sp.staff_profile_id = $1`, [c.staff_profile_id]);
     const s = r.rows[0] || null;
     if (s && forClient) out.staff = { full_name: s.full_name };

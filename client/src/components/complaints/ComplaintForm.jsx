@@ -7,6 +7,8 @@
 //   submitting, error
 //   adminMode    — boolean
 //   onCancel
+//   initial      — optional prefill { booking_id, staff_profile_id, subject, description }
+//                  (e.g. raising a complaint from a low-rated review)
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Paperclip, X, Loader2, AlertCircle, Phone, ShieldAlert } from 'lucide-react';
 import { COMPLAINT_CATEGORIES } from '../../constants/complaintCategories';
@@ -88,12 +90,13 @@ function CategoryStep({ onPick }) {
   );
 }
 
-export default function ComplaintForm({ options, onSubmit, submitting = false, error = '', adminMode = false, onCancel }) {
+export default function ComplaintForm({ options, onSubmit, submitting = false, error = '', adminMode = false, onCancel, initial = null }) {
   const [category, setCategory] = useState(null);
   const [f, setF] = useState({
     subcategory: '', booking_id: '', staff_profile_id: '', invoice: '', quote_id: '',
     product_id: '', rental_agreement_id: '', internal_staff_id: '',
     subject: '', description: '', preferred_contact: 'WHATSAPP', priority: '', received_via: 'PHONE',
+    ...(initial || {}),
   });
   const [files, setFiles] = useState([]);
   const [localError, setLocalError] = useState('');

@@ -18,6 +18,12 @@ import CitySelect from '../../../components/common/CitySelect';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
 import { DEFAULT_LANGUAGES } from '../../../data/languages';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
+import { APPLIED_ROLES, APPLIED_ROLE_LABELS } from '../../../constants/staffApplicationRoles';
+import CameraCaptureButton from '../../../components/common/CameraCaptureButton';
+import { prepareImageFile, prepareImageFiles, fileKey } from '../../../utils/cameraImage';
+
+// The server accepts at most this many supporting documents (uploadApplicationFiles).
+const MAX_SUPPORTING_DOCS = 5;
 
 // Fallbacks only — the live links come from the admin-managed Documents page (see useEffect below).
 const DEFAULT_CONTRACT_URLS = {
@@ -37,18 +43,6 @@ const parseDateOfBirth = (value) => {
   return date;
 };
 
-// Service-team roles applicants can apply for. `value` is the user_role_enum
-// value stored in the database; NURSE is displayed as "Professional Nurse".
-const APPLIED_ROLES = [
-  { value: 'CARETAKER', label: 'Caretaker', description: 'Provides day-to-day personal care and support for elderly or ill patients.' },
-  { value: 'NURSING_ASSISTANT', label: 'Nursing Assistant', description: 'Assists nurses with basic patient care under supervision.' },
-  { value: 'NURSE', label: 'Professional Nurse', description: 'Registered nurse providing clinical care and medication management.' },
-  { value: 'PHYSIOTHERAPIST', label: 'Physiotherapist', description: 'Delivers physical rehabilitation and mobility therapy.' },
-  { value: 'NANNY', label: 'Nanny', description: 'Cares for and supervises children in the home.' },
-  { value: 'COUNSELLOR', label: 'Counsellor', description: 'Offers emotional and psychological support to patients and families.' },
-];
-
-const APPLIED_ROLE_LABELS = APPLIED_ROLES.reduce((acc, r) => ({ ...acc, [r.value]: r.label }), {});
 
 const WorkerRegistrationPage = () => {
   // Agreement links are managed in the admin Documents page; fall back to the originals if the lookup fails.
@@ -160,7 +154,8 @@ const WorkerRegistrationPage = () => {
   const hasClientProfile = () => !!clientProfile;
 
   // Handle NIC front photo change
-  const handleNicFrontChange = (file) => {
+  const handleNicFrontChange = async (picked, fromCamera = false) => {
+    const file = picked ? await prepareImageFile(picked, { fromCamera }) : null;
     if (file) {
       setFormData(prev => ({ ...prev, nic_front: file }));
       const error = validateField('nic_front', file);
@@ -174,7 +169,8 @@ const WorkerRegistrationPage = () => {
   };
 
   // Handle NIC back photo change
-  const handleNicBackChange = (file) => {
+  const handleNicBackChange = async (picked, fromCamera = false) => {
+    const file = picked ? await prepareImageFile(picked, { fromCamera }) : null;
     if (file) {
       setFormData(prev => ({ ...prev, nic_back: file }));
       const error = validateField('nic_back', file);
@@ -236,39 +232,54 @@ const WorkerRegistrationPage = () => {
   // Handle documents change — adds newly selected files to the existing
   // selection instead of replacing it, since the upload area stays visible
   // after the first upload and users naturally reopen it to add more files.
-  const handleDocumentsChange = (files) => {
-    const incoming = Array.from(files);
-    if (incoming.length === 0) return;
+  // Phone cameras name every photo "image.jpg", so files are matched on
+  // name + size + timestamp (fileKey) and camera shots get unique names.
+  const handleDocumentsChange = async (files, fromCamera = false) => {
+    const picked = Array.from(files || []);
+    if (picked.length === 0) return;
+    const incoming = await prepareImageFiles(picked, { fromCamera });
 
-    const existingNames = new Set(formData.documents.map(d => d.name));
-    const newFiles = incoming.filter(f => !existingNames.has(f.name));
+    const existingKeys = new Set(formData.documents.map(fileKey));
+    let newFiles = incoming.filter(f => !existingKeys.has(fileKey(f)));
     if (newFiles.length === 0) return;
+
+    const room = MAX_SUPPORTING_DOCS - formData.documents.length;
+    let capError = '';
+    if (newFiles.length > room) {
+      newFiles = newFiles.slice(0, Math.max(room, 0));
+      capError = `You can add up to ${MAX_SUPPORTING_DOCS} documents.`;
+    }
+    if (newFiles.length === 0) {
+      setFieldErrors(prev => ({ ...prev, documents: capError }));
+      return;
+    }
 
     const merged = [...formData.documents, ...newFiles];
     setFormData(prev => ({ ...prev, documents: merged }));
     const error = validateField('documents', merged);
-    setFieldErrors(prev => ({ ...prev, documents: error }));
+    setFieldErrors(prev => ({ ...prev, documents: error || capError }));
 
     newFiles.forEach(file => {
+      const key = fileKey(file);
       if (file.type.startsWith('image/')) {
         const reader = new FileReader();
         reader.onloadend = () => {
-          setDocumentPreviews(prev => [...prev, { name: file.name, type: file.type, preview: reader.result }]);
+          setDocumentPreviews(prev => [...prev, { key, name: file.name, type: file.type, preview: reader.result }]);
         };
         reader.readAsDataURL(file);
       } else {
-        setDocumentPreviews(prev => [...prev, { name: file.name, type: file.type, preview: null }]);
+        setDocumentPreviews(prev => [...prev, { key, name: file.name, type: file.type, preview: null }]);
       }
     });
   };
 
   // Handle single document delete
-  const handleDocumentDelete = (fileName) => {
-    const updatedDocuments = formData.documents.filter(doc => doc.name !== fileName);
+  const handleDocumentDelete = (key) => {
+    const updatedDocuments = formData.documents.filter(doc => fileKey(doc) !== key);
     setFormData(prev => ({ ...prev, documents: updatedDocuments }));
     const error = validateField('documents', updatedDocuments);
     setFieldErrors(prev => ({ ...prev, documents: error }));
-    setDocumentPreviews(prev => prev.filter(p => p.name !== fileName));
+    setDocumentPreviews(prev => prev.filter(p => p.key !== key));
   };
 
   // Real-time validation function
@@ -928,6 +939,12 @@ const WorkerRegistrationPage = () => {
                                   <Upload className="w-4 h-4" />
                                   Change Photo
                                 </label>
+                                <CameraCaptureButton
+                                  onFiles={(files) => handleNicFrontChange(files[0], true)}
+                                  label="Retake"
+                                  iconClassName="w-4 h-4"
+                                  className="ml-2 inline-flex items-center gap-2 px-4 py-2 bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition-colors text-sm font-medium"
+                                />
                               </div>
                             </div>
                           ) : (
@@ -949,9 +966,15 @@ const WorkerRegistrationPage = () => {
                                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                                   <Upload className="w-8 h-8 text-slate-400 group-hover:text-indigo-500 mb-2 transition-colors" />
                                   <p className="text-sm text-slate-500 font-medium">Click to upload NIC front</p>
-                                  <p className="text-xs text-slate-400 mt-1">JPG, PNG (Max 2MB)</p>
+                                  <p className="text-xs text-slate-400 mt-1">JPG or PNG</p>
                                 </div>
                               </label>
+                              <CameraCaptureButton
+                                onFiles={(files) => handleNicFrontChange(files[0], true)}
+                                label="Take photo"
+                                iconClassName="w-4 h-4"
+                                className="flex items-center justify-center gap-2 w-full mt-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 rounded-xl hover:bg-indigo-50 transition-colors text-sm font-medium"
+                              />
                             </div>
                           )}
                           {fieldErrors.nic_front && (
@@ -996,6 +1019,12 @@ const WorkerRegistrationPage = () => {
                                   <Upload className="w-4 h-4" />
                                   Change Photo
                                 </label>
+                                <CameraCaptureButton
+                                  onFiles={(files) => handleNicBackChange(files[0], true)}
+                                  label="Retake"
+                                  iconClassName="w-4 h-4"
+                                  className="ml-2 inline-flex items-center gap-2 px-4 py-2 bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition-colors text-sm font-medium"
+                                />
                               </div>
                             </div>
                           ) : (
@@ -1017,9 +1046,15 @@ const WorkerRegistrationPage = () => {
                                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                                   <Upload className="w-8 h-8 text-slate-400 group-hover:text-indigo-500 mb-2 transition-colors" />
                                   <p className="text-sm text-slate-500 font-medium">Click to upload NIC back</p>
-                                  <p className="text-xs text-slate-400 mt-1">JPG, PNG (Max 2MB)</p>
+                                  <p className="text-xs text-slate-400 mt-1">JPG or PNG</p>
                                 </div>
                               </label>
+                              <CameraCaptureButton
+                                onFiles={(files) => handleNicBackChange(files[0], true)}
+                                label="Take photo"
+                                iconClassName="w-4 h-4"
+                                className="flex items-center justify-center gap-2 w-full mt-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 rounded-xl hover:bg-indigo-50 transition-colors text-sm font-medium"
+                              />
                             </div>
                           )}
                           {fieldErrors.nic_back && (
@@ -1165,7 +1200,7 @@ const WorkerRegistrationPage = () => {
                           {documentPreviews.length > 0 && (
                             <div className="mt-2 space-y-2">
                               {documentPreviews.map((doc, index) => (
-                                <div key={doc.name} className="flex items-center gap-3 p-3 bg-indigo-50 border border-indigo-100 rounded-lg">
+                                <div key={doc.key} className="flex items-center gap-3 p-3 bg-indigo-50 border border-indigo-100 rounded-lg">
                                   {doc.preview ? (
                                     <img
                                       src={doc.preview}
@@ -1183,7 +1218,7 @@ const WorkerRegistrationPage = () => {
                                   </div>
                                   <button
                                     type="button"
-                                    onClick={() => handleDocumentDelete(doc.name)}
+                                    onClick={() => handleDocumentDelete(doc.key)}
                                     className="w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center hover:bg-red-600 transition-colors flex-shrink-0"
                                     title="Remove document"
                                   >
@@ -1202,7 +1237,7 @@ const WorkerRegistrationPage = () => {
                               className="hidden"
                               multiple
                               accept=".pdf,.jpg,.jpeg,.png"
-                              onChange={(e) => handleDocumentsChange(e.target.files)}
+                              onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; handleDocumentsChange(f); }}
                             />
                             <label
                               htmlFor="doc-upload"
@@ -1211,9 +1246,15 @@ const WorkerRegistrationPage = () => {
                               <div className="flex flex-col items-center justify-center pt-5 pb-6">
                                 <Upload className="w-8 h-8 text-slate-400 group-hover:text-indigo-500 mb-2 transition-colors" />
                                 <p className="text-sm text-slate-500 font-medium">Click to upload documents</p>
-                                <p className="text-xs text-slate-400 mt-1">PDF, JPG, PNG (Max 5MB)</p>
+                                <p className="text-xs text-slate-400 mt-1">PDF, JPG, PNG · up to {MAX_SUPPORTING_DOCS} files</p>
                               </div>
                             </label>
+                            <CameraCaptureButton
+                              onFiles={(files) => handleDocumentsChange(files, true)}
+                              label="Take photo"
+                              iconClassName="w-4 h-4"
+                              className="flex items-center justify-center gap-2 w-full mt-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 rounded-xl hover:bg-indigo-50 transition-colors text-sm font-medium"
+                            />
                           </div>
                           
                           {/* File count indicator */}
@@ -1273,6 +1314,13 @@ const WorkerRegistrationPage = () => {
                                   <Upload className="w-4 h-4" />
                                   Change Photo
                                 </label>
+                                <CameraCaptureButton
+                                  onFiles={(files) => handleProfilePictureSelect(files[0])}
+                                  facing="user"
+                                  label="Retake"
+                                  iconClassName="w-4 h-4"
+                                  className="ml-2 inline-flex items-center gap-2 px-4 py-2 bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition-colors text-sm font-medium"
+                                />
                               </div>
                             </div>
                           ) : (
@@ -1295,9 +1343,16 @@ const WorkerRegistrationPage = () => {
                                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                                   <Upload className="w-8 h-8 text-slate-400 group-hover:text-indigo-500 mb-2 transition-colors" />
                                   <p className="text-sm text-slate-500 font-medium">Click to upload profile picture</p>
-                                  <p className="text-xs text-slate-400 mt-1">JPG, PNG (Max 2MB)</p>
+                                  <p className="text-xs text-slate-400 mt-1">JPG or PNG</p>
                                 </div>
                               </label>
+                              <CameraCaptureButton
+                                onFiles={(files) => handleProfilePictureSelect(files[0])}
+                                facing="user"
+                                label="Take a selfie"
+                                iconClassName="w-4 h-4"
+                                className="flex items-center justify-center gap-2 w-full mt-2 px-4 py-2.5 bg-white border border-indigo-200 text-indigo-700 rounded-xl hover:bg-indigo-50 transition-colors text-sm font-medium"
+                              />
                             </div>
                           )}
                           {fieldErrors.profile_picture && (

@@ -31,18 +31,23 @@ router.post(
 
 // Public (no auth): applicant, right after OTP verification, while the application is PENDING.
 router.get('/application-docs/:applicationId', c.getComplianceDocs('applicant'));
+router.put('/application-docs/:applicationId/bank', c.saveBankDetails('applicant'));
 router.post('/application-docs/:applicationId/:docType/pages', c.precheckAddPages('applicant'), uploadCompliancePages, c.addCompliancePages('applicant'));
 router.delete('/application-docs/:applicationId/pages/:pageId', c.deleteCompliancePage('applicant'));
 router.put('/application-docs/:applicationId/:docType/order', c.reorderCompliancePages('applicant'));
 
 // Public (no auth): staff member via the doc_upload_token link sent on WhatsApp.
 router.get('/doc-upload/:token', c.getComplianceDocs('staff'));
+router.put('/doc-upload/:token/bank', c.saveBankDetails('staff'));
 router.post('/doc-upload/:token/:docType/pages', c.precheckAddPages('staff'), uploadCompliancePages, c.addCompliancePages('staff'));
 router.delete('/doc-upload/:token/pages/:pageId', c.deleteCompliancePage('staff'));
 router.put('/doc-upload/:token/:docType/order', c.reorderCompliancePages('staff'));
 
 // Admin: :ownerKind is "application" (before acceptance) or "staff" (staff profile).
 router.get('/compliance/:ownerKind/:ownerId', protect, canViewComplianceDocs, c.getComplianceDocs('admin'));
+// Bank routes are registered before the :docType routes so "bank" is never read as a document type.
+router.put('/compliance/:ownerKind/:ownerId/bank', protect, requirePermission('STAFF_EDIT_BANK_ACCOUNT'), c.saveBankDetails('admin'));
+router.post('/compliance/:ownerKind/:ownerId/bank/verify', protect, requirePermission('STAFF_EDIT_BANK_ACCOUNT'), c.verifyBankDetails);
 router.post('/compliance/:ownerKind/:ownerId/:docType/pages', protect, requirePermission('STAFF_DOC_ADMIN_UPLOAD'), c.precheckAddPages('admin'), uploadCompliancePages, c.addCompliancePages('admin'));
 router.delete('/compliance/:ownerKind/:ownerId/pages/:pageId', protect, requirePermission('STAFF_DOC_ADMIN_UPLOAD'), c.deleteCompliancePage('admin'));
 router.put('/compliance/:ownerKind/:ownerId/:docType/order', protect, requirePermission('STAFF_DOC_ADMIN_UPLOAD'), c.reorderCompliancePages('admin'));

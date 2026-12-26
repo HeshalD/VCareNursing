@@ -18,6 +18,7 @@ import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import BankSelect from '../../../components/common/BankSelect';
 import CitySelect from '../../../components/common/CitySelect';
 import ComplianceDocumentManager from '../../../components/compliance/ComplianceDocumentManager';
+import OnboardingBankCard from '../../../components/compliance/OnboardingBankCard';
 import { complianceOverall, summaryFromDocuments } from '../../../utils/complianceDocs';
 
 const STAFF_ROLES = ['CARETAKER', 'NURSING_ASSISTANT', 'NURSE', 'PHYSIOTHERAPIST', 'NANNY', 'COUNSELLOR'];
@@ -144,6 +145,11 @@ const WorkerVerificationDetailsPage = () => {
     error: '',
   });
   const [deletingBankId, setDeletingBankId] = useState(null);
+  const [verifyingBankId, setVerifyingBankId] = useState(null);
+  const [bankActionError, setBankActionError] = useState('');
+  // Bank details an applicant entered on the upload page (before approval).
+  const [applicantBank, setApplicantBank] = useState(null);
+  const [applicantBankLoading, setApplicantBankLoading] = useState(false);
 
   const withAdminToken = (fn) => async (...args) => {
     const original = apiClient.token;
@@ -208,6 +214,36 @@ const WorkerVerificationDetailsPage = () => {
     }
   };
 
+  const fetchApplicantBank = async () => {
+    setApplicantBankLoading(true);
+    try {
+      apiClient.setToken(adminToken);
+      const res = await apiClient.getComplianceDocs({ mode: 'admin', ownerKind: 'application', ownerId: applicationId });
+      setApplicantBank(res.data?.bank || null);
+    } catch {
+      setApplicantBank(null);
+    } finally {
+      setApplicantBankLoading(false);
+    }
+  };
+
+  const handleVerifyBankAccount = async (bankAccountId) => {
+    setVerifyingBankId(bankAccountId);
+    setBankActionError('');
+    try {
+      apiClient.setToken(adminToken);
+      await apiClient.verifyOnboardingBank(
+        { mode: 'admin', ownerKind: 'staff', ownerId: application.staff_profile_id },
+        bankAccountId
+      );
+      await fetchBankAccounts(application.staff_profile_id);
+    } catch (err) {
+      setBankActionError(err.message || 'Could not mark the account verified.');
+    } finally {
+      setVerifyingBankId(null);
+    }
+  };
+
   const handleDeleteBankAccount = async (bankAccountId) => {
     setDeletingBankId(bankAccountId);
     try {
@@ -238,6 +274,8 @@ const WorkerVerificationDetailsPage = () => {
       setComplianceSummary(data.compliance_docs || {});
       if (data.status === 'ACCEPTED' && data.staff_profile_id) {
         fetchBankAccounts(data.staff_profile_id);
+      } else {
+        fetchApplicantBank();
       }
       const roles = parseRoles(data.applied_roles);
       setEditData({
@@ -501,7 +539,13 @@ const WorkerVerificationDetailsPage = () => {
   const complianceScope = isAccepted && application.staff_profile_id
     ? { mode: 'admin', ownerKind: 'staff', ownerId: application.staff_profile_id }
     : { mode: 'admin', ownerKind: 'application', ownerId: applicationId };
-  const bankComplete = bankAccounts.length > 0;
+  const bankComplete = isAccepted ? bankAccounts.length > 0 : !!applicantBank?.exists;
+  const bankVerified = isAccepted
+    ? bankAccounts.some((a) => a.is_verified)
+    : !!applicantBank?.is_verified;
+  const bankHint = isAccepted
+    ? (bankComplete ? `${bankAccounts.length} added${bankVerified ? ' · verified' : ''}` : 'Not started')
+    : (!applicantBank?.exists ? 'Not submitted' : applicantBank.is_verified ? 'Verified' : 'Awaiting review');
   const steps = [
     {
       id: 'approval', label: 'Approval', locked: false, done: isAccepted,
@@ -512,8 +556,8 @@ const WorkerVerificationDetailsPage = () => {
       hint: docsHint,
     },
     {
-      id: 'bank', label: 'Bank Account', locked: !isAccepted || !application.staff_profile_id, done: bankComplete,
-      hint: !isAccepted ? 'Locked until approved' : bankComplete ? `${bankAccounts.length} added` : 'Not started',
+      id: 'bank', label: 'Bank Account', locked: isAccepted && !application.staff_profile_id, done: bankVerified,
+      hint: bankHint,
     },
   ];
 
@@ -578,7 +622,7 @@ const WorkerVerificationDetailsPage = () => {
         </div>
       )}
 
-      {/* Steps: Approval first; Documents can be reviewed at any time; Bank Account unlocks after approval */}
+      {/* Steps: Approval first; Documents and Bank Account can be reviewed at any time */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
         {steps.map((step, i) => {
           const isActive = activeStep === step.id;
@@ -676,9 +720,11 @@ const WorkerVerificationDetailsPage = () => {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500">Bank Account</span>
-                    {bankComplete
-                      ? <span className="text-xs font-medium text-emerald-700 flex items-center gap-1"><Check className="w-3 h-3" /> Added</span>
-                      : <span className="text-xs text-slate-400">Pending</span>}
+                    {bankVerified
+                      ? <span className="text-xs font-medium text-emerald-700 flex items-center gap-1"><Check className="w-3 h-3" /> Verified</span>
+                      : bankComplete
+                        ? <span className="text-xs font-medium text-amber-700">Added</span>
+                        : <span className="text-xs text-slate-400">Pending</span>}
                   </div>
                 </>
               )}
@@ -994,6 +1040,36 @@ const WorkerVerificationDetailsPage = () => {
 
           </>)}
 
+          {activeStep === 'bank' && !isAccepted && (
+            <div className="bg-white border border-slate-200 rounded-lg">
+              <SectionHeader title="Bank Details" />
+              <div className="p-5">
+                {application.status === 'PENDING' ? (
+                  <p className="text-xs text-slate-500 mb-3">
+                    Details the applicant entered on their upload page. You can check and verify them now; they become a staff bank account on approval.
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500 mb-3">This application was rejected; bank details are shown for reference only.</p>
+                )}
+                {applicantBankLoading ? (
+                  <div className="flex items-center justify-center py-6">
+                    <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+                  </div>
+                ) : (
+                  <OnboardingBankCard
+                    scope={{ mode: 'admin', ownerKind: 'application', ownerId: applicationId }}
+                    mode="admin"
+                    bank={applicantBank}
+                    authToken={adminToken}
+                    canEdit={application.status === 'PENDING' && hasPermission('STAFF_EDIT_BANK_ACCOUNT')}
+                    canVerify={application.status === 'PENDING' && hasPermission('STAFF_EDIT_BANK_ACCOUNT')}
+                    onChange={setApplicantBank}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
           {activeStep === 'bank' && isAccepted && (<>
           {/* Bank Accounts */}
           {application.status === 'ACCEPTED' && application.staff_profile_id && (
@@ -1005,6 +1081,11 @@ const WorkerVerificationDetailsPage = () => {
                 </button>
               </SectionHeader>
               <div className="p-5">
+                {bankActionError && (
+                  <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" /> {bankActionError}
+                  </div>
+                )}
                 {bankAccountsLoading ? (
                   <div className="flex items-center justify-center py-6">
                     <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
@@ -1016,13 +1097,33 @@ const WorkerVerificationDetailsPage = () => {
                     {bankAccounts.map(account => (
                       <div key={account.staff_bank_account_id} className="py-3 flex items-start gap-3 first:pt-0 last:pb-0">
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-slate-800">{account.account_holder_name}</p>
+                          <p className="text-sm font-semibold text-slate-800 flex items-center gap-2 flex-wrap">
+                            {account.account_holder_name}
+                            {account.is_verified ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full border text-emerald-700 bg-emerald-50 border-emerald-200"
+                                title={account.verified_by_name ? `Verified by ${account.verified_by_name}` : undefined}>
+                                <BadgeCheck className="w-3 h-3" /> Verified
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full border text-amber-700 bg-amber-50 border-amber-200">Not verified</span>
+                            )}
+                          </p>
                           <p className="text-xs text-slate-500 mt-0.5">
                             {account.bank_name}{account.branch_name ? ` · ${account.branch_name}` : ''}
                           </p>
                           <p className="text-xs font-mono text-slate-600 mt-0.5">{account.account_number} · {account.currency}</p>
                         </div>
                         <div className="flex items-center gap-1">
+                          {!account.is_verified && hasPermission('STAFF_EDIT_BANK_ACCOUNT') && (
+                            <button onClick={() => handleVerifyBankAccount(account.staff_bank_account_id)}
+                              disabled={verifyingBankId === account.staff_bank_account_id}
+                              className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 rounded transition-colors disabled:opacity-50">
+                              {verifyingBankId === account.staff_bank_account_id
+                                ? <Loader2 className="w-3 h-3 animate-spin" />
+                                : <BadgeCheck className="w-3 h-3" />}
+                              Mark verified
+                            </button>
+                          )}
                           <button onClick={() => openEditBankModal(account)}
                             className="p-1.5 text-slate-400 hover:text-blue-600 rounded transition-colors">
                             <Pencil className="w-3.5 h-3.5" />

@@ -8,6 +8,7 @@ import Footer from '../../../components/layout/Footer';
 // import LanguageToggle from '../../../i18n/LanguageToggle'; // hidden for this release
 
 import { CONTACT_NUMBERS } from '../../../constants/company';
+import { parseAppliedRoles, appliedRoleLabel } from '../../../constants/staffApplicationRoles';
 
 const CONTACT_EMAIL = 'info@vcarenursing.com';
 
@@ -146,16 +147,13 @@ const WorkerRegistrationSuccessPage = () => {
                   <div className="flex items-start gap-3">
                     <Briefcase className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
                     <span className="text-sm text-slate-500 w-14 flex-shrink-0 mt-0.5">{t('applicantInfo.rolesLabel')}</span>
-                    <div className="flex flex-wrap gap-1.5 min-w-0">
-                      {(Array.isArray(applicationData.applied_roles)
-                        ? applicationData.applied_roles
-                        : [applicationData.applied_roles]
-                      ).filter(Boolean).map((role) => (
+                    <div className="flex flex-wrap gap-1.5 min-w-0 flex-1">
+                      {parseAppliedRoles(applicationData.applied_roles).map((role) => (
                         <span
                           key={role}
-                          className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-full text-xs font-semibold"
+                          className="max-w-full break-words px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-full text-xs font-semibold"
                         >
-                          {role.replace(/_/g, ' ')}
+                          {appliedRoleLabel(role)}
                         </span>
                       ))}
                     </div>

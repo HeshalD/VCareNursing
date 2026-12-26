@@ -6,7 +6,9 @@ import { X, Search, Loader2 } from 'lucide-react';
 import apiClient from '../../../api/api';
 import ComplaintForm from '../../../components/complaints/ComplaintForm';
 
-export default function LogComplaintModal({ client: presetClient = null, onClose, onCreated }) {
+// `initial` prefills the form (booking, staff, subject, description) — used when
+// raising a complaint from a low-rated review.
+export default function LogComplaintModal({ client: presetClient = null, initial = null, onClose, onCreated }) {
   const [client, setClient] = useState(presetClient);
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
@@ -98,7 +100,7 @@ export default function LogComplaintModal({ client: presetClient = null, onClose
           {client && (!options ? (
             <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>
           ) : (
-            <ComplaintForm options={options} adminMode onSubmit={submit} submitting={submitting} error={error} onCancel={onClose} />
+            <ComplaintForm options={options} initial={initial} adminMode onSubmit={submit} submitting={submitting} error={error} onCancel={onClose} />
           ))}
         </div>
       </div>

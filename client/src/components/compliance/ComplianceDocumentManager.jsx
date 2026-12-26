@@ -5,6 +5,8 @@ import {
   History, Loader2, Lock, Plus, Trash2, X, XCircle,
 } from 'lucide-react';
 import apiClient from '../../api/api';
+import CameraCaptureButton from '../common/CameraCaptureButton';
+import { prepareImageFiles } from '../../utils/cameraImage';
 import {
   COMPLIANCE_ACCEPT, COMPLIANCE_MAX_PAGES, COMPLIANCE_STATUS_STYLES, checkComplianceFiles, isImageUrl,
 } from '../../utils/complianceDocs';
@@ -84,10 +86,10 @@ const DocumentCard = ({ doc, mode, canEdit, canVerify, readOnly, busy, onAdd, on
 
   const msg = (publicKey, adminText, vars) => (isAdmin ? adminText : t(publicKey, vars));
 
-  const handleFiles = (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
+  // Large phone photos are shrunk first, so a camera shot doesn't trip the 10 MB limit.
+  const processFiles = async (picked, fromCamera = false) => {
+    if (!picked.length) return;
+    const files = await prepareImageFiles(picked, { fromCamera });
     const problem = checkComplianceFiles(files, pageCount);
     if (problem === 'type') return setLocalError(msg('errors.fileTypeError', 'Only JPG, PNG or PDF files are accepted.'));
     if (problem === 'size') return setLocalError(msg('errors.fileTooLarge', 'Each file must be 10 MB or smaller.'));
@@ -97,6 +99,12 @@ const DocumentCard = ({ doc, mode, canEdit, canVerify, readOnly, busy, onAdd, on
     }
     setLocalError('');
     onAdd(doc.doc_type, files);
+  };
+
+  const handleFiles = (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    processFiles(files);
   };
 
   const move = (from, to) => {
@@ -260,6 +268,12 @@ const DocumentCard = ({ doc, mode, canEdit, canVerify, readOnly, busy, onAdd, on
                   : (isAdmin ? 'Add more pages' : t('docCard.addMore'))}
               </button>
               <input ref={inputRef} type="file" multiple accept={COMPLIANCE_ACCEPT} onChange={handleFiles} className="hidden" />
+              <CameraCaptureButton
+                onFiles={(files) => processFiles(files, true)}
+                disabled={busy}
+                label={isAdmin ? 'Take photo' : t('docCard.takePhoto')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-all disabled:opacity-60"
+              />
             </>
           )}
           {editable && full && (

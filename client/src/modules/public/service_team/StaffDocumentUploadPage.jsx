@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, BadgeCheck, CheckCircle2, ShieldCheck } from 'lucide-react';
 import ComplianceDocumentManager from '../../../components/compliance/ComplianceDocumentManager';
+import OnboardingBankCard from '../../../components/compliance/OnboardingBankCard';
 // import LanguageToggle from '../../../i18n/LanguageToggle'; // hidden for this release
 
-// Public upload page for the Grama Niladhari / Police reports (multi-page).
+// Public upload page for the Grama Niladhari / Police reports (multi-page) and bank details.
 //   /staff/documents/:token            staff member, link sent on WhatsApp (doc_upload_token)
 //   /apply/documents/:applicationId    applicant, straight after OTP verification
 const StaffDocumentUploadPage = () => {
@@ -21,10 +22,14 @@ const StaffDocumentUploadPage = () => {
   const [ownerName, setOwnerName] = useState('');
   const [loadError, setLoadError] = useState('');
   const [docs, setDocs] = useState([]);
+  const [bank, setBank] = useState(null);
+  const [loaded, setLoaded] = useState(false);
 
   const handleLoaded = useCallback((data, err) => {
     if (err) { setLoadError(err.message || t('errors.invalidLink')); return; }
     setOwnerName(data?.owner?.name || '');
+    setBank(data?.bank || null);
+    setLoaded(true);
   }, [t]);
 
   const allVerified = docs.length > 0 && docs.every((d) => d.status === 'VERIFIED');
@@ -106,6 +111,10 @@ const StaffDocumentUploadPage = () => {
           onChange={setDocs}
           onLoaded={handleLoaded}
         />
+
+        {loaded && (
+          <OnboardingBankCard scope={scope} mode="public" bank={bank} canEdit />
+        )}
 
         <p className="text-center text-xs text-slate-400 pb-6">
           {t('footer.contact')}

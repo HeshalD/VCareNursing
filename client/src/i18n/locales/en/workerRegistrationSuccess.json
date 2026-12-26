@@ -41,9 +41,9 @@
     "backToHome": "Back to Home"
   },
   "uploadDocs": {
-    "title": "Upload your Grama Niladhari and Police reports",
+    "title": "Complete your pending documents",
     "optional": "Optional",
-    "description": "Have them with you? Upload them now to speed up your application. You can add both sides of each report. If not, we will send you a link later.",
-    "button": "Upload documents now"
+    "description": "Finish your remaining documents and bank details now to speed up your application, or we'll send you a link later.",
+    "button": "Complete now"
   }
 }

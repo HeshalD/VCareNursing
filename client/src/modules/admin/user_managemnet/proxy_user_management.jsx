@@ -17,6 +17,8 @@ import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import ComplianceDocumentManager from '../../../components/compliance/ComplianceDocumentManager';
 import { COMPLIANCE_ACCEPT, COMPLIANCE_MAX_PAGES, checkComplianceFiles } from '../../../utils/complianceDocs';
+import CameraCaptureButton from '../../../components/common/CameraCaptureButton';
+import { prepareImageFiles } from '../../../utils/cameraImage';
 
 const PAGE_SIZE = 50;
 
@@ -124,9 +126,10 @@ const ImagePreview = ({ src, onDelete, onChangeId, onChangeHandler, changeLabel 
 // They are uploaded with the form and stored as compliance document pages.
 const ComplianceFilesPicker = ({ label, files, onChange, inputId }) => {
   const [error, setError] = useState('');
-  const add = (list) => {
-    const picked = Array.from(list || []);
-    if (!picked.length) return;
+  const add = async (list, fromCamera = false) => {
+    const raw = Array.from(list || []);
+    if (!raw.length) return;
+    const picked = await prepareImageFiles(raw, { fromCamera });
     const problem = checkComplianceFiles(picked, files.length);
     if (problem === 'type') return setError('Only JPG, PNG or PDF files.');
     if (problem === 'size') return setError('Each file must be 10 MB or smaller.');
@@ -172,6 +175,12 @@ const ComplianceFilesPicker = ({ label, files, onChange, inputId }) => {
             className="inline-flex items-center gap-1 px-2.5 py-1 border border-dashed border-slate-300 rounded text-xs font-medium text-slate-500 hover:bg-slate-50 cursor-pointer transition-colors">
             <Upload className="w-3 h-3" /> {files.length ? 'Add more pages' : 'Add pages'}
           </label>
+          <CameraCaptureButton
+            onFiles={(list) => add(list, true)}
+            label="Take photo"
+            iconClassName="w-3 h-3"
+            className="ml-1.5 inline-flex items-center gap-1 px-2.5 py-1 border border-indigo-200 bg-indigo-50 rounded text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors"
+          />
         </>
       )}
       {error && <p className="text-xs text-red-500 mt-1">{error}</p>}

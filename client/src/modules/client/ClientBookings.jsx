@@ -169,6 +169,10 @@ const ClientBookings = () => {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  // Staff on the chosen booking the client can still review (swaps included).
+  const [reviewStaffOptions, setReviewStaffOptions] = useState([]);
+  const [reviewStaffId, setReviewStaffId] = useState('');
+  const [reviewStaffLoading, setReviewStaffLoading] = useState(false);
 
   useEffect(() => { if (user) fetchBookings(); }, [user, showAllBookings]);
 
@@ -221,13 +225,26 @@ const ClientBookings = () => {
     }
   };
 
-  const openReviewModal = (booking) => {
+  const openReviewModal = async (booking) => {
     setReviewBooking(booking);
     setShowReviewModal(true);
     setReviewRating(5);
     setReviewText('');
     setReviewError('');
     setReviewSuccess(false);
+    setReviewStaffOptions([]);
+    setReviewStaffId('');
+    setReviewStaffLoading(true);
+    try {
+      const res = await apiClient.getReviewableBookings();
+      const options = (res.data || []).filter((s) => s.booking_id === booking.booking_id);
+      setReviewStaffOptions(options);
+      if (options.length === 1) setReviewStaffId(options[0].staff_profile_id);
+    } catch (err) {
+      setReviewError(err.message || 'Could not load staff for this booking');
+    } finally {
+      setReviewStaffLoading(false);
+    }
   };
 
   const closeReviewModal = () => {
@@ -237,14 +254,16 @@ const ClientBookings = () => {
     setReviewText('');
     setReviewError('');
     setReviewSuccess(false);
+    setReviewStaffOptions([]);
+    setReviewStaffId('');
   };
 
   const submitReview = async () => {
     if (!reviewBooking) return;
 
-    const staffProfileId = bookingDetails[reviewBooking.booking_id]?.staff_profile_id;
+    const staffProfileId = reviewStaffId;
     if (!staffProfileId) {
-      setReviewError('Staff information not available');
+      setReviewError('Please choose the staff member you want to review');
       return;
     }
 
@@ -486,7 +505,7 @@ const ClientBookings = () => {
                               <Eye size={14} />
                               View
                             </button>
-                            {(b.status === 'ACTIVE' || b.status === 'COMPLETED') && details?.staff_profile_id && (
+                            {['ACTIVE', 'PAUSED', 'COMPLETED', 'TERMINATED'].includes(b.status) && (details?.staff_profile_id || b.status !== 'ACTIVE') && (
                               <button
                                 onClick={() => openReviewModal(b)}
                                 style={{ ...s.ghostBtn, color: '#f59e0b', borderColor: '#fde68a' }}
@@ -605,7 +624,7 @@ const ClientBookings = () => {
               <div>
                 <h2 style={{ fontSize: 18, fontWeight: 700, color: '#0f172a', margin: 0 }}>Leave a Review</h2>
                 <p style={{ fontSize: 12, color: '#64748b', margin: '4px 0 0' }}>
-                  For: {bookingDetails[reviewBooking.booking_id]?.staff_name || 'Staff Member'}
+                  {reviewBooking.booking_code || reviewBooking.service_type || 'Booking'}
                 </p>
               </div>
               <button onClick={closeReviewModal} style={s.closeBtn}>
@@ -618,10 +637,55 @@ const ClientBookings = () => {
                 <div style={{ textAlign: 'center', padding: '20px 0' }}>
                   <CheckCircle size={48} style={{ color: '#22c55e', marginBottom: 16 }} />
                   <h3 style={{ fontSize: 16, fontWeight: 600, color: '#166534', margin: '0 0 8px' }}>Review Submitted!</h3>
-                  <p style={{ fontSize: 14, color: '#64748b', margin: 0 }}>Thank you for your feedback.</p>
+                  <p style={{ fontSize: 14, color: '#64748b', margin: 0 }}>Thank you — your review will appear once our team has approved it.</p>
+                </div>
+              ) : reviewStaffLoading ? (
+                <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                  <Loader2 size={24} style={{ color: '#94a3b8', animation: 'spin 1s linear infinite' }} />
+                </div>
+              ) : reviewStaffOptions.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '20px 0' }}>
+                  <CheckCircle size={40} style={{ color: '#22c55e', marginBottom: 12 }} />
+                  <p style={{ fontSize: 14, color: '#64748b', margin: '0 0 16px' }}>
+                    You have already reviewed every staff member on this booking.
+                  </p>
+                  <button onClick={closeReviewModal} style={s.secondaryBtn}>Close</button>
                 </div>
               ) : (
                 <>
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={s.fieldLabel}>Who would you like to review?</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {reviewStaffOptions.map((opt) => {
+                        const chosen = reviewStaffId === opt.staff_profile_id;
+                        const from = opt.worked_from ? new Date(opt.worked_from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
+                        const to = opt.worked_to ? new Date(opt.worked_to).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
+                        return (
+                          <button
+                            key={opt.staff_profile_id}
+                            type="button"
+                            onClick={() => setReviewStaffId(opt.staff_profile_id)}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left',
+                              padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
+                              border: `1px solid ${chosen ? '#f59e0b' : '#e2e8f0'}`,
+                              background: chosen ? '#fffbeb' : '#fff',
+                            }}
+                          >
+                            <User size={16} style={{ color: chosen ? '#b45309' : '#94a3b8', flexShrink: 0 }} />
+                            <span>
+                              <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: '#0f172a' }}>{opt.staff_name}</span>
+                              <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>
+                                {opt.designation || 'Staff'}
+                                {from ? ` · worked ${from}${to ? ` – ${to}` : ' – now'}` : ''}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div style={{ marginBottom: 20 }}>
                     <label style={s.fieldLabel}>Your Rating</label>
                     <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
@@ -682,8 +746,8 @@ const ClientBookings = () => {
                     <button onClick={closeReviewModal} style={s.secondaryBtn}>Cancel</button>
                     <button
                       onClick={submitReview}
-                      disabled={submittingReview}
-                      style={{ ...s.primaryBtn, flex: 1, opacity: submittingReview ? 0.7 : 1 }}
+                      disabled={submittingReview || !reviewStaffId}
+                      style={{ ...s.primaryBtn, flex: 1, opacity: (submittingReview || !reviewStaffId) ? 0.6 : 1 }}
                     >
                       {submittingReview ? (
                         <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Submitting…</>

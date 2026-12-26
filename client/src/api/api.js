@@ -1219,6 +1219,21 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Bank details on the document upload page (same scope object as the compliance calls).
+  async saveOnboardingBank(scope, details) {
+    return this.request(`${this.complianceBasePath(scope)}/bank`, {
+      method: 'PUT',
+      body: JSON.stringify(details),
+    });
+  }
+
+  async verifyOnboardingBank(scope, staffBankAccountId = null) {
+    return this.request(`${this.complianceBasePath(scope)}/bank/verify`, {
+      method: 'POST',
+      body: JSON.stringify(staffBankAccountId ? { staff_bank_account_id: staffBankAccountId } : {}),
+    });
+  }
+
   async sendApplicationAgreement(applicationId, language) {
     return this.request(`/staff/applications/${applicationId}/send-agreement`, {
       method: 'POST',
@@ -2964,16 +2979,57 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/staff-reviews/${reviewId}/visibility`, { method: 'PATCH' });
   }
 
-  async getUnreviewedBookings({ page = 1, limit = 10, search = '' } = {}) {
-    const params = new URLSearchParams({ page, limit });
+  // Review slots = booking × staff member who worked it (admin Reviews page).
+  async getReviewSlots({ page = 1, limit = 20, booking_status = 'all', state = '', search = '', from = '', to = '' } = {}) {
+    const params = new URLSearchParams({ page, limit, booking_status });
+    if (state) params.set('state', state);
     if (search) params.set('search', search);
-    return this.request(`/staff-reviews/unreviewed-bookings?${params.toString()}`);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    return this.request(`/staff-reviews/admin/slots?${params.toString()}`);
   }
 
-  async sendReviewRequest(bookingId) {
-    return this.request('/staff-reviews/send-review-request', {
+  async getReviewSlotRequests(bookingId, staffProfileId) {
+    return this.request(`/staff-reviews/admin/slots/${bookingId}/${staffProfileId}/requests`);
+  }
+
+  // slots: [{ booking_id, staff_profile_id }] — one WhatsApp per staff member.
+  async sendReviewRequests(slots, source = 'MANUAL') {
+    return this.request('/staff-reviews/admin/requests', {
       method: 'POST',
-      body: JSON.stringify({ booking_id: bookingId }),
+      body: JSON.stringify({ slots, source }),
+    });
+  }
+
+  async approveReview(reviewId) {
+    return this.request(`/staff-reviews/admin/${reviewId}/approve`, { method: 'PATCH' });
+  }
+
+  async rejectReview(reviewId, reason) {
+    return this.request(`/staff-reviews/admin/${reviewId}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async adminEditReview(reviewId, { rating, review_text, reason }) {
+    return this.request(`/staff-reviews/admin/${reviewId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ rating, review_text, reason }),
+    });
+  }
+
+  async adminDeleteReview(reviewId, reason) {
+    return this.request(`/staff-reviews/admin/${reviewId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async linkReviewComplaint(reviewId, complaintId) {
+    return this.request(`/staff-reviews/admin/${reviewId}/complaint`, {
+      method: 'PATCH',
+      body: JSON.stringify({ complaint_id: complaintId }),
     });
   }
 

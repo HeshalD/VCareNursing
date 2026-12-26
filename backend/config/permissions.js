@@ -253,6 +253,9 @@ const PERMISSIONS = {
   REVIEW_TOGGLE_VISIBILITY:    { label: 'Toggle Review Visibility',         module: 'Staff Reviews', entity: 'Staff Review', verb: 'Toggle Visibility', category: 'action' },
   REVIEW_SEND_REQUEST:         { label: 'Send Review Request to Client',    module: 'Staff Reviews', entity: 'Staff Review', verb: 'Send Request',      category: 'action' },
   REVIEW_ADMIN_CREATE:         { label: 'Admin-Create Staff Review',        module: 'Staff Reviews', entity: 'Staff Review', verb: 'Admin-Create',      category: 'action' },
+  REVIEW_APPROVE:              { label: 'Approve / Reject Client Reviews',  module: 'Staff Reviews', entity: 'Staff Review', verb: 'Approve / Reject',  category: 'action' },
+  REVIEW_EDIT:                 { label: 'Edit a Staff Review',              module: 'Staff Reviews', entity: 'Staff Review', verb: 'Edit',              category: 'action' },
+  REVIEW_DELETE:               { label: 'Delete a Staff Review',            module: 'Staff Reviews', entity: 'Staff Review', verb: 'Delete',            category: 'action' },
 
   // ── Success Stories ───────────────────────────────────────────────────────
   STORY_CREATE_EDIT:           { label: 'Create / Edit Success Story',      module: 'Success Stories', entity: 'Success Story', verb: 'Create / Edit', category: 'action' },
@@ -412,7 +415,7 @@ const ROLE_TEMPLATES = {
     'STATEMENT_SEND', 'STATEMENT_DELETE', 'TRANSACTION_ADD_MANUAL',
     'INVOICE_CREATE_FROM_QUOTE', 'INVOICE_RESEND', 'INVOICE_RECORD_PAYMENT', 'INVOICE_EDIT_AMOUNT', 'INVOICE_EDIT_DATE', 'INVOICE_CANCEL',
     'RECEIPT_SEND',
-    'REVIEW_TOGGLE_VISIBILITY', 'REVIEW_SEND_REQUEST',
+    'REVIEW_TOGGLE_VISIBILITY', 'REVIEW_SEND_REQUEST', 'REVIEW_APPROVE', 'REVIEW_EDIT', 'REVIEW_DELETE',
     'BULK_IMPORT_COMMIT', 'SCHEDULED_ACTION_CANCEL', 'SCHEDULED_ACTION_EXECUTE_NOW',
     'BOOKING_CONFIRM_DAILY_INVOICE', 'BOOKING_WAIVE_SHIFT', 'BOOKING_RESCHEDULE_SHIFT',
     'BOOKING_CANCEL_RESCHEDULE', 'BOOKING_MARK_OVERDUE', 'BOOKING_RESOLVE_OVERDUE',

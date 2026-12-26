@@ -497,12 +497,14 @@ exports.getAdminClientDetail = async (req, res) => {
          sr.rating,
          sr.review_text,
          sr.is_visible,
+         sr.approval_status,
+         sr.booking_id,
          sr.created_at,
          sp.full_name as staff_name,
          sp.designation
        FROM staff_reviews sr
        LEFT JOIN staff_profiles sp ON sr.staff_profile_id = sp.staff_profile_id
-       WHERE sr.client_profile_id = $1
+       WHERE sr.client_profile_id = $1 AND sr.deleted_at IS NULL
        ORDER BY sr.created_at DESC`,
       [client_id]
     );
@@ -1213,7 +1215,15 @@ exports.getAdminClientBookingsPaginated = async (req, res) => {
          q.qty_days,
          COALESCE(tx.total_invoiced, 0) as total_invoiced,
          COALESCE(tx.total_paid, 0) as total_paid,
-         EXISTS(SELECT 1 FROM staff_reviews sr WHERE sr.booking_id = b.booking_id) AS is_reviewed
+         EXISTS(SELECT 1 FROM staff_reviews sr WHERE sr.booking_id = b.booking_id AND sr.deleted_at IS NULL) AS is_reviewed,
+         (SELECT COUNT(DISTINCT sr.staff_profile_id)::int FROM staff_reviews sr
+           WHERE sr.booking_id = b.booking_id AND sr.client_profile_id = b.client_id AND sr.deleted_at IS NULL) AS reviewed_staff_count,
+         (SELECT COUNT(*)::int FROM (
+            SELECT bsa.staff_profile_id FROM booking_staff_assignments bsa
+             WHERE bsa.booking_id = b.booking_id AND bsa.status NOT IN ('CANCELLED', 'SCHEDULED')
+            UNION
+            SELECT b.assigned_staff_id WHERE b.assigned_staff_id IS NOT NULL
+          ) worked) AS worked_staff_count
        FROM bookings b
        LEFT JOIN patient_profiles p ON b.patient_id = p.patient_id
        LEFT JOIN LATERAL (

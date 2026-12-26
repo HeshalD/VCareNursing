@@ -5,8 +5,8 @@
   },
   "welcome": {
     "greeting": "Hello, {{name}}",
-    "instructions": "To complete your registration with VCare Nursing, please upload the two documents below. You can upload them in any order and return to this link at any time.",
-    "instructionsApplicant": "Thank you for applying to VCare Nursing. If you have your Grama Niladhari Report and Police Report with you, you can upload them now. This is optional; you can also send them later when we contact you."
+    "instructions": "To complete your registration with VCare Nursing, please upload the two documents below and add your bank details. You can do them in any order and return to this link at any time.",
+    "instructionsApplicant": "Thank you for applying to VCare Nursing. If you have your Grama Niladhari Report and Police Report with you, upload them now and add your bank details for salary payments. This is optional; you can also do it later when we contact you."
   },
   "allDone": {
     "title": "Documents received",
@@ -36,9 +36,11 @@
     "addMore": "Add more pages",
     "maxReached": "Maximum of {{max}} pages reached.",
     "reorderHint": "Use the arrows to put the pages in the right order.",
-    "multiHint": "Most reports have two sides. Upload each side as a separate page (up to {{max}} pages). You can select several photos or files at once.",
+    "multiHint": "Most reports have two sides. Upload each side as a separate page (up to {{max}} pages). On a phone, tap Take photo once for each side, or choose several photos or files at once.",
     "rejectedReason": "Not accepted: {{reason}}",
-    "lockedNote": "VCare has verified this document, so it can no longer be changed. Please contact us if something is wrong."
+    "lockedNote": "VCare has verified this document, so it can no longer be changed. Please contact us if something is wrong.",
+    "takePhoto": "Take photo",
+    "chooseFiles": "Choose files"
   },
   "documents": {
     "gramaNiladhari": {
@@ -69,5 +71,37 @@
   },
   "done": {
     "backHome": "Back to home"
+  },
+  "bank": {
+    "title": "Bank details",
+    "description": "The account your salary will be paid into. You can change it until our team verifies it.",
+    "status": {
+      "notAdded": "Not added",
+      "awaitingReview": "Waiting for review",
+      "verified": "Verified"
+    },
+    "fields": {
+      "holder": "Account holder name",
+      "bank": "Bank",
+      "branch": "Branch",
+      "branchCode": "Branch code",
+      "optional": "Optional",
+      "account": "Account number",
+      "keepAccount": "Leave blank to keep {{masked}}"
+    },
+    "save": "Save bank details",
+    "edit": "Edit",
+    "cancel": "Cancel",
+    "saved": "Bank details saved.",
+    "noneYet": "No bank details added yet.",
+    "lockedVerified": "Your bank details have been verified. To change them, send a request from your staff portal.",
+    "lockedInUse": "These bank details are already used for payments. To change them, send a request from your staff portal.",
+    "errors": {
+      "saveFailed": "Could not save your bank details. Please try again.",
+      "required": "Please fill in the account holder name, bank and branch.",
+      "accountRequired": "Please enter your account number.",
+      "accountInvalid": "Account number must be 5 to 20 digits.",
+      "branchCodeInvalid": "Branch code must be 3 digits."
+    }
   }
 }

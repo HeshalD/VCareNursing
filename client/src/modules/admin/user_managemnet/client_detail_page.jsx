@@ -1299,11 +1299,25 @@ const ClientDetailPage = () => {
     }
   };
 
+  // One WhatsApp per staff member on the booking who hasn't been reviewed yet.
   const handleSendReviewRequest = async (bookingId) => {
     setSendingReviewId(bookingId);
     try {
-      await apiClient.sendReviewRequest(bookingId);
-      setSentReviewIds((prev) => new Set([...prev, bookingId]));
+      const staffRes = await apiClient.getBookingStaffForReview(bookingId);
+      const slots = (staffRes?.data || [])
+        .filter((s) => !s.already_reviewed)
+        .map((s) => ({ booking_id: bookingId, staff_profile_id: s.staff_profile_id }));
+      if (!slots.length) {
+        setError('Every staff member on this booking has already been reviewed');
+        return;
+      }
+      const res = await apiClient.sendReviewRequests(slots);
+      if (res.sent?.length) {
+        setSentReviewIds((prev) => new Set([...prev, bookingId]));
+      } else {
+        const why = [...(res.failed || []).map((f) => f.error), ...(res.skipped || []).map((s) => s.reason)][0];
+        setError(why ? `No review request sent: ${why}` : 'No review request sent');
+      }
     } catch (err) {
       setError(err.message || 'Failed to send review request');
     } finally {
@@ -1506,9 +1520,13 @@ const ClientDetailPage = () => {
                   <span className="text-sm text-gray-500">{formatDate(booking.start_date)}</span>
                   <span className="text-sm text-gray-500"><StaffLink id={booking.assigned_staff_id}>{booking.current_staff_name || 'No staff assigned'}</StaffLink></span>
                   <span className="font-semibold text-gray-700 text-sm">{formatMoney(booking.amount_quotated || booking.total_amount || 0)}</span>
-                  {booking.is_reviewed ? (
+                  {booking.worked_staff_count > 0 && booking.reviewed_staff_count >= booking.worked_staff_count ? (
                     <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                       <Check className="h-3 w-3" /> Reviewed
+                    </span>
+                  ) : booking.reviewed_staff_count > 0 ? (
+                    <span className="inline-flex items-center rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200">
+                      {booking.reviewed_staff_count} of {booking.worked_staff_count} staff reviewed
                     </span>
                   ) : ['COMPLETED', 'TERMINATED'].includes((booking.status || '').toUpperCase()) ? (
                     <span className="inline-flex items-center rounded bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">
@@ -1562,7 +1580,15 @@ const ClientDetailPage = () => {
                       <ArrowRight className="h-3.5 w-3.5" /> End Booking
                     </button>
                   )}
-                  {['TERMINATED', 'COMPLETED'].includes((booking.status || '').toUpperCase()) && !booking.is_reviewed && (
+                  {['ACTIVE', 'PAUSED', 'TERMINATED', 'COMPLETED'].includes((booking.status || '').toUpperCase()) && booking.booking_code && (
+                    <button type="button" onClick={() => navigate(`/admin/reviews?search=${encodeURIComponent(booking.booking_code)}`)}
+                      className="inline-flex items-center gap-1.5 rounded border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                      <Star className="h-3.5 w-3.5" /> Manage Reviews
+                    </button>
+                  )}
+                  {['TERMINATED', 'COMPLETED'].includes((booking.status || '').toUpperCase())
+                    && !(booking.worked_staff_count > 0 && booking.reviewed_staff_count >= booking.worked_staff_count) && (
                     sentReviewIds.has(booking.booking_id) ? (
                       <span className="inline-flex items-center gap-1.5 rounded bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                         <Check className="h-3.5 w-3.5" /> Review request sent
@@ -1572,7 +1598,7 @@ const ClientDetailPage = () => {
                         type="button"
                         onClick={() => handleSendReviewRequest(booking.booking_id)}
                         disabled={sendingReviewId === booking.booking_id || !clientProfile.mobile_number}
-                        title={!clientProfile.mobile_number ? 'Client has no mobile number on record' : 'Send WhatsApp review request'}
+                        title={!clientProfile.mobile_number ? 'Client has no mobile number on record' : 'Send a WhatsApp review request for each staff member not yet reviewed'}
                         className="inline-flex items-center gap-1.5 rounded bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
@@ -2458,9 +2484,15 @@ const ClientDetailPage = () => {
                           <Star className="h-3.5 w-3.5 fill-amber-400 stroke-amber-400" />
                           <span className="font-bold text-gray-900 text-sm">{review.rating}</span>
                         </span>
-                        <span className={`text-xs font-medium ${review.is_visible ? 'text-emerald-600' : 'text-gray-400'}`}>
-                          {review.is_visible ? 'Visible' : 'Hidden'}
-                        </span>
+                        {review.approval_status === 'PENDING' ? (
+                          <span className="text-xs font-medium text-amber-600">Awaiting approval</span>
+                        ) : review.approval_status === 'REJECTED' ? (
+                          <span className="text-xs font-medium text-red-600">Rejected</span>
+                        ) : (
+                          <span className={`text-xs font-medium ${review.is_visible ? 'text-emerald-600' : 'text-gray-400'}`}>
+                            {review.is_visible ? 'Visible' : 'Hidden'}
+                          </span>
+                        )}
                       </div>
                     }
                   >

@@ -151,6 +151,7 @@ exports.sendDocumentRequestByStaffId = async (req, res) => {
 //   admin      /api/staff/compliance/:ownerKind/:ownerId     protected (ownerKind: application | staff)
 
 const compliance = require('../services/complianceDocs');
+const onboardingBank = require('../services/onboardingBank');
 const { resolveActorName } = require('../utils/activityLogger');
 const { sendComplianceDocRejected } = require('../utils/metaWhatsapp');
 
@@ -196,11 +197,13 @@ const docLabel = (docType) => compliance.DOC_TYPES[docType]?.label || docType;
 
 const responseBody = async (mode, owner) => {
   const documents = await compliance.listDocuments(owner, { includeDeleted: mode === 'admin' });
+  const bank = await onboardingBank.getBank(owner, { kind: mode === 'admin' ? 'ADMIN' : 'PUBLIC' });
   return {
     status: 'success',
     data: {
       owner: { kind: owner.kind, name: owner.name, application_status: owner.applicationStatus || null },
       documents,
+      bank,
       max_pages: compliance.MAX_PAGES,
     },
   };
@@ -322,5 +325,47 @@ exports.rejectComplianceDoc = async (req, res) => {
     res.status(200).json(body);
   } catch (err) {
     sendError(res, err, 'Reject compliance doc');
+  }
+};
+
+// ── Bank details on the upload page ──────────────────────────────────────────
+
+const BANK_FIELD_LABELS = {
+  account_holder_name: 'account holder', bank_name: 'bank', branch_name: 'branch',
+  branch_code: 'branch code', account_number: 'account number',
+};
+
+// PUT: applicant / staff / admin save. Responds with the same body as GET.
+exports.saveBankDetails = (mode) => async (req, res) => {
+  try {
+    const owner = await resolvers[mode](req);
+    const actor = await actorFor(mode, req, owner);
+    const out = await onboardingBank.saveBank(owner, req.body || {}, actor);
+    if (out.created || out.changed.length) {
+      await logComplianceActivity(actor, owner, out.created ? 'ONBOARDING_BANK_DETAILS_ADDED' : 'ONBOARDING_BANK_DETAILS_UPDATED', {
+        changed_fields: out.changed.map((k) => BANK_FIELD_LABELS[k] || k).join(', '),
+        saved_by: actor.kind,
+        ...(out.wasVerified ? { verification_cleared: true } : {}),
+      });
+    }
+    res.status(200).json(await responseBody(mode, owner));
+  } catch (err) {
+    sendError(res, err, `Save bank details (${mode})`);
+  }
+};
+
+// POST (admin): mark the bank details verified. For a staff owner the body may name
+// staff_bank_account_id; otherwise the latest active account is used.
+exports.verifyBankDetails = async (req, res) => {
+  try {
+    const owner = await resolvers.admin(req);
+    const actor = await actorFor('admin', req, owner);
+    const out = await onboardingBank.verifyBank(owner, actor, req.body?.staff_bank_account_id || null);
+    await logComplianceActivity(actor, owner, 'ONBOARDING_BANK_DETAILS_VERIFIED', {
+      account: out.account_number_masked,
+    });
+    res.status(200).json(await responseBody('admin', owner));
+  } catch (err) {
+    sendError(res, err, 'Verify bank details');
   }
 };

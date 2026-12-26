@@ -15,6 +15,19 @@ const formatDate = d => d
   ? new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
   : '—';
 
+const shortDate = d => d
+  ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  : '';
+
+// "worked 1 Nov – 10 Nov" / "worked since 1 Nov"
+const workedRange = (from, to) => {
+  if (!from) return '';
+  return to ? `worked ${shortDate(from)} – ${shortDate(to)}` : `worked since ${shortDate(from)}`;
+};
+
+// A slot = one staff member on one booking.
+const slotKey = (b) => (b ? `${b.booking_id}:${b.staff_profile_id}` : '');
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const ClientReviews = () => {
@@ -69,7 +82,7 @@ const ClientReviews = () => {
         review_text: reviewText,
         booking_id: selectedBooking.booking_id,
       });
-      setReviewSuccess('Review submitted successfully!');
+      setReviewSuccess('Thank you — your review will appear once our team has approved it.');
       setShowReviewForm(false);
       setSelectedBooking(null);
       setReviewRating(0);
@@ -182,19 +195,19 @@ const ClientReviews = () => {
 
               {/* Booking picker */}
               <div>
-                <p style={s.fieldLabel}>Select Booking</p>
+                <p style={s.fieldLabel}>Who would you like to review?</p>
                 <select
-                  value={selectedBooking?.booking_id || ''}
+                  value={slotKey(selectedBooking)}
                   onChange={(e) => {
-                    const bk = reviewableBookings.find(b => b.booking_id === e.target.value);
+                    const bk = reviewableBookings.find(b => slotKey(b) === e.target.value);
                     setSelectedBooking(bk || null);
                   }}
                   style={s.select}
                 >
-                  <option value="">— Choose a booking —</option>
+                  <option value="">— Choose a caregiver —</option>
                   {reviewableBookings.map(b => (
-                    <option key={b.booking_id} value={b.booking_id}>
-                      {b.service_type} · {b.staff_name} · {formatDate(b.start_date)}
+                    <option key={slotKey(b)} value={slotKey(b)}>
+                      {b.staff_name} · {b.service_type}{b.booking_code ? ` (${b.booking_code})` : ''}{b.worked_from ? ` · ${workedRange(b.worked_from, b.worked_to)}` : ''}
                     </option>
                   ))}
                 </select>
@@ -206,7 +219,10 @@ const ClientReviews = () => {
                   <div style={s.avatar}><User size={14} style={{ color: '#64748b' }} /></div>
                   <div>
                     <p style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', margin: 0 }}>{selectedBooking.staff_name}</p>
-                    <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>{selectedBooking.designation || 'Staff'} · {selectedBooking.service_type}</p>
+                    <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>
+                      {selectedBooking.designation || 'Staff'} · {selectedBooking.service_type}
+                      {selectedBooking.worked_from ? ` · ${workedRange(selectedBooking.worked_from, selectedBooking.worked_to)}` : ''}
+                    </p>
                   </div>
                 </div>
               )}
@@ -391,6 +407,12 @@ const ClientReviews = () => {
                       ))}
                     </div>
                   </div>
+                  {review.approval_status === 'PENDING' && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 10, marginRight: 6, background: '#fef3c7', borderRadius: 20, padding: '3px 10px' }}>
+                      <Clock size={11} style={{ color: '#b45309' }} />
+                      <span style={{ fontSize: 11, fontWeight: 600, color: '#b45309' }}>Awaiting approval</span>
+                    </div>
+                  )}
                   {review.booking_service_type && (
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 10, background: '#ede9fe', borderRadius: 20, padding: '3px 10px' }}>
                       <BookOpen size={11} style={{ color: '#7c3aed' }} />

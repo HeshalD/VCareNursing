@@ -3178,6 +3178,46 @@ async function runMigration() {
   await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS submitted_by_admin BOOLEAN NOT NULL DEFAULT FALSE`);
   await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS submitted_by_name VARCHAR(255)`);
 
+  // Per-staff reviews (PLAN_staff_review_requests.md). A booking can have
+  // several staff (swaps), so a client may leave one review per staff member.
+  // Client-written reviews start PENDING and need admin approval before they
+  // count publicly; existing rows default to APPROVED. Deletes are soft.
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS approval_status VARCHAR(10) NOT NULL DEFAULT 'APPROVED'`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES users(user_id)`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(user_id)`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS edit_reason TEXT`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS deleted_by UUID REFERENCES users(user_id)`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS delete_reason TEXT`);
+  await db.query(`ALTER TABLE staff_reviews ADD COLUMN IF NOT EXISTS follow_up_complaint_id UUID`);
+  await db.query(`DROP INDEX IF EXISTS uniq_review_per_booking`);
+  await db.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uniq_review_per_booking_staff
+    ON staff_reviews(booking_id, client_profile_id, staff_profile_id)
+    WHERE booking_id IS NOT NULL AND deleted_at IS NULL
+  `);
+
+  // One row per review request sent (resends add rows, so history is kept).
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS review_requests (
+      request_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+      booking_id UUID NOT NULL REFERENCES bookings(booking_id) ON DELETE CASCADE,
+      staff_profile_id UUID NOT NULL REFERENCES staff_profiles(staff_profile_id),
+      client_profile_id UUID NOT NULL REFERENCES client_profiles(client_profile_id),
+      channel VARCHAR(20) NOT NULL DEFAULT 'WHATSAPP',
+      status VARCHAR(12) NOT NULL,
+      error TEXT,
+      review_id UUID REFERENCES staff_reviews(review_id) ON DELETE SET NULL,
+      sent_by UUID REFERENCES users(user_id),
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      source VARCHAR(12) NOT NULL DEFAULT 'MANUAL'
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_review_requests_slot ON review_requests(booking_id, staff_profile_id)`);
+
   // =========================================================
   // BULK DATA MIGRATION (spreadsheet import of legacy staff/clients/bookings)
   // onboarding_status flags a record created via bulk import that is still
@@ -4754,6 +4794,8 @@ async function runMigration() {
 
   await migrateComplianceDocuments();
 
+  await migrateApplicationBankDetails();
+
   await migrateBookingQuotations();
 
   console.log('Migration completed successfully!');
@@ -4963,6 +5005,34 @@ async function seedQuotePresetItems() {
 // The old single-file columns staff_profiles.grama_niladhari_url / police_report_url
 // are kept but no longer written; their files are moved in here once as page 1,
 // awaiting review. See services/complianceDocs.js.
+// Bank details entered on the document upload page. Applicants have no staff profile
+// yet, so their details are held here and copied into staff_bank_accounts when the
+// application is accepted (services/onboardingBank.js).
+async function migrateApplicationBankDetails() {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS staff_application_bank_details (
+      application_id        UUID PRIMARY KEY REFERENCES staff_applications(application_id) ON DELETE CASCADE,
+      account_holder_name   VARCHAR(255) NOT NULL,
+      bank_name             VARCHAR(100) NOT NULL,
+      branch_name           VARCHAR(100),
+      branch_code           VARCHAR(3),
+      account_number        VARCHAR(50) NOT NULL,
+      is_verified           BOOLEAN NOT NULL DEFAULT false,
+      verified_at           TIMESTAMP WITH TIME ZONE,
+      verified_by_user_id   UUID REFERENCES users(user_id),
+      verified_by_name      VARCHAR(255),
+      staff_bank_account_id UUID REFERENCES staff_bank_accounts(staff_bank_account_id) ON DELETE SET NULL,
+      updated_by_kind       VARCHAR(20),
+      created_at            TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      updated_at            TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  // Who marked a staff bank account verified, and when (new "Mark verified" button).
+  await db.query(`ALTER TABLE staff_bank_accounts ADD COLUMN IF NOT EXISTS verified_at TIMESTAMP WITH TIME ZONE`);
+  await db.query(`ALTER TABLE staff_bank_accounts ADD COLUMN IF NOT EXISTS verified_by_user_id UUID REFERENCES users(user_id)`);
+  await db.query(`ALTER TABLE staff_bank_accounts ADD COLUMN IF NOT EXISTS verified_by_name VARCHAR(255)`);
+}
+
 async function migrateComplianceDocuments() {
   // Set when the applicant passes OTP verification. The public applicant upload
   // link (keyed on application_id) only works once this is set.

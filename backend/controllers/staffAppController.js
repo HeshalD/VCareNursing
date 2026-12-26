@@ -11,6 +11,7 @@ const { toE164, toE164ListWithNames, isValidPhone } = require('../utils/phone');
 const { isValidNic, normalizeNic, NIC_FORMAT_MESSAGE } = require('../utils/nic');
 const { resolveCity } = require('../utils/cityHelper');
 const { linkApplicationToProfile } = require('../services/complianceDocs');
+const { linkApplicationBankToProfile } = require('../services/onboardingBank');
 
 const getUploadedFileUrl = (files, fieldName) => (files && files[fieldName] && files[fieldName][0]) ? files[fieldName][0].location : null;
 
@@ -259,7 +260,10 @@ exports.verifyStaffApplicationOtp = async (req, res) => {
         application_code: app.application_code,
         full_name: app.full_name,
         mobile_number: app.mobile_number,
-        applied_roles: app.applied_roles
+        // user_role_enum[] comes back from node-pg as the string "{A,B}"; send a real array.
+        applied_roles: Array.isArray(app.applied_roles)
+          ? app.applied_roles
+          : String(app.applied_roles || '').replace(/^\{|\}$/g, '').split(',').map(r => r.replace(/"/g, '').trim()).filter(Boolean)
       }
     });
 
@@ -592,6 +596,8 @@ exports.acceptApplication = async (req, res) => {
     // 3.5 Hand over any Grama Niladhari / Police report pages the applicant uploaded
     // before acceptance to the staff profile (linked, not copied).
     await linkApplicationToProfile(client, application_id, staffProfileId);
+    // Bank details the applicant entered on the upload page become a staff bank account.
+    await linkApplicationBankToProfile(client, application_id, staffProfileId);
 
     // 4. Update Application Status
     await client.query(

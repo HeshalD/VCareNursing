@@ -628,6 +628,7 @@ exports.getAdminStaffDetail = async (req, res) => {
             FROM staff_reviews sr
             LEFT JOIN client_profiles cp ON sr.client_profile_id = cp.client_profile_id
             WHERE sr.staff_profile_id = $1 AND sr.is_visible = true
+              AND sr.approval_status = 'APPROVED' AND sr.deleted_at IS NULL
             ORDER BY sr.created_at DESC
             LIMIT 20
         `, [staff_profile_id]);
@@ -636,6 +637,7 @@ exports.getAdminStaffDetail = async (req, res) => {
             SELECT rating, COUNT(*) as count
             FROM staff_reviews
             WHERE staff_profile_id = $1 AND is_visible = true
+              AND approval_status = 'APPROVED' AND deleted_at IS NULL
             GROUP BY rating
             ORDER BY rating DESC
         `, [staff_profile_id]);
