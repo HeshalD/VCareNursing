@@ -7,11 +7,11 @@ export const ETF_EMPLOYER_RATE = 0.03;
 const n = (v) => parseFloat(v) || 0;
 const r2 = (v) => Math.round(v * 100) / 100;
 
-export const calcSalary = ({ basic, allowances, deductions, commission, performance, advances, epf, etf }) => {
+export const calcSalary = ({ basic, allowances, deductions, commission, performance, recruitment, advances, epf, etf }) => {
   const epfEmployee = epf ? r2(n(basic) * EPF_EMPLOYEE_RATE) : 0;
   const epfEmployer = epf ? r2(n(basic) * EPF_EMPLOYER_RATE) : 0;
   const etfEmployer = etf ? r2(n(basic) * ETF_EMPLOYER_RATE) : 0;
-  const gross = r2(n(basic) + n(allowances) + n(commission) + n(performance));
+  const gross = r2(n(basic) + n(allowances) + n(commission) + n(performance) + n(recruitment));
   const totalDeductions = r2(n(deductions) + epfEmployee + n(advances));
   return {
     basic: n(basic), allowances: n(allowances), epfEmployee, epfEmployer, etfEmployer,
@@ -23,6 +23,7 @@ export const calcSalary = ({ basic, allowances, deductions, commission, performa
 export const calcSheetRow = (s) => calcSalary({
   basic: s.basic_salary, allowances: s.allowances_total, deductions: s.deductions_total,
   commission: s.commission_amount, performance: s.performance_allowance_amount,
+  recruitment: n(s.recruitment_commission_amount) + n(s.recruitment_goal_amount),
   advances: s.advances_deducted, epf: s.epf_employee_applicable, etf: s.etf_employer_applicable,
 });
 
@@ -58,6 +59,7 @@ export const addMonths = (month, k) => {
 };
 
 export const PERIODS = [
+  { key: 'week', label: 'This week' },
   { key: 'this', label: 'This month' },
   { key: 'prev', label: 'Previous month' },
   { key: 'year', label: 'This year' },
@@ -67,6 +69,8 @@ export const PERIODS = [
 
 export const periodRange = ({ key, from, to }) => {
   const [y, m, d] = todayParts();
+  // Weeks start on Monday, as on the Salespersons and Recruitments pages.
+  if (key === 'week') return { from: iso(y, m, d - ((new Date(y, m, d).getDay() + 6) % 7)), to: iso(y, m, d) };
   if (key === 'this') return { from: iso(y, m, 1), to: iso(y, m, d) };
   if (key === 'prev') return { from: iso(y, m - 1, 1), to: iso(y, m, 0) };
   if (key === 'year') return { from: iso(y, 0, 1), to: iso(y, 11, 31) };

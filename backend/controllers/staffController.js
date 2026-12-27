@@ -45,7 +45,7 @@ const { logActivity } = require('../utils/activityLogger');
 const { getSalaryBreakdown, getSalaryEarnedBefore, getSalaryEarnedTotal } = require('../services/salaryLedger');
 const { transactionEditColumns } = require('../utils/editedAmount');
 const { generateAndUploadSalarySheet } = require('../utils/salaryPdf');
-const { creditRecruiterForStaff } = require('../services/recruiterService');
+const { creditRecruiterForStaff, assertRecruiter, RecruiterError } = require('../services/recruiterService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
 const { toDbMonth, toDbMonthOr } = require('../services/salaryMonth');
@@ -4463,33 +4463,6 @@ exports.createStaffProfile = async (req, res) => {
         const bcrypt = require('bcryptjs');
         const hashedPassword = await bcrypt.hash(tempPassword, 12);
 
-        // Create new user
-        const createUserQuery = `
-            INSERT INTO users (email, password_hash, mobile_number, role, is_email_verified)
-            VALUES ($1, $2, $3, $4::user_role_enum[], true)
-            RETURNING user_id, email, mobile_number, role
-        `;
-
-        const userResult = await db.query(createUserQuery, [finalEmail, hashedPassword, mobile_number, userRole]);
-        const user = userResult.rows[0];
-        const finalUserId = user.user_id;
-
-        // Check if staff profile already exists for this user
-        const existingProfileQuery = `
-            SELECT staff_profile_id
-            FROM staff_profiles 
-            WHERE user_id = $1
-        `;
-
-        const existingResult = await db.query(existingProfileQuery, [finalUserId]);
-
-        if (existingResult.rows.length > 0) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Staff profile already exists for this user'
-            });
-        }
-
         // Validate date format, if provided
         const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
         if (date_of_birth && !dateRegex.test(date_of_birth)) {
@@ -4510,6 +4483,9 @@ exports.createStaffProfile = async (req, res) => {
 
         // Use uploaded documents if available, otherwise use empty array
         const finalDocumentUrls = uploadedDocuments.length > 0 ? uploadedDocuments : [];
+
+        // Every new staff member needs a recruiter
+        await assertRecruiter(db, recruiter_id);
 
         // Insert new staff profile
         const insertQuery = `
@@ -4575,8 +4551,8 @@ exports.createStaffProfile = async (req, res) => {
                 created_at
         `;
 
+        // user_id is added in front once the login is created
         const insertValues = [
-            finalUserId,
             full_name,
             designation || null,
             qualifications || null,
@@ -4602,7 +4578,32 @@ exports.createStaffProfile = async (req, res) => {
             willing_to_stay_at_hospital === true || willing_to_stay_at_hospital === 'true'
         ];
 
-        const result = await db.query(insertQuery, insertValues);
+        // The login, profile and recruiter credit are saved together or not at all
+        const tx = await db.pool.connect();
+        let user;
+        let result;
+        try {
+            await tx.query('BEGIN');
+            const userResult = await tx.query(
+                `INSERT INTO users (email, password_hash, mobile_number, role, is_email_verified)
+                 VALUES ($1, $2, $3, $4::user_role_enum[], true)
+                 RETURNING user_id, email, mobile_number, role`,
+                [finalEmail, hashedPassword, mobile_number, userRole]
+            );
+            user = userResult.rows[0];
+            result = await tx.query(insertQuery, [user.user_id, ...insertValues]);
+            await creditRecruiterForStaff(tx, {
+                staff_profile_id: result.rows[0].staff_profile_id,
+                recruiter_id,
+                assigned_by: req.user.user_id
+            });
+            await tx.query('COMMIT');
+        } catch (txError) {
+            await tx.query('ROLLBACK');
+            throw txError;
+        } finally {
+            tx.release();
+        }
 
         let complianceError = null;
         if (complianceFiles.GRAMA_NILADHARI.length || complianceFiles.POLICE_REPORT.length) {
@@ -4625,19 +4626,6 @@ exports.createStaffProfile = async (req, res) => {
             });
         } catch (logErr) {
             console.error('Activity log failed (createStaffProfile):', logErr.message);
-        }
-
-        // Credit the recruiter who brought this hire in, if one was selected (non-fatal).
-        if (recruiter_id) {
-            try {
-                await creditRecruiterForStaff(db, {
-                    staff_profile_id: result.rows[0].staff_profile_id,
-                    recruiter_id,
-                    assigned_by: req.user.user_id
-                });
-            } catch (recruiterErr) {
-                console.error('Recruiter crediting failed (createStaffProfile):', recruiterErr.message);
-            }
         }
 
         // Send WhatsApp notification with the login credentials (mobile number is the username)
@@ -4663,6 +4651,9 @@ exports.createStaffProfile = async (req, res) => {
         });
 
     } catch (error) {
+        if (error instanceof RecruiterError) {
+            return res.status(400).json({ status: 'error', message: error.message });
+        }
         console.error('Create Staff Profile Error:', error);
         
         // Handle specific database errors

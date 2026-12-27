@@ -68,10 +68,10 @@ export const Chip = ({ on, className = '', children, ...rest }) => (
   </button>
 );
 
-export const PeriodBar = ({ title, period, onChange, note }) => (
+export const PeriodBar = ({ title, period, onChange, note, week = true }) => (
   <div className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-2.5`}>
     <span className={cap}>{title}</span>
-    <Segmented label={title} options={PERIODS} value={period.key} onChange={(key) => onChange({ ...period, key })} />
+    <Segmented label={title} options={week ? PERIODS : PERIODS.filter((p) => p.key !== 'week')} value={period.key} onChange={(key) => onChange({ ...period, key })} />
     {period.key === 'custom' && (
       <span className="flex items-center gap-2">
         <input type="date" aria-label="From date" className={`${field} !h-9 !w-40`} value={period.from} onChange={(e) => onChange({ ...period, from: e.target.value })} />

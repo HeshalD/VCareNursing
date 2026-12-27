@@ -6,7 +6,7 @@ const { sendOtp: sendWhatsAppOtp } = require('../utils/metaWhatsapp');
 const { sendSmsOtp, sendSms } = require('../utils/sms');
 const { sendStaffWelcomeNew, sendStaffWelcomeExisting, sendStaffApplicationRejected, sendStaffAgreement } = require('../utils/metaWhatsapp');
 const { logActivity } = require('../utils/activityLogger');
-const { creditRecruiterForStaff } = require('../services/recruiterService');
+const { creditRecruiterForStaff, assertRecruiter, RecruiterError } = require('../services/recruiterService');
 const { toE164, toE164ListWithNames, isValidPhone } = require('../utils/phone');
 const { isValidNic, normalizeNic, NIC_FORMAT_MESSAGE } = require('../utils/nic');
 const { resolveCity } = require('../utils/cityHelper');
@@ -511,8 +511,11 @@ exports.acceptApplication = async (req, res) => {
     );
 
     let staffProfileId = null;
+    // Someone who already has a staff profile is not a new recruit.
+    const isNewStaff = staffProfileCheck.rows.length === 0;
 
-    if (staffProfileCheck.rows.length === 0) {
+    if (isNewStaff) {
+        await assertRecruiter(client, recruiter_id);
         // Process applied_roles to create designation string
         let designation = '';
         if (app.applied_roles) {
@@ -605,22 +608,16 @@ exports.acceptApplication = async (req, res) => {
       [application_id]
     );
 
-    await client.query('COMMIT');
-
-    // 4.5 Credit the recruiter who brought this hire in, if one was selected
-    // (non-fatal, run after commit so a recruiter-crediting hiccup can't roll
-    // back the whole application acceptance).
-    if (recruiter_id && staffProfileId) {
-      try {
-        await creditRecruiterForStaff(db, {
-          staff_profile_id: staffProfileId,
-          recruiter_id,
-          assigned_by: req.user.user_id,
-        });
-      } catch (recruiterErr) {
-        console.error('Recruiter crediting failed (acceptApplication):', recruiterErr.message);
-      }
+    // 4.5 Credit the recruiter (after the status update, so the source is stored as APPLICATION)
+    if (isNewStaff) {
+      await creditRecruiterForStaff(client, {
+        staff_profile_id: staffProfileId,
+        recruiter_id,
+        assigned_by: req.user.user_id,
+      });
     }
+
+    await client.query('COMMIT');
 
     // 5. Activity log (non-fatal)
     try {
@@ -658,11 +655,13 @@ exports.acceptApplication = async (req, res) => {
     res.status(200).json({
       status: 'success',
       message: isNewUser ? 'New account created and staff profile added.' : 'Existing account upgraded with staff privileges.',
+      recruiter_credited: isNewStaff,
       tempPassword: tempPassword // Will be null for existing users
     });
 
   } catch (error) {
     await client.query('ROLLBACK');
+    if (error instanceof RecruiterError) return res.status(400).json({ message: error.message });
     console.error("Accept Application Error:", error);
     // Handle unique constraint violation just in case race conditions happen
     if (error.code === '23505') { 

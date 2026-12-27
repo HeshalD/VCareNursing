@@ -8,6 +8,7 @@ const SHEET_LABELS = {
   clients: 'Clients',
   patients: 'Care Profiles',
   bookings: 'Active Bookings',
+  recruitments: 'Recruitments',
 };
 
 const ResultTable = ({ label, rows, showOnlyErrors }) => {
@@ -197,7 +198,7 @@ const BulkImportPage = () => {
         <div className="bg-white border border-gray-200 rounded-lg p-5 mb-6">
           <h3 className="font-semibold text-gray-800 mb-1">Step 1 — Download the template</h3>
           <p className="text-sm text-gray-600 mb-3">
-            One workbook with four sheets: Staff, Clients, Care Profiles, and Active Bookings. Fill in whatever
+            One workbook with five sheets: Staff, Clients, Care Profiles, Active Bookings, and Recruitments (sets the recruiter of staff already in the system). Fill in whatever
             you know now — most fields can be left blank and completed later.
           </p>
           <button

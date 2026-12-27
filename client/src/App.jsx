@@ -138,6 +138,8 @@ import ActiveSessionsPage from './modules/admin/active_sessions/ActiveSessionsPa
 import SalespersonsPage from './modules/admin/salespersons/SalespersonsPage';
 import AdminInvoicesPage from './modules/admin/invoices/AdminInvoicesPage';
 import SalespersonDetailPage from './modules/admin/salespersons/SalespersonDetailPage';
+import RecruitmentsPage from './modules/admin/recruitments/RecruitmentsPage';
+import RecruiterDetailPage from './modules/admin/recruitments/RecruiterDetailPage';
 import BulkImportPage from './modules/admin/bulk_import/BulkImportPage';
 import ProductsPage from './modules/admin/products/ProductsPage';
 import VendorsPage from './modules/admin/vendors/VendorsPage';
@@ -566,6 +568,16 @@ function App() {
             <Route path="/admin/salespersons/:id" element={
               <AdminAuthProvider>
                 <SalespersonDetailPage />
+              </AdminAuthProvider>
+            } />
+            <Route path="/admin/recruitments" element={
+              <AdminAuthProvider>
+                <RecruitmentsPage />
+              </AdminAuthProvider>
+            } />
+            <Route path="/admin/recruitments/:id" element={
+              <AdminAuthProvider>
+                <RecruiterDetailPage />
               </AdminAuthProvider>
             } />
             <Route path="/admin/bulk-import" element={

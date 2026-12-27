@@ -39,7 +39,7 @@ const VIEWS = {
 		},
 	},
 	payments: {
-		label: 'Payments',
+		label: 'Payments only',
 		hint: 'The actual payments, one line each, the way the bank sees them.',
 		headers: ['Date', 'Account', 'Bank', 'Type', 'Client / Party', 'Client Code', 'Method', 'Reference', 'Cheque No', 'Receipt / Ref Code', 'Status', 'Bank Verified', 'Currency', 'In', 'Out'],
 		fetchRows: async (account, filters) => {
@@ -172,21 +172,13 @@ const CombinedStatementModal = ({ accounts, initialView = 'ledger', onClose }) =
 					)}
 
 					<div>
-						<div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Statement type">
-							{Object.entries(VIEWS).map(([value, v]) => (
-								<button
-									key={value}
-									type="button"
-									aria-pressed={view === value}
-									onClick={() => setView(value)}
-									className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${view === value
-										? 'bg-white text-slate-900 shadow-sm'
-										: 'text-slate-500 hover:text-slate-700'}`}
-								>
-									{v.label}
-								</button>
-							))}
-						</div>
+						<Field label="Statement type">
+							<select value={view} onChange={(e) => setView(e.target.value)} className={inputCls}>
+								{Object.entries(VIEWS).map(([value, v]) => (
+									<option key={value} value={value}>{v.label}</option>
+								))}
+							</select>
+						</Field>
 						<p className="mt-1.5 text-xs text-slate-400">{VIEWS[view].hint}</p>
 					</div>
 

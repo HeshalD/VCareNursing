@@ -14,6 +14,8 @@ module.exports = (data) => {
         ...(data.commission_amount > 0 ? [{ label: 'Booking Commission', amount: data.commission_amount }] : []),
         ...(data.registration_commission_amount > 0 ? [{ label: 'Registration Commissions', amount: data.registration_commission_amount }] : []),
         ...(data.goal_reward_amount > 0 ? [{ label: 'Goal Reward', amount: data.goal_reward_amount }] : []),
+        ...(data.recruitment_commission_amount > 0 ? [{ label: 'Recruitment Commissions', amount: data.recruitment_commission_amount }] : []),
+        ...(data.recruitment_goal_amount > 0 ? [{ label: 'Recruitment Goal Reward', amount: data.recruitment_goal_amount }] : []),
         ...(!(data.registration_commission_amount > 0 || data.goal_reward_amount > 0) && data.performance_allowance_amount > 0
             ? [{ label: 'Performance Pay', amount: data.performance_allowance_amount }] : []),
     ];

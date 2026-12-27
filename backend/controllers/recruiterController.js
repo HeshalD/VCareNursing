@@ -5,6 +5,7 @@ const {
   creditRecruiterForStaff,
   switchStaffRecruiter,
   getStaffRecruiter,
+  listRecruits,
 } = require('../services/recruiterService');
 
 function extractActorRole(role) {
@@ -19,45 +20,67 @@ const ERROR_STATUS = {
   STAFF_NOT_FOUND: 404,
   NO_CURRENT: 400,
   SAME_RECRUITER: 400,
+  RECRUITER_REQUIRED: 400,
+  NOT_A_RECRUITER: 400,
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const badDay = (v) => v && (!DATE_RE.test(v) || Number.isNaN(Date.parse(v)));
+
 /**
- * GET /api/recruiters
- * List recruiter-eligible internal staff with their permanent recruiting aggregate.
- * Recruiters are internal_staff whose role contains "recruit" (case-insensitive).
- * Pass ?all=true to return every internal_staff member instead.
+ * GET /api/recruiters?from=&to=
+ * Everyone with the Recruiter role (or with recruits on record), with their recruits in the period.
+ * legacy_recruited_count is separate: undated recruits that only belong in "All time".
  */
 exports.listRecruiters = async (req, res) => {
+  const { from, to } = req.query;
+  if (badDay(from) || badDay(to)) return res.status(400).json({ status: 'error', message: 'Dates must be in YYYY-MM-DD format' });
   try {
-    const includeAll = String(req.query.all || '').toLowerCase() === 'true';
-    const where = includeAll ? '' : `WHERE EXISTS (SELECT 1 FROM internal_staff_roles isr WHERE isr.staff_id = internal_staff.id AND isr.role ILIKE '%recruit%')`;
     const result = await db.query(
-      `SELECT id, full_name, role, email, phone, status, staff_recruited_count
-       FROM internal_staff
-       ${where}
-       ORDER BY staff_recruited_count DESC, full_name ASC`
+      `SELECT s.id, s.full_name, s.role, s.email, s.phone, COALESCE(s.status, 'Active') AS status,
+              s.legacy_recruited_count, COALESCE(c.recruits, 0) AS recruits, COALESCE(c.worked, 0) AS worked
+       FROM internal_staff s
+       LEFT JOIN (
+         SELECT sra.recruiter_id, COUNT(*)::int AS recruits,
+                COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM booking_staff_assignments b
+                  WHERE b.staff_profile_id = sra.staff_profile_id AND b.status::text NOT IN ('CANCELLED', 'SCHEDULED')))::int AS worked
+         FROM staff_recruiter_assignments sra
+         WHERE sra.is_current AND ($1::date IS NULL OR sra.recruited_on >= $1::date)
+           AND ($2::date IS NULL OR sra.recruited_on <= $2::date)
+         GROUP BY sra.recruiter_id
+       ) c ON c.recruiter_id = s.id
+       WHERE EXISTS (SELECT 1 FROM internal_staff_roles r WHERE r.staff_id = s.id AND r.role::text = 'RECRUITER')
+          OR s.legacy_recruited_count > 0
+          OR EXISTS (SELECT 1 FROM staff_recruiter_assignments a WHERE a.recruiter_id = s.id AND a.is_current)
+       ORDER BY recruits DESC, s.full_name`,
+      [from || null, to || null]
     );
-    res.json({
-      status: 'success',
-      count: result.rows.length,
-      data: result.rows.map((r) => ({
-        ...r,
-        staff_recruited_count: parseInt(r.staff_recruited_count || 0, 10),
-      })),
-    });
+    res.json({ status: 'success', count: result.rows.length, data: result.rows });
   } catch (err) {
     console.error('listRecruiters error:', err);
     res.status(500).json({ status: 'error', message: 'Failed to list recruiters' });
   }
 };
 
-/**
- * GET /api/recruiters/:recruiter_id/staff
- * Audit view: every staff-recruiter assignment row for one recruiter,
- * plus their current aggregate total.
- */
+/** GET /api/recruiters/options: names for the recruiter dropdowns. Active recruiters only. */
+exports.listRecruiterOptions = async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT s.id, s.full_name FROM internal_staff s
+       WHERE COALESCE(s.status, 'Active') <> 'Inactive'
+         AND EXISTS (SELECT 1 FROM internal_staff_roles r WHERE r.staff_id = s.id AND r.role::text = 'RECRUITER')
+       ORDER BY s.full_name`
+    );
+    res.json({ status: 'success', data: result.rows });
+  } catch (err) {
+    console.error('listRecruiterOptions error:', err);
+    res.status(500).json({ status: 'error', message: 'Failed to list recruiters' });
+  }
+};
+
+/** GET /api/recruiters/:recruiter_id/staff: one recruiter and every recruit they hold the credit for. */
 exports.getRecruiterStaff = async (req, res) => {
   const { recruiter_id } = req.params;
   if (!UUID_RE.test(recruiter_id)) {
@@ -65,42 +88,13 @@ exports.getRecruiterStaff = async (req, res) => {
   }
   try {
     const recruiterRes = await db.query(
-      `SELECT id, full_name, role, email, phone, status, joined_date, staff_recruited_count
+      `SELECT id, full_name, role, email, phone, COALESCE(status, 'Active') AS status, joined_date, legacy_recruited_count
        FROM internal_staff WHERE id = $1`,
       [recruiter_id]
     );
-    if (recruiterRes.rows.length === 0) {
-      return res.status(404).json({ status: 'error', message: 'Recruiter not found' });
-    }
-
-    const rowsRes = await db.query(
-      `SELECT sra.id, sra.staff_profile_id, sp.full_name AS staff_name, sp.designation,
-              sp.onboarding_status, sra.is_current, sra.is_origin, sra.action,
-              sra.switch_reason, sra.assigned_at
-       FROM staff_recruiter_assignments sra
-       JOIN staff_profiles sp ON sra.staff_profile_id = sp.staff_profile_id
-       WHERE sra.recruiter_id = $1
-       ORDER BY sra.assigned_at DESC`,
-      [recruiter_id]
-    );
-
-    const recruiter = recruiterRes.rows[0];
-    res.json({
-      status: 'success',
-      data: {
-        recruiter: {
-          id: recruiter.id,
-          full_name: recruiter.full_name,
-          role: recruiter.role,
-          email: recruiter.email,
-          phone: recruiter.phone,
-          status: recruiter.status,
-          joined_date: recruiter.joined_date,
-          staff_recruited_count: parseInt(recruiter.staff_recruited_count || 0, 10),
-        },
-        assignments: rowsRes.rows,
-      },
-    });
+    if (!recruiterRes.rows.length) return res.status(404).json({ status: 'error', message: 'Recruiter not found' });
+    const recruits = (await listRecruits(db, recruiter_id)).map(({ commission_amount, pay_eligible, ...r }) => r); // pay is salary-only
+    res.json({ status: 'success', data: { recruiter: recruiterRes.rows[0], recruits } });
   } catch (err) {
     console.error('getRecruiterStaff error:', err);
     res.status(500).json({ status: 'error', message: 'Failed to fetch recruiter staff' });
@@ -147,7 +141,7 @@ exports.creditHandler = async (req, res) => {
     if (!result.credited && result.alreadyCredited) {
       return res.status(409).json({
         status: 'error',
-        message: 'This staff member already has a credited (origin) recruiter. Use switch to change the current one.',
+        message: 'This staff member already has a recruiter. Use switch to change them.',
       });
     }
 
@@ -179,7 +173,7 @@ exports.creditHandler = async (req, res) => {
 
 /**
  * PUT /api/recruiters/staff/:staff_profile_id/switch
- * Switch the recruiter currently associated with a staff member (pointer only).
+ * Change a staff member's recruiter. The credit moves with it.
  * @body { recruiter_id, switch_reason (optional) }
  */
 exports.switchHandler = async (req, res) => {
@@ -209,7 +203,7 @@ exports.switchHandler = async (req, res) => {
 
     res.json({
       status: 'success',
-      message: `Staff member is now credited to ${result.recruiter_name}`,
+      message: `This recruit is now credited to ${result.recruiter_name}`,
       data: result.assignment,
     });
   } catch (err) {

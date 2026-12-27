@@ -121,6 +121,7 @@ const WorkerVerificationDetailsPage = () => {
   const [rejectModal, setRejectModal] = useState({ isOpen: false, reason: '' });
   const [processingAction, setProcessingAction] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [approveNotice, setApproveNotice] = useState('');
 
   // Wizard step: approval gates the two later steps, which can be done in either order.
   const [activeStep, setActiveStep] = useState('approval');
@@ -424,7 +425,7 @@ const WorkerVerificationDetailsPage = () => {
     }
     try {
       apiClient.setToken(adminToken);
-      const recruitersRes = await apiClient.getRecruiters();
+      const recruitersRes = await apiClient.getRecruiterOptions();
       setRecruiters(recruitersRes.data || []);
     } catch {
       setRecruiters([]);
@@ -452,12 +453,16 @@ const WorkerVerificationDetailsPage = () => {
       setActionError('Please enter a Staff ID before approving.');
       return;
     }
+    if (!approveModal.recruiterId) {
+      setActionError('Please select a recruiter before approving.');
+      return;
+    }
     setProcessingAction(true);
     setActionError('');
     try {
       const original = apiClient.token;
       apiClient.setToken(adminToken);
-      await apiClient.acceptApplication(applicationId, {
+      const accepted = await apiClient.acceptApplication(applicationId, {
         custom_staff_id: approveModal.staffId.trim(),
         admin_remarks: approveModal.adminRemarks.trim() || null,
         recruiter_id: approveModal.recruiterId || null,
@@ -466,6 +471,9 @@ const WorkerVerificationDetailsPage = () => {
       setApproveModal({ isOpen: false, staffId: '', adminRemarks: '', recruiterId: '' });
       await fetchApplication();
       setActiveStep('documents');
+      if (accepted?.recruiter_credited === false) {
+        setApproveNotice('Application approved. This person was already on the staff list, so it was not counted as a new recruitment.');
+      }
     } catch (err) {
       setActionError(err.message || 'Error approving application');
     } finally {
@@ -620,6 +628,10 @@ const WorkerVerificationDetailsPage = () => {
         <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm flex items-center gap-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" /> {actionError}
         </div>
+      )}
+
+      {approveNotice && (
+        <div className="mb-4 bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg text-sm">{approveNotice}</div>
       )}
 
       {/* Steps: Approval first; Documents and Bank Account can be reviewed at any time */}
@@ -1215,15 +1227,14 @@ const WorkerVerificationDetailsPage = () => {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Recruiter
-                  <span className="text-xs font-normal text-slate-400 ml-2">(optional)</span>
+                  Recruiter <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={approveModal.recruiterId}
                   onChange={e => setApproveModal(p => ({ ...p, recruiterId: e.target.value }))}
                   className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:border-green-300 focus:ring-2 focus:ring-green-100 outline-none bg-white"
                 >
-                  <option value="">— None —</option>
+                  <option value="">Select a recruiter</option>
                   {recruiters.map(r => (
                     <option key={r.id} value={r.id}>{r.full_name}</option>
                   ))}

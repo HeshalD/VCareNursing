@@ -16,4 +16,5 @@ export const roleName = (r, customRoles = []) => (r.role === 'CUSTOM_ROLE'
   ? (r.custom_role_name || customRoles.find((c) => c.id === r.custom_role_id)?.name || 'Custom role')
   : ROLE_OPTIONS.find((o) => o.value === r.role)?.label || r.role);
 export const isSales = (m) => rolesOf(m).some((r) => r.role === 'SALES');
+export const isRecruiter = (m) => rolesOf(m).some((r) => r.role === 'RECRUITER');
 export const STATUS_TONE = { Active: 'ok', Inactive: 'bad', 'On Leave': 'warn' };

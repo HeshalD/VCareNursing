@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
 import { money, fmtDate } from '../../../utils/internalSalary';
-import { ROLE_OPTIONS, rolesOf, roleName, isSales, STATUS_TONE } from './roles';
+import { ROLE_OPTIONS, rolesOf, roleName, isSales, isRecruiter, STATUS_TONE } from './roles';
 import { card, th, cap, Btn, Pill, Chip, Avatar, Segmented, PeriodBar, Menu } from './ui';
 import SearchBox from './SearchBox';
 
@@ -31,6 +31,7 @@ const StaffView = ({ staff, customRoles, period, onPeriod, can, onEdit, onDevice
     name: (m) => m.full_name.toLowerCase(),
     joined: (m) => m.joined_date || '',
     sales: (m) => (isSales(m) ? salesAmount(m) : -1),
+    recruits: (m) => (isRecruiter(m) ? 0 : -1) + (m.period_recruits || 0),
   }[sort.key];
 
   const rows = staff
@@ -71,11 +72,11 @@ const StaffView = ({ staff, customRoles, period, onPeriod, can, onEdit, onDevice
           <Chip key={value} on={role === value} onClick={() => setRole(value)}>{label}</Chip>
         ))}
       </div>
-      <PeriodBar title="Sales column period" period={period} onChange={onPeriod} note="credited registrations and bookings for sales staff" />
+      <PeriodBar title="Period" period={period} onChange={onPeriod} note="applies to the Sales and Recruits columns" />
 
       <div className={card}>
         <div className="overflow-x-auto xl:overflow-visible">
-          <table className="w-full min-w-[1000px] text-sm">
+          <table className="w-full min-w-[1080px] text-sm">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
                 {sortHead('name', 'Name', 1)}
@@ -84,6 +85,7 @@ const StaffView = ({ staff, customRoles, period, onPeriod, can, onEdit, onDevice
                 <th className={th}>Status</th>
                 <th className={th}>Access</th>
                 {sortHead('sales', 'Sales', -1)}
+                {sortHead('recruits', 'Recruits', -1)}
                 {sortHead('joined', 'Joined', -1)}
                 <th className={th}><span className="sr-only">Actions</span></th>
               </tr>
@@ -118,6 +120,11 @@ const StaffView = ({ staff, customRoles, period, onPeriod, can, onEdit, onDevice
                         <div className="text-[13px] tabular-nums text-slate-500">{money(salesAmount(m))}</div>
                       </>
                     ) : <span className="text-slate-400">—</span>}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    {isRecruiter(m) || m.period_recruits
+                      ? <b className="tabular-nums text-slate-900">{m.period_recruits || 0}</b>
+                      : <span className="text-slate-400">—</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-[13px] text-slate-500">{fmtDate(m.joined_date)}</td>
                   <td className="px-4 py-2.5 text-right">

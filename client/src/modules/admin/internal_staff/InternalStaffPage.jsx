@@ -6,7 +6,7 @@ import AdminLayout from '../components/AdminLayout';
 import apiClient from '../../../api/api';
 import { useAdminAuth } from '../../../context/AdminAuthContext';
 import { defaultPeriod, periodRange, downloadCsv } from '../../../utils/internalSalary';
-import { rolesOf, roleName, isSales } from './roles';
+import { rolesOf, roleName, isSales, isRecruiter } from './roles';
 import StaffView, { salesAmount } from './StaffView';
 import StaffDrawer from './StaffDrawer';
 import DevicesDrawer from './DevicesDrawer';
@@ -68,11 +68,12 @@ const InternalStaffPage = () => {
   };
 
   const exportCsv = () => downloadCsv('internal-staff.csv', [
-    ['Name', 'Email', 'Phone', 'Roles', 'Status', 'Login', 'Joined', 'Registrations', 'Bookings', 'Sales amount (LKR)'],
+    ['Name', 'Email', 'Phone', 'Roles', 'Status', 'Login', 'Joined', 'Registrations', 'Bookings', 'Sales amount (LKR)', 'Recruits'],
     ...staff.map((m) => [
       m.full_name, m.email, m.phone, rolesOf(m).map((r) => roleName(r, customRoles)).join('; '), m.status,
       m.user_id ? 'Yes' : 'No', (m.joined_date || '').slice(0, 10),
       ...(isSales(m) ? [m.period_registrations, m.period_bookings, salesAmount(m)] : ['', '', '']),
+      isRecruiter(m) || m.period_recruits ? m.period_recruits : '',
     ]),
   ]);
 

@@ -4196,6 +4196,51 @@ async function runMigration() {
     ALTER COLUMN performance_allowance_mode TYPE VARCHAR(16)
   `);
 
+  // =========================================================
+  // RECRUITMENTS: dates, salary link and pay. See services/recruiterService.js.
+  // =========================================================
+  await db.query(`
+    ALTER TABLE staff_recruiter_assignments
+    ADD COLUMN IF NOT EXISTS recruited_on DATE,
+    ADD COLUMN IF NOT EXISTS source VARCHAR(12),
+    ADD COLUMN IF NOT EXISTS commission_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS settled_sheet_id UUID REFERENCES internal_staff_salary_sheets(id) ON DELETE SET NULL
+  `);
+  await db.query(`
+    UPDATE staff_recruiter_assignments sra
+    SET recruited_on = COALESCE(sra.recruited_on, (sp.created_at AT TIME ZONE 'Asia/Colombo')::date),
+        source = COALESCE(sra.source, ${require('./services/recruiterService').SOURCE_SQL})
+    FROM staff_profiles sp
+    WHERE sp.staff_profile_id = sra.staff_profile_id AND (sra.recruited_on IS NULL OR sra.source IS NULL)
+  `);
+  await db.query(`
+    ALTER TABLE staff_recruiter_assignments
+    ALTER COLUMN recruited_on SET DEFAULT (NOW() AT TIME ZONE 'Asia/Colombo')::date,
+    ALTER COLUMN recruited_on SET NOT NULL
+  `);
+  await db.query(`
+    CREATE INDEX IF NOT EXISTS idx_staff_recruiter_period
+    ON staff_recruiter_assignments(recruiter_id, recruited_on) WHERE is_current
+  `);
+  // Recruits counted before records existed. Worked out once, when the column is first added.
+  const legacyRecruitCol = await db.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'internal_staff' AND column_name = 'legacy_recruited_count'`
+  );
+  if (!legacyRecruitCol.rows.length) {
+    await db.query(`
+      ALTER TABLE internal_staff ADD COLUMN legacy_recruited_count INTEGER NOT NULL DEFAULT 0;
+      UPDATE internal_staff s SET legacy_recruited_count = GREATEST(0, s.staff_recruited_count - (
+        SELECT COUNT(*) FROM staff_recruiter_assignments a WHERE a.recruiter_id = s.id AND a.is_origin));
+    `);
+  }
+  await db.query(`
+    ALTER TABLE internal_staff_salary_sheets
+    ADD COLUMN IF NOT EXISTS recruitment_pay_mode VARCHAR(12) NOT NULL DEFAULT 'NONE'
+      CHECK (recruitment_pay_mode IN ('NONE', 'PER_RECRUIT', 'GOAL', 'BOTH')),
+    ADD COLUMN IF NOT EXISTS recruitment_commission_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS recruitment_goal_amount NUMERIC(12,2) NOT NULL DEFAULT 0
+  `);
+
   // Per-registration commission: the admin can set how much the internal
   // staff member personally earns for having brought in this specific
   // registration — separate from credited_amount (the client's registration

@@ -3,6 +3,7 @@ const { logActivity } = require('../utils/activityLogger');
 const { generateAndUploadInternalSalaryPdf } = require('../utils/internalSalaryPdf');
 const { sendInternalStaffSalarySheet } = require('../utils/metaWhatsapp');
 const { REG_FEE_DATES, getRegistrationTotals } = require('../services/regFeeDates');
+const recruitment = require('../services/recruiterService');
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -23,7 +24,10 @@ const monthRange = (month) => {
 };
 
 // Everything the client needs to compute net with the shared salaryCalc util.
-const SHEET_PARTS = `sh.basic_salary, sh.commission_amount, sh.performance_allowance_amount, sh.advances_deducted,
+const RECRUIT_MODES = ['NONE', 'PER_RECRUIT', 'GOAL', 'BOTH'];
+const GOAL_TYPES = ['REGISTRATION_COUNT', 'RECRUITMENT_COUNT'];
+
+const SHEET_PARTS = `sh.basic_salary, sh.commission_amount, sh.recruitment_commission_amount, sh.recruitment_goal_amount, sh.performance_allowance_amount, sh.advances_deducted,
   sh.epf_employee_applicable, sh.etf_employer_applicable,
   (SELECT COALESCE(SUM(li.amount), 0) FROM internal_staff_salary_line_items li WHERE li.sheet_id = sh.id AND li.item_type = 'ALLOWANCE') AS allowances_total,
   (SELECT COALESCE(SUM(li.amount), 0) FROM internal_staff_salary_line_items li WHERE li.sheet_id = sh.id AND li.item_type = 'DEDUCTION') AS deductions_total`;
@@ -157,7 +161,7 @@ exports.getStaffProfile = async (req, res) => {
     const staffRes = await db.query(
       `SELECT id, full_name, role, email, phone, base_salary, joined_date, status,
               epf_applicable, etf_applicable, total_sales_amount, bookings_brought_count,
-              registrations_brought_count, registrations_total_amount
+              registrations_brought_count, registrations_total_amount, legacy_recruited_count
        FROM internal_staff WHERE id = $1`,
       [staffId]
     );
@@ -184,7 +188,7 @@ exports.getSalesAttribution = async (req, res) => {
   const { staffId } = req.params;
   const { month, from, to } = req.query;
   // Either one month, or an optional from/to day range (omitted side = open).
-  const DAY_RE = /^d{4}-d{2}-d{2}$/;
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   let start;
   let end;
   if (month) {
@@ -221,7 +225,12 @@ exports.getSalesAttribution = async (req, res) => {
       [staffId, start, end]
     );
 
+    // start / end are day-aligned; end is exclusive here and inclusive in listRecruits.
+    const lastDay = new Date(new Date(end).getTime() - 86400000).toISOString().slice(0, 10);
+    const recruits = await recruitment.listRecruits(db, staffId, start.slice(0, 10), lastDay);
+
     res.json({
+      recruits,
       registrations: registrations.rows.map((r) => ({
         ...r,
         credited_amount: parseFloat(r.credited_amount || 0),
@@ -268,7 +277,7 @@ exports.updateRegistrationCommission = async (req, res) => {
 // client-submitted totals.
 function computeTotals({
   basicSalary, epfEmployeeApplicable, etfEmployerApplicable, commissionAmount,
-  lineItems, performanceAllowanceAmount = 0, advancesDeducted = 0,
+  lineItems, performanceAllowanceAmount = 0, recruitmentAmount = 0, advancesDeducted = 0,
 }) {
   const allowancesTotal = lineItems.filter((i) => i.item_type === 'ALLOWANCE').reduce((s, i) => s + parseFloat(i.amount || 0), 0);
   const deductionsTotal = lineItems.filter((i) => i.item_type === 'DEDUCTION').reduce((s, i) => s + parseFloat(i.amount || 0), 0);
@@ -277,7 +286,7 @@ function computeTotals({
   const epfEmployerAmount = epfEmployeeApplicable ? round2(basicSalary * EPF_EMPLOYER_RATE) : 0;
   const etfEmployerAmount = etfEmployerApplicable ? round2(basicSalary * ETF_EMPLOYER_RATE) : 0;
 
-  const grossEarnings = round2(basicSalary + allowancesTotal + parseFloat(commissionAmount || 0) + parseFloat(performanceAllowanceAmount || 0));
+  const grossEarnings = round2(basicSalary + allowancesTotal + parseFloat(commissionAmount || 0) + parseFloat(performanceAllowanceAmount || 0) + parseFloat(recruitmentAmount || 0));
   const totalDeductions = round2(deductionsTotal + epfEmployeeAmount + parseFloat(advancesDeducted || 0));
   const netPayable = round2(grossEarnings - totalDeductions);
 
@@ -384,6 +393,7 @@ async function refreshDraft(client, sheet) {
   const mode = sheet.performance_allowance_mode;
   const performance = await resolvePerformanceAllowance(client, sheet.staff_id, sheet.month, mode);
   const split = await performanceSplit(client, sheet.staff_id, sheet.month, mode);
+  const recruitPay = await recruitment.resolveRecruitmentPay(client, sheet, sheet.recruitment_pay_mode);
   const totals = computeTotals({
     basicSalary: parseFloat(sheet.basic_salary),
     epfEmployeeApplicable: sheet.epf_employee_applicable,
@@ -391,14 +401,17 @@ async function refreshDraft(client, sheet) {
     commissionAmount: sheet.commission_amount,
     lineItems: sheet.line_items,
     performanceAllowanceAmount: performance,
+    recruitmentAmount: recruitPay.commission + recruitPay.goal,
     advancesDeducted: advances,
   });
   await client.query(
     `UPDATE internal_staff_salary_sheets
      SET advances_deducted = $1, performance_allowance_amount = $2, registration_commission_amount = $3,
-         goal_reward_amount = $4, gross_earnings = $5, total_deductions = $6, net_payable = $7
+         goal_reward_amount = $4, gross_earnings = $5, total_deductions = $6, net_payable = $7,
+         recruitment_commission_amount = $9, recruitment_goal_amount = $10
      WHERE id = $8`,
-    [advances, performance, split.registrations, split.goal, totals.grossEarnings, totals.totalDeductions, totals.netPayable, sheet.id]
+    [advances, performance, split.registrations, split.goal, totals.grossEarnings, totals.totalDeductions, totals.netPayable, sheet.id,
+      recruitPay.commission, recruitPay.goal]
   );
   return fetchSheetWithItems(client, sheet.id);
 }
@@ -493,9 +506,26 @@ exports.getSheet = async (req, res) => {
   }
 };
 
+// Recruits and recruitment goal behind a sheet's recruitment pay.
+exports.getSheetRecruits = async (req, res) => {
+  try {
+    const sheet = (await db.query(`SELECT id, staff_id, month, status FROM internal_staff_salary_sheets WHERE id = $1`, [req.params.id])).rows[0];
+    if (!sheet) return res.status(404).json({ message: 'Sheet not found' });
+    res.json({
+      recruits: await recruitment.listSheetRecruits(db, sheet),
+      goal: await recruitment.findRecruitmentGoal(db, sheet.staff_id, sheet.month),
+      pay_start: recruitment.RECRUITMENT_PAY_START,
+      is_recruiter: (await db.query(`SELECT 1 FROM internal_staff_roles WHERE staff_id = $1 AND role::text = 'RECRUITER'`, [sheet.staff_id])).rows.length > 0,
+    });
+  } catch (err) {
+    console.error('internalStaffSalary.getSheetRecruits error:', err);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
 exports.updateDraftSheet = async (req, res) => {
   const { id } = req.params;
-  const { epf_employee_applicable, etf_employer_applicable, commission_amount, line_items, notes, performance_allowance_mode, registration_commissions } = req.body;
+  const { epf_employee_applicable, etf_employer_applicable, commission_amount, line_items, notes, performance_allowance_mode, registration_commissions, recruitment_pay_mode, recruitment_commissions } = req.body;
 
   const client = await db.pool.connect();
   try {
@@ -529,6 +559,9 @@ exports.updateDraftSheet = async (req, res) => {
     // never trusts a client-submitted amount (see resolvePerformanceAllowance).
     const performanceAllowanceAmount = await resolvePerformanceAllowance(client, sheet.staff_id, sheet.month, performanceAllowanceMode);
     const split = await performanceSplit(client, sheet.staff_id, sheet.month, performanceAllowanceMode);
+    const recruitMode = RECRUIT_MODES.includes(recruitment_pay_mode) ? recruitment_pay_mode : sheet.recruitment_pay_mode;
+    if (Array.isArray(recruitment_commissions)) await recruitment.setRecruitCommissions(client, sheet, recruitment_commissions);
+    const recruitPay = await recruitment.resolveRecruitmentPay(client, sheet, recruitMode);
     // Advances are re-pulled every save so a mid-month advance shows up
     // immediately; only unsettled ones (settled_sheet_id IS NULL) count.
     const advancesDeducted = await sumUnsettledAdvances(client, sheet.staff_id, sheet.month);
@@ -567,6 +600,7 @@ exports.updateDraftSheet = async (req, res) => {
       commissionAmount,
       lineItems: items,
       performanceAllowanceAmount,
+      recruitmentAmount: recruitPay.commission + recruitPay.goal,
       advancesDeducted,
     });
 
@@ -577,7 +611,8 @@ exports.updateDraftSheet = async (req, res) => {
            gross_earnings = $7, total_deductions = $8, net_payable = $9,
            performance_allowance_mode = $10, performance_allowance_amount = $11, advances_deducted = $12,
            notes = COALESCE($13, notes),
-           registration_commission_amount = $15, goal_reward_amount = $16
+           registration_commission_amount = $15, goal_reward_amount = $16,
+           recruitment_pay_mode = $17, recruitment_commission_amount = $18, recruitment_goal_amount = $19
        WHERE id = $14`,
       [
         epfApplicable, etfApplicable, commissionAmount,
@@ -586,6 +621,7 @@ exports.updateDraftSheet = async (req, res) => {
         performanceAllowanceMode, performanceAllowanceAmount, advancesDeducted,
         notes !== undefined ? notes : null, id,
         split.registrations, split.goal,
+        recruitMode, recruitPay.commission, recruitPay.goal,
       ]
     );
 
@@ -628,6 +664,8 @@ function buildPayslipData(sheet) {
     performance_allowance_amount: parseFloat(sheet.performance_allowance_amount || 0),
     registration_commission_amount: parseFloat(sheet.registration_commission_amount || 0),
     goal_reward_amount: parseFloat(sheet.goal_reward_amount || 0),
+    recruitment_commission_amount: parseFloat(sheet.recruitment_commission_amount || 0),
+    recruitment_goal_amount: parseFloat(sheet.recruitment_goal_amount || 0),
     status: sheet.status,
     finalized_at: sheet.finalized_at,
     pdf_url: sheet.pdf_url,
@@ -682,6 +720,9 @@ async function finalizeOne(id, user) {
        WHERE id = $2`,
       [transactionId, id]
     );
+
+    // This month's recruits are now covered by this sheet, so no later sheet pays them again.
+    await recruitment.settleRecruits(client, sheet);
 
     // Lock in the advances that were folded into this sheet's deductions so a
     // later sheet never deducts the same advance twice.
@@ -821,6 +862,7 @@ exports.reopenSheet = async (req, res) => {
     );
     if (sheet.transaction_id) await client.query(`DELETE FROM transactions WHERE transaction_id = $1`, [sheet.transaction_id]);
     await client.query(`UPDATE internal_staff_advances SET status = 'GIVEN', settled_sheet_id = NULL WHERE settled_sheet_id = $1`, [id]);
+    await recruitment.unsettleRecruits(client, id);
     await client.query('COMMIT');
     logActivity({
       actorUserId: req.user?.user_id, actorRole: req.user?.role,
@@ -891,6 +933,7 @@ exports.createGoal = async (req, res) => {
   if (month && !MONTH_RE.test(month)) {
     return res.status(400).json({ message: 'month must be in YYYY-MM format' });
   }
+  if (goal_type && !GOAL_TYPES.includes(goal_type)) return res.status(400).json({ message: 'Invalid goal type' });
   try {
     const result = await db.query(
       `INSERT INTO internal_staff_goals (staff_id, month, goal_type, target_count, reward_amount, created_by)
@@ -1043,15 +1086,18 @@ exports.getPerformanceHistory = async (req, res) => {
        GROUP BY 1`,
       [staffId]
     );
+    const recruitRes = await db.query(
+      `SELECT to_char(recruited_on, 'YYYY-MM') AS month, COUNT(*)::int AS recruits
+       FROM staff_recruiter_assignments
+       WHERE recruiter_id = $1 AND is_current AND recruited_on >= NOW() - INTERVAL '12 months'
+       GROUP BY 1`,
+      [staffId]
+    );
     const byMonth = {};
-    for (const r of regRes.rows) {
-      byMonth[r.month] = { month: r.month, registrations: r.registrations, registrations_amount: parseFloat(r.registrations_amount), bookings: 0, bookings_amount: 0 };
-    }
-    for (const r of bookRes.rows) {
-      if (!byMonth[r.month]) byMonth[r.month] = { month: r.month, registrations: 0, registrations_amount: 0, bookings: 0, bookings_amount: 0 };
-      byMonth[r.month].bookings = r.bookings;
-      byMonth[r.month].bookings_amount = parseFloat(r.bookings_amount);
-    }
+    const at = (month) => (byMonth[month] ||= { month, registrations: 0, registrations_amount: 0, bookings: 0, bookings_amount: 0, recruits: 0 });
+    for (const r of regRes.rows) Object.assign(at(r.month), { registrations: r.registrations, registrations_amount: parseFloat(r.registrations_amount) });
+    for (const r of bookRes.rows) Object.assign(at(r.month), { bookings: r.bookings, bookings_amount: parseFloat(r.bookings_amount) });
+    for (const r of recruitRes.rows) at(r.month).recruits = r.recruits;
     const history = Object.values(byMonth).sort((a, b) => a.month.localeCompare(b.month));
     res.json({ history });
   } catch (err) {

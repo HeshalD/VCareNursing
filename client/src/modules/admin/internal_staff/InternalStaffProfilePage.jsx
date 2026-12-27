@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import AdminLayout from '../components/AdminLayout';
@@ -13,11 +13,11 @@ import { formatMobileNumber } from '../../../utils/phoneFormat';
 import {
   money, fmtDate, monthLabel, currentMonth, calcSheetRow, SHEET_STATUS, defaultPeriod, periodRange, periodLabel,
 } from '../../../utils/internalSalary';
-import { rolesOf, roleName, isSales, STATUS_TONE } from './roles';
+import { rolesOf, roleName, isSales, isRecruiter, STATUS_TONE } from './roles';
 import { card, th, cap, Btn, Pill, Chip, Avatar, Segmented, PeriodBar, Stat, Menu, Confirm, Spinner, useToast } from './ui';
 import StaffDrawer from './StaffDrawer';
 import DevicesDrawer from './DevicesDrawer';
-import { GoalDrawer, AdvanceDrawer, GenerateSheetDialog } from './ProfileForms';
+import { GOAL_LABEL, GoalDrawer, AdvanceDrawer, GenerateSheetDialog } from './ProfileForms';
 
 const WORK_PAGE = 10;
 const net = (s) => calcSheetRow(s).net;
@@ -37,7 +37,7 @@ const InternalStaffProfilePage = () => {
   const [error, setError] = useState(null);
   const [customRoles, setCustomRoles] = useState([]);
   const [period, setPeriod] = useState(defaultPeriod);
-  const [attribution, setAttribution] = useState({ registrations: [], bookings: [] });
+  const [attribution, setAttribution] = useState({ registrations: [], bookings: [], recruits: [] });
   const [workKind, setWorkKind] = useState('registrations');
   const [workLimit, setWorkLimit] = useState(WORK_PAGE);
   const [panel, setPanel] = useState(null); // { kind, ... } for drawers and dialogs
@@ -47,7 +47,7 @@ const InternalStaffProfilePage = () => {
   const load = useCallback(async () => {
     try {
       const staffRes = await apiClient.getInternalStaff(id);
-      const next = { staff: staffRes.staff, sheets: [], goals: [], advances: [], work: {}, history: [], monthRegs: 0 };
+      const next = { staff: staffRes.staff, sheets: [], goals: [], advances: [], work: {}, history: [], monthRegs: 0, monthRecruits: 0 };
       if (canSalary) {
         const [profile, goals, advances, work, history, month] = await Promise.all([
           apiClient.getInternalStaffSalaryProfile(id),
@@ -61,6 +61,7 @@ const InternalStaffProfilePage = () => {
           staff: { ...staffRes.staff, ...profile.staff, roles: staffRes.staff.roles },
           sheets: profile.sheets || [], goals: goals.goals || [], advances: advances.advances || [],
           work, history: history.history || [], monthRegs: month.registrations.length,
+          monthRecruits: month.recruits.filter((r) => r.pay_eligible).length,
           monthCommissions: month.registrations.reduce((s, r) => s + r.commission_amount, 0),
         });
       }
@@ -84,8 +85,11 @@ const InternalStaffProfilePage = () => {
   if (error) return <AdminLayout title="Internal Staff Profile"><div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div></AdminLayout>;
   if (!data) return <AdminLayout title="Internal Staff Profile" subtitle="Loading…"><Spinner /></AdminLayout>;
 
-  const { staff, sheets, goals, advances, work, history, monthRegs } = data;
+  const { staff, sheets, goals, advances, work, history, monthRegs, monthRecruits } = data;
   const sales = isSales(staff);
+  // Older recruits have no dates, so they only count under All time.
+  const recruitTotal = attribution.recruits.length + (period.key === 'all' ? staff.legacy_recruited_count || 0 : 0);
+  const recruiter = isRecruiter(staff) || recruitTotal > 0;
   const status = staff.status || 'Active';
   const pending = advances.filter((a) => a.status !== 'SETTLED');
   const outstanding = pending.reduce((s, a) => s + parseFloat(a.amount), 0);
@@ -152,6 +156,7 @@ const InternalStaffProfilePage = () => {
   const workLists = {
     registrations: { label: 'Registrations', rows: attribution.registrations.map((r) => ({ key: r.id, a: <ClientLink id={r.client_id}>{r.client_name}</ClientLink>, b: 'Registration fee paid', c: money(r.credited_amount), d: fmtDate(r.reg_fee_date) })) },
     bookings: { label: 'Bookings', rows: attribution.bookings.map((b) => ({ key: b.id, a: b.booking_code, b: <ClientLink id={b.client_id}>{b.client_name}</ClientLink>, c: money(b.credited_amount), d: `${fmtDate(b.assigned_at)} · ${text(b.status)}` })) },
+    recruits: { label: 'Recruitments', rows: attribution.recruits.map((r) => ({ key: r.id, a: <Link className="hover:text-blue-700" to={`/admin/staff/${r.staff_profile_id}/detail`}>{r.staff_name}</Link>, b: r.staff_code || '—', c: r.has_worked ? 'Has worked' : 'Not worked yet', d: fmtDate(r.recruited_on) })) },
     requests: { label: 'Service requests', rows: (work.service_requests || []).map((r) => ({ key: r.request_id, a: r.payer_name, b: `${r.patient_name} · ${text(r.service_type)}`, c: text(r.status), d: fmtDate(r.created_at) })) },
     coordinated: { label: 'Coordinated bookings', rows: (work.bookings || []).map((b) => ({ key: b.booking_id, a: <ClientLink id={b.client_id}>{b.client_name || '—'}</ClientLink>, b: `${b.booking_code} · ${text(b.service_type)}`, c: text(b.status), d: fmtDate(b.start_date) })) },
     clients: { label: 'Clients', rows: (work.clients || []).map((c) => ({ key: c.client_profile_id, a: <ClientLink id={c.client_profile_id}>{c.full_name}</ClientLink>, b: c.client_code, c: '', d: '' })) },
@@ -223,6 +228,8 @@ const InternalStaffProfilePage = () => {
             <Stat label="Pending advances" value={money(outstanding)} color={outstanding ? 'text-amber-700' : 'text-slate-900'} />
             {sales && <Stat label="Registrations" value={attribution.registrations.length} note={periodLabel(period)} color="text-blue-700" />}
             {sales && <Stat label="Bookings" value={attribution.bookings.length} note={periodLabel(period)} color="text-blue-700" />}
+            {recruiter && <Stat label="Recruitments" value={recruitTotal} note={periodLabel(period)} color="text-blue-700" />}
+            {recruiter && hasPermission('VIEW_RECRUITERS') && <Btn sm variant="ghost" className="ml-auto" onClick={() => navigate(`/admin/recruitments/${id}`)}>View on Recruitments page →</Btn>}
             {sales && hasPermission('VIEW_SALESPERSONS') && <Btn sm variant="ghost" className="ml-auto" onClick={() => navigate(`/admin/salespersons/${id}`)}>View on Salespersons page →</Btn>}
           </div>
         )}
@@ -241,17 +248,17 @@ const InternalStaffProfilePage = () => {
                 <b className="text-sm">Goals &amp; progress</b>
                 {canGoal && <Btn sm onClick={() => setPanel({ kind: 'goal' })}><Plus className="h-3.5 w-3.5" />Add goal</Btn>}
               </div>
-              {!activeGoals.length ? <Empty>No active goal. Goals reward registrations brought in during a month.</Empty> : (
+              {!activeGoals.length ? <Empty>No active goal. Goals reward registrations or recruitments brought in during a month.</Empty> : (
                 <div className="grid gap-3 px-5 py-4 md:grid-cols-2">
                   {activeGoals.map((g) => {
                     const trackable = !g.month || g.month === currentMonth();
-                    const count = trackable ? monthRegs : 0;
+                    const count = !trackable ? 0 : g.goal_type === 'RECRUITMENT_COUNT' ? monthRecruits : monthRegs;
                     const achieved = trackable && count >= g.target_count;
                     return (
                       <div key={g.id} className={`rounded-[10px] border p-3.5 ${achieved ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
                         <div className="flex justify-between gap-2">
                           <div>
-                            <b className="text-sm">{g.target_count} registrations · {g.month ? monthLabel(g.month) : 'Recurring'}</b>
+                            <b className="text-sm">{g.target_count} {GOAL_LABEL[g.goal_type]?.toLowerCase()} · {g.month ? monthLabel(g.month) : 'Recurring'}</b>
                             <div className="text-[13px] text-slate-500">Reward {money(g.reward_amount)}</div>
                           </div>
                           <Pill tone={achieved ? 'ok' : 'mute'}>{achieved ? 'Achieved' : trackable ? `${g.target_count - count} to go` : 'Not this month'}</Pill>
@@ -272,7 +279,7 @@ const InternalStaffProfilePage = () => {
             </div>
             <div className="grid gap-3.5 lg:grid-cols-2">
               <div className={`${card} p-4`}>
-                <div className={`${cap} mb-3`}>Registrations &amp; bookings per month</div>
+                <div className={`${cap} mb-3`}>{recruiter ? 'Registrations, bookings & recruitments per month' : 'Registrations & bookings per month'}</div>
                 {!workChart.length ? <Empty>No history yet.</Empty> : (
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={workChart}>
@@ -281,6 +288,7 @@ const InternalStaffProfilePage = () => {
                       <Tooltip /><Legend />
                       <Bar dataKey="registrations" name="Registrations" fill="#2563eb" radius={[3, 3, 0, 0]} />
                       <Bar dataKey="bookings" name="Bookings" fill="#93c5fd" radius={[3, 3, 0, 0]} />
+                      {recruiter && <Bar dataKey="recruits" name="Recruitments" fill="#0f766e" radius={[3, 3, 0, 0]} />}
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -304,7 +312,7 @@ const InternalStaffProfilePage = () => {
 
         {tab === 'work' && canSalary && (
           <>
-            <PeriodBar title="Period" period={period} onChange={(p) => { setPeriod(p); setWorkLimit(WORK_PAGE); }} note="applies to registrations and bookings" />
+            <PeriodBar title="Period" period={period} onChange={(p) => { setPeriod(p); setWorkLimit(WORK_PAGE); }} note="applies to registrations, bookings and recruitments" />
             <div className={card}>
               <div className="flex flex-wrap gap-2 border-b border-slate-100 px-5 py-3">
                 {Object.entries(workLists).map(([key, w]) => <Chip key={key} on={workKind === key} onClick={() => { setWorkKind(key); setWorkLimit(WORK_PAGE); }}>{w.label} · {w.rows.length}</Chip>)}
@@ -391,7 +399,7 @@ const InternalStaffProfilePage = () => {
 
       {panel?.kind === 'edit' && <StaffDrawer member={staff} customRoles={customRoles} toast={toast} onSaved={load} onClose={() => setPanel(null)} />}
       {panel?.kind === 'devices' && <DevicesDrawer member={staff} toast={toast} onClose={() => setPanel(null)} />}
-      {panel?.kind === 'goal' && <GoalDrawer staffId={id} name={staff.full_name} goal={panel.goal} toast={toast} onSaved={load} onClose={() => setPanel(null)} />}
+      {panel?.kind === 'goal' && <GoalDrawer staffId={id} name={staff.full_name} goal={panel.goal} defaultType={recruiter && !sales ? 'RECRUITMENT_COUNT' : undefined} toast={toast} onSaved={load} onClose={() => setPanel(null)} />}
       {panel?.kind === 'advance' && <AdvanceDrawer staffId={id} name={staff.full_name} toast={toast} onSaved={load} onClose={() => setPanel(null)} />}
       {panel?.kind === 'sheet' && <GenerateSheetDialog staffId={id} sheets={sheets} toast={toast} onClose={() => setPanel(null)} onCreated={openBuilder} />}
       {panel?.kind === 'preview' && (

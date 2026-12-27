@@ -756,7 +756,7 @@ const StaffDetailPageV2 = () => {
       runAdminRequest(() => apiClient.getStaffAttendanceCalendar(staffProfileId)),
       runAdminRequest(() => apiClient.getStaffAdminNotes(staffProfileId)),
       runAdminRequest(() => apiClient.getStaffLeaveSummary(staffProfileId)),
-      runAdminRequest(() => apiClient.getRecruiters()),
+      runAdminRequest(() => apiClient.getRecruiterOptions()),
       runAdminRequest(() => apiClient.getStaffRecruiter(staffProfileId)),
     ]);
 
@@ -1668,7 +1668,7 @@ const StaffDetailPageV2 = () => {
         </Card>
 
         <Card>
-          <CardHead title="Recruiter" sub="Who brought this hire in — credited once, reassignable anytime." />
+          <CardHead title="Recruiter" sub="Who brought this hire in. Changing it moves the credit to the new recruiter." />
           <CardBody>
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Current recruiter</p>

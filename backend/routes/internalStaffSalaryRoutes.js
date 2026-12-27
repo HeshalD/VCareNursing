@@ -26,6 +26,7 @@ router.post('/sheets/:id/reopen', requirePermission('INTERNAL_STAFF_SALARY_FINAL
 router.post('/sheets/:id/resend', requirePermission('INTERNAL_STAFF_SALARY_FINALIZE'), ctrl.resendSheet);
 router.delete('/advances/:id', requirePermission('INTERNAL_STAFF_ADVANCE_GIVE'), ctrl.cancelAdvance);
 
+router.get('/sheets/:id/recruits', requirePermission('VIEW_INTERNAL_STAFF_SALARY'), ctrl.getSheetRecruits);
 router.get('/sheets/:id', requirePermission('VIEW_INTERNAL_STAFF_SALARY'), ctrl.getSheet);
 router.put('/sheets/:id', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.updateDraftSheet);
 router.get('/sheets/:id/preview', requirePermission('INTERNAL_STAFF_SALARY_BUILD'), ctrl.previewSheet);

@@ -77,7 +77,12 @@ const LIST_EXTRAS = `
       AND ($1::date IS NULL OR b.assigned_at >= $1::date) AND ($2::date IS NULL OR b.assigned_at < $2::date + 1)) AS period_bookings,
   (SELECT COALESCE(SUM(b.credited_amount), 0) FROM booking_salesperson_assignments b
     WHERE b.salesperson_id = s.id AND b.is_current = true
-      AND ($1::date IS NULL OR b.assigned_at >= $1::date) AND ($2::date IS NULL OR b.assigned_at < $2::date + 1)) AS period_bookings_amount
+      AND ($1::date IS NULL OR b.assigned_at >= $1::date) AND ($2::date IS NULL OR b.assigned_at < $2::date + 1)) AS period_bookings_amount,
+  s.legacy_recruited_count,
+  (SELECT COUNT(*)::int FROM staff_recruiter_assignments a WHERE a.recruiter_id = s.id AND a.is_current) AS recruit_count,
+  (SELECT COUNT(*)::int FROM staff_recruiter_assignments a WHERE a.recruiter_id = s.id AND a.is_current
+      AND ($1::date IS NULL OR a.recruited_on >= $1::date) AND ($2::date IS NULL OR a.recruited_on <= $2::date))
+    + CASE WHEN $1::date IS NULL AND $2::date IS NULL THEN s.legacy_recruited_count ELSE 0 END AS period_recruits
 `;
 
 exports.list = async (req, res) => {
@@ -404,7 +409,7 @@ exports.remove = async (req, res) => {
   } catch (err) {
     await client.query('ROLLBACK');
     if (err.code === '23503') {
-      return res.status(409).json({ message: 'This person has salary or sales history and cannot be deleted. Deactivate them instead.' });
+      return res.status(409).json({ message: 'This person has salary, sales or recruitment history and cannot be deleted. Deactivate them instead.' });
     }
     console.error('internalStaff.remove error:', err);
     res.status(500).json({ message: 'Internal server error' });

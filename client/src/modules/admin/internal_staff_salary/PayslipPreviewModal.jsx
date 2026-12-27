@@ -16,6 +16,7 @@ export const Payslip = ({ p }) => {
   const c = calcSalary({
     basic: p.basic_salary, allowances: sum(p.allowances), deductions: sum(p.deductions),
     commission: p.commission_amount, performance: p.performance_allowance_amount,
+    recruitment: (p.recruitment_commission_amount || 0) + (p.recruitment_goal_amount || 0),
     advances: p.advances_deducted, epf: p.epf_employee_applicable, etf: p.etf_employer_applicable,
   });
   // Sheets saved before the split was stored only carry the combined figure.
@@ -52,6 +53,8 @@ export const Payslip = ({ p }) => {
             {p.registration_commission_amount > 0 && <Line label="Registration commissions" value={p.registration_commission_amount} />}
             {p.goal_reward_amount > 0 && <Line label="Goal reward" value={p.goal_reward_amount} />}
             {!split && p.performance_allowance_amount > 0 && <Line label="Performance pay" value={p.performance_allowance_amount} />}
+            {p.recruitment_commission_amount > 0 && <Line label="Recruitment commissions" value={p.recruitment_commission_amount} />}
+            {p.recruitment_goal_amount > 0 && <Line label="Recruitment goal reward" value={p.recruitment_goal_amount} />}
             <Line strong label="Total earnings" value={c.gross} />
           </div>
           <div>

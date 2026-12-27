@@ -4,7 +4,7 @@ import {
   Settings, LogOut, Bell,
   ShieldCheck, FileText, SendHorizontal, Stethoscope, Baby, Heart, CalendarDays, AlertTriangle, Wallet, Landmark,
   ChevronLeft, ChevronRight, ChevronDown, ClipboardList, History, HeartPulse, ArrowLeftRight, Banknote, Star, Lock, UserCog, CalendarClock, Briefcase, Receipt, CalendarOff, MonitorSmartphone,
-  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning
+  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning, UserPlus
 } from 'lucide-react';
 import logo from '../../../assets/Logo/VCareLogo.png';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -51,6 +51,7 @@ const NAV_SECTIONS = [
       },
       { icon: Settings, label: 'Internal Staff', path: '/admin/internal-staff', match: (p) => p === '/admin/internal-staff' || p.startsWith('/admin/internal-staff/') || p.startsWith('/admin/internal-staff-salary'), permKey: 'VIEW_INTERNAL_STAFF' },
       { icon: Briefcase, label: 'Salespersons', path: '/admin/salespersons', match: (p) => p === '/admin/salespersons' || p.startsWith('/admin/salespersons/'), permKey: 'VIEW_SALESPERSONS' },
+      { icon: UserPlus, label: 'Recruitments', path: '/admin/recruitments', match: (p) => p === '/admin/recruitments' || p.startsWith('/admin/recruitments/'), permKey: 'VIEW_RECRUITERS' },
       { icon: Upload, label: 'Bulk Import', path: '/admin/bulk-import', permKey: 'VIEW_BULK_IMPORT' },
     ],
   },

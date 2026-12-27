@@ -9,17 +9,20 @@ import { ClientLink } from '../components/EntityLinks';
 import { calcSalary, money, monthLabel, SHEET_STATUS } from '../../../utils/internalSalary';
 import { card, cap, field, Btn, Pill, Chip, Avatar, Segmented, Stat, Confirm, Spinner, useToast } from '../internal_staff/ui';
 import PayslipPreviewModal from './PayslipPreviewModal';
+import RecruitmentPay from './RecruitmentPay';
 
 const num = (v) => Math.max(0, parseFloat(v) || 0);
 const sumType = (items, type) => items.filter((i) => i.item_type === type).reduce((s, i) => s + num(i.amount), 0);
 
-const toForm = (sheet, registrations) => ({
+const toForm = (sheet, registrations, recruits) => ({
   items: sheet.line_items.map((i) => ({ item_type: i.item_type, preset_id: i.preset_id, label: i.label, amount: parseFloat(i.amount) })),
   epf: sheet.epf_employee_applicable,
   etf: sheet.etf_employer_applicable,
   commission: String(parseFloat(sheet.commission_amount || 0)),
   mode: sheet.performance_allowance_mode || 'NONE',
   regComm: Object.fromEntries(registrations.map((r) => [r.id, String(r.commission_amount)])),
+  recruitMode: sheet.recruitment_pay_mode || 'NONE',
+  recruitComm: Object.fromEntries(recruits.map((r) => [r.id, String(r.commission_amount)])),
 });
 
 const LineItems = ({ type, title, empty, items, presets, readOnly, onChange, children }) => {
@@ -92,18 +95,20 @@ const InternalStaffSalaryBuilder = () => {
   const load = useCallback(async () => {
     try {
       const { sheet } = await apiClient.getSalarySheet(sheetId);
-      const [presets, attribution, summary, advances, siblings] = await Promise.all([
+      const [presets, attribution, summary, advances, siblings, recruitment] = await Promise.all([
         apiClient.listSalaryPresets(),
         apiClient.getSalesAttribution(sheet.staff_id, sheet.month),
         apiClient.getPerformanceSummary(sheet.staff_id, sheet.month),
         apiClient.listStaffAdvances(sheet.staff_id),
         apiClient.listSalarySheets({ staff_id: sheet.staff_id }),
+        apiClient.getSheetRecruits(sheetId),
       ]);
-      const next = toForm(sheet, attribution.registrations);
+      const next = toForm(sheet, attribution.registrations, recruitment.recruits);
       setData({
         sheet,
         attribution,
         summary,
+        recruitment,
         presets: (presets.presets || []).filter((p) => p.is_active),
         pendingAdvances: (advances.advances || []).filter((a) => a.month === sheet.month && !a.settled_sheet_id).reduce((s, a) => s + parseFloat(a.amount), 0),
         siblings: (siblings.sheets || []).sort((a, b) => a.month.localeCompare(b.month)),
@@ -142,7 +147,7 @@ const InternalStaffSalaryBuilder = () => {
   if (error) return <AdminLayout title="Salary Sheet"><div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div></AdminLayout>;
   if (!data || !form || data.sheet.id !== sheetId) return <AdminLayout title="Salary Sheet" subtitle="Loading…"><Spinner /></AdminLayout>;
 
-  const { sheet, attribution, summary, presets, siblings } = data;
+  const { sheet, attribution, summary, presets, siblings, recruitment } = data;
   const readOnly = sheet.status !== 'DRAFT';
   const canBuild = hasPermission('INTERNAL_STAFF_SALARY_BUILD');
   const canFinalize = hasPermission('INTERNAL_STAFF_SALARY_FINALIZE');
@@ -163,6 +168,13 @@ const InternalStaffSalaryBuilder = () => {
   const regPay = readOnly ? num(sheet.registration_commission_amount) : (payPer ? perTotal : 0);
   const goalPay = readOnly ? num(sheet.goal_reward_amount) : (payGoal && achieved ? num(goal.reward_amount) : 0);
   const performance = readOnly || form.mode === 'TIER' ? num(sheet.performance_allowance_amount) : regPay + goalPay;
+  const { recruits, goal: recruitGoal } = recruitment;
+  const payRecruitGoal = form.recruitMode === 'GOAL' || form.recruitMode === 'BOTH';
+  const payPerRecruit = form.recruitMode === 'PER_RECRUIT' || form.recruitMode === 'BOTH';
+  const recruitTotal = recruits.reduce((s, r) => s + num(form.recruitComm[r.id]), 0);
+  const recruitPay = readOnly ? num(sheet.recruitment_commission_amount) : (payPerRecruit ? recruitTotal : 0);
+  const recruitGoalPay = readOnly ? num(sheet.recruitment_goal_amount)
+    : (payRecruitGoal && recruitGoal && recruits.length >= recruitGoal.target_count ? num(recruitGoal.reward_amount) : 0);
   const advances = readOnly ? num(sheet.advances_deducted) : data.pendingAdvances;
   const totals = calcSalary({
     basic: sheet.basic_salary,
@@ -170,6 +182,7 @@ const InternalStaffSalaryBuilder = () => {
     deductions: sumType(form.items, 'DEDUCTION'),
     commission: form.commission,
     performance,
+    recruitment: recruitPay + recruitGoalPay,
     advances,
     epf: form.epf,
     etf: form.etf,
@@ -190,6 +203,8 @@ const InternalStaffSalaryBuilder = () => {
     performance_allowance_amount: performance,
     registration_commission_amount: regPay,
     goal_reward_amount: goalPay,
+    recruitment_commission_amount: recruitPay,
+    recruitment_goal_amount: recruitGoalPay,
     advances_deducted: advances,
     epf_employee_applicable: form.epf,
     etf_employer_applicable: form.etf,
@@ -202,6 +217,8 @@ const InternalStaffSalaryBuilder = () => {
     performance_allowance_mode: form.mode,
     line_items: form.items,
     registration_commissions: regs.map((r) => ({ id: r.id, amount: num(form.regComm[r.id]) })),
+    recruitment_pay_mode: form.recruitMode,
+    recruitment_commissions: recruits.map((r) => ({ id: r.id, amount: num(form.recruitComm[r.id]) })),
   });
 
   const save = async () => {
@@ -346,6 +363,21 @@ const InternalStaffSalaryBuilder = () => {
                 <b className="tabular-nums">{money(performance)}</b>
               </div>
             </div>
+
+            {(recruitment.is_recruiter || recruits.length > 0 || form.recruitMode !== 'NONE') && (
+              <RecruitmentPay
+                recruits={recruits}
+                goal={recruitGoal}
+                payStart={recruitment.pay_start}
+                month={sheet.month}
+                locked={locked}
+                mode={form.recruitMode}
+                amounts={form.recruitComm}
+                total={recruitPay + recruitGoalPay}
+                onMode={(recruitMode) => set({ recruitMode })}
+                onAmounts={(patch) => set({ recruitComm: { ...form.recruitComm, ...patch } })}
+              />
+            )}
 
             <div className={`${card} px-5 py-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">

@@ -734,8 +734,21 @@ class ApiClient {
   }
 
   // ── Recruiter crediting (staff hires — mirrors salesperson crediting above) ──
-  async getRecruiters() {
-    return this.request('/recruiters');
+  async getRecruiters(params = {}) {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+    return this.request(`/recruiters${qs ? `?${qs}` : ''}`);
+  }
+
+  async getRecruiterOptions() {
+    return this.request('/recruiters/options');
+  }
+
+  async getRecruiterStaff(recruiterId) {
+    return this.request(`/recruiters/${recruiterId}/staff`);
+  }
+
+  async getSheetRecruits(sheetId) {
+    return this.request(`/internal-staff-salary/sheets/${sheetId}/recruits`);
   }
 
   async getStaffRecruiter(staffProfileId) {

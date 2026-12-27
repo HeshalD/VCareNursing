@@ -7,6 +7,8 @@ import { Btn, Chip, Drawer, Dialog, Confirm, field } from './ui';
 const Label = ({ htmlFor, children }) => <label htmlFor={htmlFor} className="mb-1 block text-xs font-semibold text-slate-600">{children}</label>;
 const Err = ({ show, children }) => (show ? <p className="mt-1 text-xs text-red-700">{children}</p> : null);
 
+export const GOAL_LABEL = { REGISTRATION_COUNT: 'Registrations', RECRUITMENT_COUNT: 'Recruitments' };
+
 const useGuardedClose = (dirty, onClose) => {
   const [asking, setAsking] = useState(false);
   return {
@@ -17,8 +19,9 @@ const useGuardedClose = (dirty, onClose) => {
   };
 };
 
-export const GoalDrawer = ({ staffId, name, goal, onClose, onSaved, toast }) => {
+export const GoalDrawer = ({ staffId, name, goal, defaultType = 'REGISTRATION_COUNT', onClose, onSaved, toast }) => {
   const initial = {
+    type: goal ? goal.goal_type : defaultType,
     target: goal ? String(goal.target_count) : '',
     reward: goal ? String(parseFloat(goal.reward_amount)) : '',
     month: goal ? goal.month || '' : currentMonth(),
@@ -37,7 +40,7 @@ export const GoalDrawer = ({ staffId, name, goal, onClose, onSaved, toast }) => 
     const figures = { target_count: parseInt(f.target, 10), reward_amount: parseFloat(f.reward) };
     try {
       if (goal) await apiClient.updateStaffGoal(goal.id, figures);
-      else await apiClient.createStaffGoal(staffId, { ...figures, month: f.month || null, goal_type: 'REGISTRATION_COUNT' });
+      else await apiClient.createStaffGoal(staffId, { ...figures, month: f.month || null, goal_type: f.type });
       toast(goal ? 'Goal updated' : 'Goal added');
       await onSaved();
       onClose();
@@ -53,7 +56,13 @@ export const GoalDrawer = ({ staffId, name, goal, onClose, onSaved, toast }) => 
     <>
       <Drawer title={goal ? 'Edit goal' : 'Add goal'} sub={name} onClose={requestClose} footer={<><Btn onClick={requestClose}>Cancel</Btn><Btn variant="primary" busy={saving} onClick={save}>Save goal</Btn></>}>
         <div>
-          <Label htmlFor="g-target">Target registrations *</Label>
+          <Label>Goal for</Label>
+          {goal
+            ? <p className="text-sm text-slate-600">{GOAL_LABEL[f.type]}</p>
+            : <div className="flex flex-wrap gap-1.5">{Object.entries(GOAL_LABEL).map(([value, label]) => <Chip key={value} on={f.type === value} onClick={() => setF({ ...f, type: value })}>{label}</Chip>)}</div>}
+        </div>
+        <div>
+          <Label htmlFor="g-target">Target {GOAL_LABEL[f.type].toLowerCase()} *</Label>
           <input id="g-target" type="number" min="1" className={field} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} />
           <Err show={tried && badTarget}>Enter a target of 1 or more.</Err>
         </div>

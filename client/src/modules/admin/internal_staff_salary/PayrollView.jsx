@@ -110,7 +110,7 @@ const PayrollView = ({ staff, customRoles, toast, drawer, onCloseDrawer, onChang
 
   return (
     <div className="flex flex-col gap-3.5">
-      <PeriodBar title="Period" period={period} onChange={(p) => { setPeriod(p); setExpanded({}); }} />
+      <PeriodBar week={false} title="Period" period={period} onChange={(p) => { setPeriod(p); setExpanded({}); }} />
       <div className={`${card} flex flex-wrap items-end gap-x-12 gap-y-3.5 px-6 py-4`}>
         <Stat label="Total net payable" value={money(total(sheets))} note={`${sheets.length} salary sheets`} />
         <Stat label="Paid" value={by('PAID').length} note={money(total(by('PAID')))} />

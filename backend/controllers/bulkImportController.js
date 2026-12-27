@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const db = require('../config/db');
 const { creditStaffSalary } = require('../services/billingService');
-const { creditRecruiterForStaff } = require('../services/recruiterService');
+const { creditRecruiterForStaff, assertRecruiter } = require('../services/recruiterService');
 const { creditSalespersonForRegistration } = require('../services/clientSalespersonService');
 const { logActivity } = require('../utils/activityLogger');
 const { logRegFee } = require('../services/regFeeLog');
@@ -15,6 +15,7 @@ const SHEET_NAMES = {
   clients: 'Clients',
   patients: 'Care Profiles',
   bookings: 'Active Bookings',
+  recruitments: 'Recruitments',
 };
 
 const VALID_STAFF_ROLES = ['NURSE', 'NANNY', 'CARETAKER', 'COORDINATOR', 'NURSING_ASSISTANT', 'PHYSIOTHERAPIST', 'COUNSELLOR'];
@@ -28,10 +29,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // (rather than typing plain text), the cell is stored as a real date, not a
 // string, and must be reformatted to YYYY-MM-DD ourselves (see findSheet).
 const DATE_FIELDS_BY_SHEET = {
-  [SHEET_NAMES.staff]: ['date_of_birth'],
+  [SHEET_NAMES.staff]: ['date_of_birth', 'recruited_on'],
   [SHEET_NAMES.clients]: ['reg_fee_paid_date'],
   [SHEET_NAMES.patients]: [],
   [SHEET_NAMES.bookings]: ['start_date'],
+  [SHEET_NAMES.recruitments]: ['recruited_on'],
 };
 
 // Excel/SheetJS date cells round-trip as timezone-agnostic UTC-midnight
@@ -90,6 +92,7 @@ function parseWorkbook(buffer) {
     clients: findSheet(workbook, SHEET_NAMES.clients).map(trimRow),
     patients: findSheet(workbook, SHEET_NAMES.patients).map(trimRow),
     bookings: findSheet(workbook, SHEET_NAMES.bookings).map(trimRow),
+    recruitments: findSheet(workbook, SHEET_NAMES.recruitments).map(trimRow),
   };
 }
 
@@ -116,6 +119,30 @@ function normalizePhoneField(rawValue, fieldLabel, errors) {
 }
 
 // ─── Per-row normalization + validation (no DB access) ─────────────────────
+
+const colomboToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
+
+// Optional YYYY-MM-DD day a staff member was recruited; must be a real day, not in the future.
+function normalizeRecruitedOn(value, errors) {
+  const day = value ? String(value).trim() : null;
+  if (!day) return null;
+  const real = DATE_RE.test(day) && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  if (!real) errors.push('recruited_on must be a real date in YYYY-MM-DD format');
+  else if (day > colomboToday()) errors.push('recruited_on cannot be in the future');
+  return day;
+}
+
+// Recruitments sheet: sets the recruiter of staff who are already in the system.
+function normalizeRecruitmentRow(row) {
+  const errors = [];
+  const staff_code = String(row.staff_code || '').trim();
+  const recruiter_email = String(row.recruiter_email || '').trim().toLowerCase();
+  if (!staff_code) errors.push('staff_code is required');
+  if (!recruiter_email) errors.push('recruiter_email is required');
+  if (!String(row.recruited_on || '').trim()) errors.push('recruited_on is required');
+  const recruited_on = normalizeRecruitedOn(row.recruited_on, errors);
+  return { errors, data: { staff_code, recruiter_email, recruited_on } };
+}
 
 function normalizeStaffRow(row) {
   const errors = [];
@@ -145,6 +172,8 @@ function normalizeStaffRow(row) {
   const recruiter_email = row.recruiter_email ? String(row.recruiter_email).trim().toLowerCase() : null;
 
   const onboarding_status = (designation && gender && date_of_birth && nic_number) ? 'ACTIVE' : 'PENDING_MIGRATION';
+  if (!recruiter_email && onboarding_status === 'ACTIVE') errors.push('recruiter_email is required');
+  const recruited_on = normalizeRecruitedOn(row.recruited_on, errors);
 
   return {
     errors,
@@ -152,7 +181,7 @@ function normalizeStaffRow(row) {
       mobile_number, full_name, designation, gender, date_of_birth, nic_number,
       role, staff_code, experience_level, admin_remarks,
       current_earnings_opening: current_earnings_opening || null,
-      recruiter_email, onboarding_status,
+      recruiter_email, recruited_on, onboarding_status,
     },
   };
 }
@@ -427,6 +456,27 @@ async function findInternalStaffIdByEmail(executor, email) {
   return res.rows[0]?.id || null;
 }
 
+// Recruiter by email. People who have since left can still be credited for older recruits.
+async function resolveRecruiter(executor, email) {
+  const id = await findInternalStaffIdByEmail(executor, email);
+  if (!id) throw new Error(`recruiter_email ${email} does not match any internal staff member`);
+  await assertRecruiter(executor, id, { allowInactive: true });
+  return id;
+}
+
+// The staff member a Recruitments row is about. Throws if they already have a recruiter.
+async function findStaffForRecruitment(executor, staffCode) {
+  const { rows } = await executor.query(
+    `SELECT sp.staff_profile_id, EXISTS (SELECT 1 FROM staff_recruiter_assignments a
+              WHERE a.staff_profile_id = sp.staff_profile_id AND a.is_current) AS has_recruiter
+     FROM staff_profiles sp WHERE UPPER(TRIM(sp.staff_code)) = UPPER($1)`,
+    [staffCode]
+  );
+  if (!rows.length) throw new Error(`staff_code ${staffCode} not found`);
+  if (rows[0].has_recruiter) throw new Error(`staff_code ${staffCode} already has a recruiter`);
+  return rows[0].staff_profile_id;
+}
+
 async function mobileNumberTaken(executor, mobileNumber) {
   const res = await executor.query(`SELECT 1 FROM users WHERE mobile_number = $1`, [mobileNumber]);
   return res.rows.length > 0;
@@ -577,7 +627,7 @@ exports.previewImport = (req, res) => {
     return res.status(400).json({ status: 'error', message: `Could not read spreadsheet: ${err.message}` });
   }
 
-  const total = sheets.staff.length + sheets.clients.length + sheets.patients.length + sheets.bookings.length;
+  const total = sheets.staff.length + sheets.clients.length + sheets.patients.length + sheets.bookings.length + sheets.recruitments.length;
   const jobId = createImportJob(total);
   res.status(202).json({ status: 'success', data: { job_id: jobId, total } });
 
@@ -588,7 +638,7 @@ exports.previewImport = (req, res) => {
 };
 
 async function runPreviewJob(jobId, sheets) {
-  const results = { staff: [], clients: [], patients: [], bookings: [] };
+  const results = { staff: [], clients: [], patients: [], bookings: [], recruitments: [] };
   // In-batch reservation maps so later sheets can reference earlier rows in this same file.
   const seenStaffMobiles = new Set();
   const seenClientMobiles = new Set();
@@ -606,9 +656,7 @@ async function runPreviewJob(jobId, sheets) {
         const codeRes = await db.query(`SELECT 1 FROM staff_profiles WHERE staff_code = $1`, [data.staff_code]);
         if (codeRes.rows.length > 0) errors.push(`staff_code ${data.staff_code} already exists`);
       }
-      if (data.recruiter_email && !(await findInternalStaffIdByEmail(db, data.recruiter_email))) {
-        errors.push(`recruiter_email ${data.recruiter_email} does not match any internal staff member`);
-      }
+      if (data.recruiter_email) await resolveRecruiter(db, data.recruiter_email).catch((e) => errors.push(e.message));
     }
     if (!errors.length) seenStaffMobiles.add(data.mobile_number);
     results.staff.push({ row_number: rowNumber, status: errors.length ? 'error' : 'ok', errors });
@@ -710,6 +758,20 @@ async function runPreviewJob(jobId, sheets) {
     results.bookings.push({ row_number: rowNumber, status: errors.length ? 'error' : 'ok', errors });
   }
 
+  const seenRecruitCodes = new Set();
+  for (let i = 0; i < sheets.recruitments.length; i++) {
+    stepImportJob(jobId);
+    const { errors, data } = normalizeRecruitmentRow(sheets.recruitments[i]);
+    const code = data.staff_code.toUpperCase();
+    if (code && seenRecruitCodes.has(code)) errors.push(`staff_code ${data.staff_code} is in this sheet more than once`);
+    seenRecruitCodes.add(code);
+    if (!errors.length) {
+      await findStaffForRecruitment(db, data.staff_code).catch((e) => errors.push(e.message));
+      await resolveRecruiter(db, data.recruiter_email).catch((e) => errors.push(e.message));
+    }
+    results.recruitments.push({ row_number: i + 2, status: errors.length ? 'error' : 'ok', errors });
+  }
+
   const countErrors = (arr) => arr.filter((r) => r.status === 'error').length;
   finishImportJob(jobId, {
     results,
@@ -718,6 +780,7 @@ async function runPreviewJob(jobId, sheets) {
       clients: { total: results.clients.length, errors: countErrors(results.clients) },
       patients: { total: results.patients.length, errors: countErrors(results.patients) },
       bookings: { total: results.bookings.length, errors: countErrors(results.bookings) },
+      recruitments: { total: results.recruitments.length, errors: countErrors(results.recruitments) },
     },
   });
 }
@@ -739,8 +802,7 @@ async function commitStaffRow(data, assignedBy) {
 
     let recruiterId = null;
     if (data.recruiter_email) {
-      recruiterId = await findInternalStaffIdByEmail(client, data.recruiter_email);
-      if (!recruiterId) throw new Error(`recruiter_email ${data.recruiter_email} does not match any internal staff member`);
+      recruiterId = await resolveRecruiter(client, data.recruiter_email);
     }
 
     const tempPassword = Math.random().toString(36).slice(-8);
@@ -784,11 +846,35 @@ async function commitStaffRow(data, assignedBy) {
         staff_profile_id: staffProfileId,
         recruiter_id: recruiterId,
         assigned_by: assignedBy.user_id,
+        recruited_on: data.recruited_on,
+        allowInactive: true,
       });
     }
 
     await client.query('COMMIT');
     return { staff_profile_id: staffProfileId, mobile_number: data.mobile_number };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function commitRecruitmentRow(data, assignedBy) {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const staffProfileId = await findStaffForRecruitment(client, data.staff_code);
+    await creditRecruiterForStaff(client, {
+      staff_profile_id: staffProfileId,
+      recruiter_id: await resolveRecruiter(client, data.recruiter_email),
+      assigned_by: assignedBy.user_id,
+      recruited_on: data.recruited_on,
+      allowInactive: true,
+    });
+    await client.query('COMMIT');
+    return { staff_profile_id: staffProfileId };
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -1138,7 +1224,7 @@ exports.commitImport = (req, res) => {
     return res.status(400).json({ status: 'error', message: `Could not read spreadsheet: ${err.message}` });
   }
 
-  const total = sheets.staff.length + sheets.clients.length + sheets.patients.length + sheets.bookings.length;
+  const total = sheets.staff.length + sheets.clients.length + sheets.patients.length + sheets.bookings.length + sheets.recruitments.length;
   const jobId = createImportJob(total);
   res.status(202).json({ status: 'success', data: { job_id: jobId, total } });
 
@@ -1156,7 +1242,7 @@ async function runCommitJob(jobId, sheets, req) {
   const importBatchId = batchRes.rows[0].import_batch_id;
   const assignedBy = { user_id: req.user?.user_id || null, import_batch_id: importBatchId };
 
-  const results = { staff: [], clients: [], patients: [], bookings: [] };
+  const results = { staff: [], clients: [], patients: [], bookings: [], recruitments: [] };
   const staffIdByMobile = new Map();
   const clientIdByMobile = new Map();
   const patientIdByKey = new Map(); // `${client_mobile}::${full_name_lower}`
@@ -1294,6 +1380,18 @@ async function runCommitJob(jobId, sheets, req) {
     }
   }
 
+  for (let i = 0; i < sheets.recruitments.length; i++) {
+    stepImportJob(jobId);
+    const { errors, data } = normalizeRecruitmentRow(sheets.recruitments[i]);
+    try {
+      if (errors.length) throw new Error(errors.join('; '));
+      const created = await commitRecruitmentRow(data, assignedBy);
+      results.recruitments.push({ row_number: i + 2, status: 'created', staff_profile_id: created.staff_profile_id });
+    } catch (err) {
+      results.recruitments.push({ row_number: i + 2, status: 'error', message: err.message });
+    }
+  }
+
   await db.query(`UPDATE import_batches SET row_summary = $1 WHERE import_batch_id = $2`,
     [JSON.stringify(results), importBatchId]);
 
@@ -1310,6 +1408,7 @@ async function runCommitJob(jobId, sheets, req) {
       clients_created: countCreated(results.clients),
       patients_created: countCreated(results.patients),
       bookings_created: countCreated(results.bookings),
+      recruitments_created: countCreated(results.recruitments),
     },
   }).catch(err => console.error('Activity log failed:', err));
 
@@ -1348,8 +1447,8 @@ exports.downloadTemplate = (req, res) => {
   const workbook = XLSX.utils.book_new();
 
   const staffSheet = XLSX.utils.aoa_to_sheet([
-    ['mobile_number', 'full_name', 'designation', 'gender', 'date_of_birth', 'nic_number', 'role', 'staff_code', 'experience_level', 'admin_remarks', 'current_earnings_opening', 'recruiter_email'],
-    ['0771234567', 'Jane Silva', 'Senior Caregiver', 'FEMALE', '1990-05-12', '901234567V', 'NURSE', 'EMP-5001', '5 years', '', '15000', 'recruiter@example.com'],
+    ['mobile_number', 'full_name', 'designation', 'gender', 'date_of_birth', 'nic_number', 'role', 'staff_code', 'experience_level', 'admin_remarks', 'current_earnings_opening', 'recruiter_email', 'recruited_on'],
+    ['0771234567', 'Jane Silva', 'Senior Caregiver', 'FEMALE', '1990-05-12', '901234567V', 'NURSE', 'EMP-5001', '5 years', '', '15000', 'recruiter@example.com', '2027-01-05'],
   ]);
   XLSX.utils.book_append_sheet(workbook, staffSheet, SHEET_NAMES.staff);
 
@@ -1382,6 +1481,12 @@ exports.downloadTemplate = (req, res) => {
     ['0712345678', 'Mrs. Kumari', '0771234569', '1800', '', '', '', '', '', '', '', '', '', 'BK1', '2'],
   ]);
   XLSX.utils.book_append_sheet(workbook, bookingsSheet, SHEET_NAMES.bookings);
+
+  const recruitmentsSheet = XLSX.utils.aoa_to_sheet([
+    ['staff_code', 'recruiter_email', 'recruited_on'],
+    ['EMP-4001', 'recruiter@example.com', '2026-09-15'],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, recruitmentsSheet, SHEET_NAMES.recruitments);
 
   const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

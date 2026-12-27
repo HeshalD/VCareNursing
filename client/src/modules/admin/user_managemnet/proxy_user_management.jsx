@@ -218,7 +218,7 @@ const ProxyUserManagement = () => {
   const [recruiters, setRecruiters] = useState([]);
 
   useEffect(() => {
-    apiClient.getRecruiters().then(res => setRecruiters(res.data || [])).catch(() => {});
+    apiClient.getRecruiterOptions().then(res => setRecruiters(res.data || [])).catch(() => {});
   }, []);
 
   const [profilePicturePreview, setProfilePicturePreview] = useState('');
@@ -463,8 +463,8 @@ const ProxyUserManagement = () => {
     setFormError(null);
     try {
       if (!isEditMode) {
-        if (!formData.full_name || !formData.mobile_number || !formData.gender || !formData.staff_code || !formData.admin_remarks) {
-          setFormError('Please fill in all required fields including Mobile Number, Staff Code, and Admin Remarks.');
+        if (!formData.full_name || !formData.mobile_number || !formData.gender || !formData.staff_code || !formData.admin_remarks || !formData.recruiter_id) {
+          setFormError('Please fill in all required fields including Mobile Number, Staff Code, Admin Remarks, and Recruiter.');
           setFormLoading(false);
           return;
         }
@@ -958,10 +958,10 @@ const ProxyUserManagement = () => {
                     className={`${inputCls(false)} resize-none`} />
                 </Field>
                 {!isEditMode && (
-                  <Field label="Recruiter">
-                    <select name="recruiter_id" value={formData.recruiter_id} onChange={handleInputChange}
+                  <Field label="Recruiter" required>
+                    <select name="recruiter_id" value={formData.recruiter_id} onChange={handleInputChange} required
                       className={inputCls(false)}>
-                      <option value="">— None —</option>
+                      <option value="">Select a recruiter</option>
                       {recruiters.map(r => (
                         <option key={r.id} value={r.id}>{r.full_name}</option>
                       ))}
