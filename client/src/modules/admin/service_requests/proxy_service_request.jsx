@@ -13,7 +13,7 @@ import { patientDisplayName } from '../../../utils/clientName';
 import DateInput, { todayISO, daysAgoISO, MAX_BACKDATE_DAYS } from '../../../components/common/DateInput';
 import PhoneInput, { isValidPhoneNumber } from '../../../components/common/PhoneInput';
 import useDebouncedValue from '../../../hooks/useDebouncedValue';
-import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
+import { formatMobileNumber, formatMobileNumbers, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
 import CitySelect from '../../../components/common/CitySelect';
 import { HONORIFICS, genderForHonorific, isGenderImplied } from '../../../constants/honorifics';
@@ -368,8 +368,11 @@ export function AddRequestDrawer({ open, onClose, onSuccess, presetClient = null
       if (missing.length) { setError(`Please fill in: ${missing.join(', ')}`); setFormLoading(false); return; }
       if (isNaN(formData.patient_age) || formData.patient_age <= 0) { setError('Age must be a positive number.'); setFormLoading(false); return; }
       if (!isValidPhoneNumber(formData.payer_mobile)) { setError('Enter a valid mobile number.'); setFormLoading(false); return; }
-      // PhoneNumbersField already validates each entry as it's added.
-      const secondaryPhones = formData.payer_secondary_phones;
+      if (clientMode === 'new') {
+        const phonesError = getPhoneNumbersError(formData.payer_secondary_phones, formData.payer_mobile);
+        if (phonesError) { setError(phonesError); setFormLoading(false); return; }
+      }
+      const secondaryPhones = cleanPhoneNumbers(formData.payer_secondary_phones);
 
       // New Client mode: register the client account up front (rather than
       // deferring to booking-conversion time) so this request has a real

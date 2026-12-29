@@ -16,6 +16,7 @@ import PhoneInput, { isValidPhoneNumber } from '../../../components/common/Phone
 import LanguageMultiSelect from '../../../components/common/LanguageMultiSelect';
 import CitySelect from '../../../components/common/CitySelect';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
+import { cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import { DEFAULT_LANGUAGES } from '../../../data/languages';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import { APPLIED_ROLES, APPLIED_ROLE_LABELS } from '../../../constants/staffApplicationRoles';
@@ -443,13 +444,21 @@ const WorkerRegistrationPage = () => {
   // Returns one entry per field currently blocking submission, carrying the real
   // reason so the applicant is told *why* — "NIC must be 9 digits followed by
   // V or X", not just that something is wrong.
-  const getBlockingIssues = () => REQUIRED_FIELDS.reduce((issues, { field, label, step }) => {
-    const value = formData[field];
-    const isEmpty = !value || (Array.isArray(value) && value.length === 0);
-    const reason = validateField(field, value) || (isEmpty ? `${label} is required` : '');
-    if (reason) issues.push({ field, label, step, reason });
+  const getBlockingIssues = () => {
+    const issues = REQUIRED_FIELDS.reduce((found, { field, label, step }) => {
+      const value = formData[field];
+      const isEmpty = !value || (Array.isArray(value) && value.length === 0);
+      const reason = validateField(field, value) || (isEmpty ? `${label} is required` : '');
+      if (reason) found.push({ field, label, step, reason });
+      return found;
+    }, []);
+    // Optional, but a half-typed number must be finished or removed.
+    const phonesError = getPhoneNumbersError(formData.secondary_phone_numbers, formData.mobile_number);
+    if (phonesError) {
+      issues.push({ field: 'secondary_phone_numbers', label: 'Additional Phone Numbers', step: 1, reason: phonesError });
+    }
     return issues;
-  }, []);
+  };
 
 
   const totalSteps = 5;
@@ -488,7 +497,7 @@ const WorkerRegistrationPage = () => {
         full_name: formData.full_name,
         email: formData.email,
         mobile_number: formData.mobile_number,
-        secondary_phone_numbers: formData.secondary_phone_numbers || [],
+        secondary_phone_numbers: cleanPhoneNumbers(formData.secondary_phone_numbers),
         applied_roles: formData.applied_roles,
         qualifications: formData.qualifications,
         home_address: formData.home_address,
@@ -755,9 +764,15 @@ const WorkerRegistrationPage = () => {
                           </p>
                           <PhoneNumbersField
                             value={formData.secondary_phone_numbers}
-                            onChange={(nums) => setFormData(prev => ({ ...prev, secondary_phone_numbers: nums }))}
+                            onChange={(nums) => {
+                              setFormData(prev => ({ ...prev, secondary_phone_numbers: nums }));
+                              setFieldErrors(prev => ({ ...prev, secondary_phone_numbers: '' }));
+                            }}
                             primaryNumber={formData.mobile_number}
                           />
+                          {fieldErrors.secondary_phone_numbers && (
+                            <p className="mt-1 text-sm text-red-600">{fieldErrors.secondary_phone_numbers}</p>
+                          )}
                         </div>
                         <div>
                           <label className="text-sm font-semibold text-slate-600 block mb-1">
@@ -1381,9 +1396,9 @@ const WorkerRegistrationPage = () => {
                           <div className="flex-1">
                             <h3 className="font-bold text-slate-900">{formData.full_name || "Not provided"}</h3>
                             <p className="text-sm text-slate-500">{formData.email} • {formData.mobile_number}</p>
-                            {formData.secondary_phone_numbers?.length > 0 && (
+                            {cleanPhoneNumbers(formData.secondary_phone_numbers).length > 0 && (
                               <p className="text-xs text-slate-400 mt-1">
-                                Also: {formData.secondary_phone_numbers.map(({ number, name }) => name ? `${number} (${name})` : number).join(', ')}
+                                Also: {cleanPhoneNumbers(formData.secondary_phone_numbers).map(({ number, name }) => name ? `${number} (${name})` : number).join(', ')}
                               </p>
                             )}
                             {formData.gender && (

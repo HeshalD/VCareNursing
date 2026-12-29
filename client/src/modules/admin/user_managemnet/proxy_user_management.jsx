@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, UserCircle, FileText, Plus, Edit2, Trash2, X, Upload, Shield, LogOut, ChevronLeft, ChevronRight } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
-import { formatMobileNumber } from '../../../utils/phoneFormat';
+import { formatMobileNumber, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import ImageCropModal from '../../../components/common/ImageCropModal';
 import DateInput from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
@@ -443,7 +443,7 @@ const ProxyUserManagement = () => {
     if (formData.admin_remarks) fd.append('admin_remarks', formData.admin_remarks);
     fd.append('languages', JSON.stringify(formData.languages || []));
     fd.append('youtube_links', JSON.stringify(formData.youtube_links || []));
-    fd.append('secondary_phone_numbers', JSON.stringify(formData.secondary_phone_numbers || []));
+    fd.append('secondary_phone_numbers', JSON.stringify(cleanPhoneNumbers(formData.secondary_phone_numbers)));
     if (!isEditMode && formData.recruiter_id) fd.append('recruiter_id', formData.recruiter_id);
     if (formData.profile_picture) fd.append('profile_picture', formData.profile_picture);
     if (formData.nic_front) fd.append('nic_front', formData.nic_front);
@@ -479,6 +479,12 @@ const ProxyUserManagement = () => {
       if (nicMessage) {
         setFormError(nicMessage);
         setNicError(nicMessage);
+        setFormLoading(false);
+        return;
+      }
+      const phonesError = getPhoneNumbersError(formData.secondary_phone_numbers, formData.mobile_number);
+      if (phonesError) {
+        setFormError(phonesError);
         setFormLoading(false);
         return;
       }

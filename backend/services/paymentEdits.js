@@ -633,11 +633,15 @@ async function editProductInvoicePayment(client, { receipt, changes, newTotal, a
   };
 }
 
+// A quotation payment's ledger rows are found by its exact timestamp. JS Dates drop microseconds,
+// so match on payment_ts (the full-precision text), never on payment_date.
+const QUOTE_PAYMENT_SQL = 'SELECT *, payment_date::text AS payment_ts FROM payment_tracking WHERE payment_id = $1 FOR UPDATE';
+
 async function editQuotePayment(client, { receipt, changes, newTotal, actor, reason }) {
   if (newTotal !== null && Math.abs(newTotal - num(receipt.total_amount)) > 0.005) {
     fail(422, 'The amount of a quotation payment cannot be edited: one payment can be split across the registration fee, service charges, custom charges, product invoices and the wallet. You can still edit its method, bank, cheque, reference, date, notes and slip.');
   }
-  const ptRes = await client.query('SELECT * FROM payment_tracking WHERE payment_id = $1 FOR UPDATE', [receipt.source_id]);
+  const ptRes = await client.query(QUOTE_PAYMENT_SQL, [receipt.source_id]);
   const pt = ptRes.rows[0];
   if (!pt) fail(409, 'This receipt is not linked to a service-charge payment record, so it cannot be edited.');
 
@@ -654,7 +658,7 @@ async function editQuotePayment(client, { receipt, changes, newTotal, actor, rea
                 AND COALESCE(NULLIF(reference_number, ''), '') = COALESCE(NULLIF($5::text, ''), '')
                 AND category::text IN ('REGISTRATION_FEE', 'WALLET_TOPUP', 'BOOKING_PAYMENT', 'PRODUCT_SALE', 'RENTAL_PAYMENT')))
      FOR UPDATE`,
-    [pt.client_id, pt.payment_id, pt.payment_date, pt.payment_method, pt.reference_number]
+    [pt.client_id, pt.payment_id, pt.payment_ts, pt.payment_method, pt.reference_number]
   );
   const txIds = txRes.rows.map((r) => r.transaction_id);
 
@@ -687,7 +691,7 @@ async function editQuotePayment(client, { receipt, changes, newTotal, actor, rea
      WHERE client_id = $1 AND payment_method IS NOT DISTINCT FROM $9 AND payment_method <> 'WALLET'
        AND payment_date = $10::timestamptz AND reference_number IS NOT DISTINCT FROM $11`,
     [pt.client_id, details.payment_method, details.bank_account_id, details.cheque_number, details.cheque_date,
-      details.reference_number, details.slip_url, details.ledger_ts, pt.payment_method, pt.payment_date, pt.reference_number]
+      details.reference_number, details.slip_url, details.ledger_ts, pt.payment_method, pt.payment_ts, pt.reference_number]
   );
 
   return {
@@ -1293,7 +1297,7 @@ async function deleteProductInvoicePayment(client, { receipt, effects, warnings 
 async function deleteQuotePayment(client, { receipt, effects, warnings }) {
   const clientId = receipt.client_id;
   const items = Array.isArray(receipt.line_items) ? receipt.line_items : [];
-  const pt = (await client.query('SELECT * FROM payment_tracking WHERE payment_id = $1 FOR UPDATE', [receipt.source_id])).rows[0] || null;
+  const pt = (await client.query(QUOTE_PAYMENT_SQL, [receipt.source_id])).rows[0] || null;
   await lockWallet(client, clientId);
 
   let instalments = [];
@@ -1313,7 +1317,7 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
                   AND COALESCE(NULLIF(reference_number, ''), '') = COALESCE(NULLIF($5::text, ''), '')
                   AND category::text IN ('REGISTRATION_FEE', 'WALLET_TOPUP', 'BOOKING_PAYMENT', 'PRODUCT_SALE', 'RENTAL_PAYMENT')))
        FOR UPDATE`,
-      [clientId, pt.payment_id, pt.payment_date, pt.payment_method, pt.reference_number]
+      [clientId, pt.payment_id, pt.payment_ts, pt.payment_method, pt.reference_number]
     )).rows;
     before = { amount_received: money(pt.amount_received), payment_method: pt.payment_method, reference_number: pt.reference_number, quote_id: pt.quote_id };
   } else {
@@ -1360,7 +1364,7 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
          WHERE booking_id = $1 AND client_id = $2 AND status = 'VERIFIED' AND payment_method <> 'WALLET'
            AND payment_tracking_id IS NULL AND ABS(amount_received - $3) < 0.005 AND payment_date = $4::timestamptz
          LIMIT 1 FOR UPDATE`,
-        [t.booking_id, clientId, t.amount, pt.payment_date]
+        [t.booking_id, clientId, t.amount, pt.payment_ts]
       )).rows[0] : null;
       if (b) {
         await client.query('DELETE FROM client_payment_allocations WHERE booking_payment_id = $1', [b.booking_payment_id]);
@@ -1379,7 +1383,7 @@ async function deleteQuotePayment(client, { receipt, effects, warnings }) {
          WHERE booking_id = $1 AND client_id = $2 AND status = 'VERIFIED' AND payment_method <> 'WALLET'
            AND ABS(amount_received - $3) < 0.005 AND payment_date = $4::timestamptz
          LIMIT 1 FOR UPDATE`,
-        [t.booking_id, clientId, t.amount, pt.payment_date]
+        [t.booking_id, clientId, t.amount, pt.payment_ts]
       )).rows[0];
       if (b) {
         await client.query('DELETE FROM client_payment_allocations WHERE booking_payment_id = $1', [b.booking_payment_id]);
@@ -1660,4 +1664,4 @@ async function getEditContext(receipt_id) {
   return ctx;
 }
 
-module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, getEditContext, PaymentEditError, restoreWalletFloor, pairBookingWalletDraws, removeRegistrationCredit };
+module.exports = { editReceiptPayment, voidReceiptPayment, deleteReceiptPayment, deleteQuotePayment, getEditContext, PaymentEditError, restoreWalletFloor, pairBookingWalletDraws, removeRegistrationCredit };

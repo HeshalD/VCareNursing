@@ -5,7 +5,7 @@ import DeleteRegFeeInvoiceModal from '../components/DeleteRegFeeInvoiceModal';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import PhoneInput, { isValidPhoneNumber } from '../../../components/common/PhoneInput';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
-import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
+import { formatMobileNumber, formatMobileNumbers, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import {
   ArrowLeft,
   ArrowRight,
@@ -866,12 +866,15 @@ const ClientDetailPage = () => {
   const saveProfile = async () => {
     if (!profileForm.full_name.trim()) { setProfileError('Full name is required.'); return; }
     if (!isValidPhoneNumber(profileForm.mobile_number || '')) { setProfileError('Enter a valid mobile number.'); return; }
-    // PhoneNumbersField already validates each entry as it's added, so
-    // profileForm.secondary_phone_numbers ({number, name} objects) is clean here.
+    const phonesError = getPhoneNumbersError(profileForm.secondary_phone_numbers, profileForm.mobile_number);
+    if (phonesError) { setProfileError(phonesError); return; }
     setProfileLoading(true);
     setProfileError('');
     try {
-      const res = await apiClient.updateClientProfile(clientId, profileForm);
+      const res = await apiClient.updateClientProfile(clientId, {
+        ...profileForm,
+        secondary_phone_numbers: cleanPhoneNumbers(profileForm.secondary_phone_numbers),
+      });
       setDetail((prev) => ({
         ...prev,
         client_profile: { ...prev.client_profile, ...res.data },

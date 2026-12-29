@@ -14,7 +14,7 @@ const { reverseServiceInvoice } = require('../services/billingService');
 const { reconcileBookingDays, releaseDay } = require('../services/dayAllocation');
 const { payFromWallet } = require('../services/walletPayments');
 const { settleBookingOutstandingFromWallet, settleOwedFromWallet } = require('../services/walletService');
-const { restoreWalletFloor } = require('../services/paymentEdits');
+const { restoreWalletFloor, deleteQuotePayment } = require('../services/paymentEdits');
 
 if (/amazonaws|rds\./i.test(process.env.DB_HOST || '')) {
   throw new Error('Refusing to run: DB_HOST looks like a real (AWS) database');
@@ -228,4 +228,23 @@ test('revoking a day or closing a booking pays an open registration fee as a fee
   const rows = (await c.query(`SELECT category::text AS cat, amount::float AS amt FROM transactions
     WHERE booking_id = $1 AND transaction_type = 'CREDIT' ORDER BY amount DESC`, [b.booking_id])).rows;
   assert.deepEqual(rows, [{ cat: 'REGISTRATION_FEE', amt: 10000 }, { cat: 'BOOKING_PAYMENT', amt: 2000 }]);
+});
+
+test('deleting a quotation payment finds its ledger rows when the timestamp has microseconds', async () => {
+  await setup({ wallet: 74000 });
+  const ts = '2026-11-20 07:12:01.885588+00';
+  const quote = (await c.query('SELECT quote_id FROM quotations LIMIT 1')).rows[0];
+  const pt = (await c.query(
+    `INSERT INTO payment_tracking (quote_id, client_id, amount_received, payment_method, reference_number, status, payment_date)
+     VALUES ($1, $2, 33600, 'BANK_TRANSFER', 'TEST-675809', 'VERIFIED', $3) RETURNING payment_id`, [quote.quote_id, b.client_id, ts])).rows[0];
+  for (const amount of [33600, 40400]) {
+    await c.query(
+      `INSERT INTO transactions (client_id, category, transaction_type, amount, payment_method, reference_number, status, created_at)
+       VALUES ($1, 'WALLET_TOPUP', 'CREDIT', $2, 'BANK_TRANSFER', 'TEST-675809', 'COMPLETED', $3)`, [b.client_id, amount, ts]);
+  }
+  const receipt = { client_id: b.client_id, source_id: pt.payment_id, total_amount: 74000, line_items: [] };
+  await deleteQuotePayment(c, { receipt, effects: [], warnings: [] });
+  assert.equal((await money()).wallet, 0);
+  assert.equal((await c.query(`SELECT 1 FROM transactions WHERE client_id = $1 AND reference_number = 'TEST-675809'`, [b.client_id])).rows.length, 0);
+  assert.equal((await c.query('SELECT 1 FROM payment_tracking WHERE payment_id = $1', [pt.payment_id])).rows.length, 0);
 });

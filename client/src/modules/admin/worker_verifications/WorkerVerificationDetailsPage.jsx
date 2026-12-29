@@ -13,7 +13,7 @@ import DateInput from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
 import LanguageMultiSelect from '../../../components/common/LanguageMultiSelect';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
-import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
+import { formatMobileNumber, formatMobileNumbers, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import BankSelect from '../../../components/common/BankSelect';
 import CitySelect from '../../../components/common/CitySelect';
@@ -314,6 +314,11 @@ const WorkerVerificationDetailsPage = () => {
       setActionError(nicMessage);
       return;
     }
+    const phonesError = getPhoneNumbersError(editData.secondary_phone_numbers, editData.mobile_number);
+    if (phonesError) {
+      setActionError(phonesError);
+      return;
+    }
     setSavingEdit(true);
     setActionError('');
     try {
@@ -322,6 +327,7 @@ const WorkerVerificationDetailsPage = () => {
       const result = await apiClient.updateApplicationDetails(applicationId, {
         ...editData,
         applied_roles: editData.applied_roles,
+        secondary_phone_numbers: cleanPhoneNumbers(editData.secondary_phone_numbers),
       }, profilePictureFile);
       apiClient.setToken(original);
       setApplication(result.data);

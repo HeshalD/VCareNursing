@@ -4,7 +4,7 @@ import StaffComplaintsPanel, { StaffComplaintChip } from '../complaints/StaffCom
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import DateInput, { todayISO } from '../../../components/common/DateInput';
 import PhoneInput from '../../../components/common/PhoneInput';
-import { formatMobileNumber, formatMobileNumbers } from '../../../utils/phoneFormat';
+import { formatMobileNumber, formatMobileNumbers, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import { sanitizeNicInput, validateNic } from '../../../utils/nicFormat';
 import LanguageMultiSelect from '../../../components/common/LanguageMultiSelect';
 import YoutubeLinksField from '../../../components/common/YoutubeLinksField';
@@ -1304,6 +1304,11 @@ const StaffDetailPageV2 = () => {
       setEditModal(p => ({ ...p, error: nicMessage }));
       return;
     }
+    const phonesError = getPhoneNumbersError(form.secondary_phone_numbers, form.mobile_number);
+    if (phonesError) {
+      setEditModal(p => ({ ...p, error: phonesError }));
+      return;
+    }
     setEditModal(p => ({ ...p, saving: true, error: '' }));
     try {
       const fd = new FormData();
@@ -1315,7 +1320,7 @@ const StaffDetailPageV2 = () => {
       fd.append('roles', JSON.stringify(form.roles));
       fd.append('languages', JSON.stringify(form.languages || []));
       fd.append('youtube_links', JSON.stringify(form.youtube_links || []));
-      fd.append('secondary_phone_numbers', JSON.stringify(form.secondary_phone_numbers || []));
+      fd.append('secondary_phone_numbers', JSON.stringify(cleanPhoneNumbers(form.secondary_phone_numbers)));
       if (files.profile_picture) fd.append('profile_picture', files.profile_picture);
       if (files.nic_front) fd.append('nic_front', files.nic_front);
       if (files.nic_back) fd.append('nic_back', files.nic_back);

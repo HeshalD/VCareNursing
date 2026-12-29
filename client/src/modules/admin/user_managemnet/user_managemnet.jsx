@@ -11,7 +11,7 @@ import useDebouncedValue from '../../../hooks/useDebouncedValue';
 import PhoneInput from '../../../components/common/PhoneInput';
 import PhoneNumbersField from '../../../components/common/PhoneNumbersField';
 import CitySelect from '../../../components/common/CitySelect';
-import { formatMobileNumber } from '../../../utils/phoneFormat';
+import { formatMobileNumber, cleanPhoneNumbers, getPhoneNumbersError } from '../../../utils/phoneFormat';
 import { HONORIFICS } from '../../../constants/honorifics';
 
 const PAGE_SIZE = 50;
@@ -479,6 +479,11 @@ const ClientManagement = () => {
       setFormError('Please fill in all required fields.');
       return;
     }
+    const phonesError = getPhoneNumbersError(formData.secondary_phone_numbers, formData.mobile_number);
+    if (phonesError) {
+      setFormError(phonesError);
+      return;
+    }
     setFormLoading(true);
     setFormError(null);
     setFormSuccess(null);
@@ -487,7 +492,7 @@ const ClientManagement = () => {
         full_name: formData.full_name || undefined,
         email: formData.email || undefined,
         mobile_number: formData.mobile_number || undefined,
-        secondary_phone_numbers: formData.secondary_phone_numbers.filter(Boolean),
+        secondary_phone_numbers: cleanPhoneNumbers(formData.secondary_phone_numbers),
         gender: formData.gender || undefined,
         primary_address: formData.primary_address || undefined,
         city_id: formData.city_id || undefined,
