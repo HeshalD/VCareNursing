@@ -5158,6 +5158,10 @@ async function migrateComplianceDocuments() {
         AND NOT EXISTS (SELECT 1 FROM compliance_document_pages p WHERE p.document_id = cd.document_id)
     `, [docType]);
   }
+
+  // Staff added to a booking after it was closed (services/closedBookingDays.js). Their days have no
+  // in/out times, so the allocation history must not ask for any.
+  await db.query(`ALTER TABLE booking_staff_assignments ADD COLUMN IF NOT EXISTS added_after_close BOOLEAN NOT NULL DEFAULT false`);
 }
 
 // Run migration if this file is executed directly

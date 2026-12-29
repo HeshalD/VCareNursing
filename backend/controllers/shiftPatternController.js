@@ -6,6 +6,7 @@
 const db = require('../config/db');
 const { logActivity } = require('../utils/activityLogger');
 const { conflictThreshold } = require('../services/staffAvailability');
+const { isClosedBooking, lockBookingForStaffing } = require('../services/closedBookings');
 
 function extractActorRole(role) {
     const raw = Array.isArray(role) ? role[0] : role;
@@ -91,7 +92,7 @@ exports.createOrChangeShiftPattern = async (req, res) => {
     try {
         await client.query('BEGIN');
 
-        const bookingRes = await client.query(`SELECT booking_id, service_model FROM bookings WHERE booking_id = $1 FOR UPDATE`, [booking_id]);
+        const bookingRes = await client.query(`SELECT booking_id, service_model, status FROM bookings WHERE booking_id = $1 FOR UPDATE`, [booking_id]);
         if (bookingRes.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ status: 'error', message: 'Booking not found' });
@@ -99,6 +100,11 @@ exports.createOrChangeShiftPattern = async (req, res) => {
         if (bookingRes.rows[0].service_model !== 'SHIFT_BASED') {
             await client.query('ROLLBACK');
             return res.status(400).json({ status: 'error', message: 'This endpoint only applies to SHIFT_BASED bookings' });
+        }
+
+        if (isClosedBooking(bookingRes.rows[0].status)) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ status: 'error', message: "This booking is closed. Its shifts can't be changed." });
         }
 
         const { pattern, scheduled, warnings } = await createShiftPattern(client, {
@@ -211,6 +217,7 @@ exports.assignStaffToSlot = async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(error.status).json({ status: 'error', message: error.message });
         }
+        await lockBookingForStaffing(client, booking_id);
 
         const slotRes = await client.query(
             `SELECT s.*, p.shift_count FROM booking_shift_slots s
@@ -385,6 +392,7 @@ exports.reassignSlotStaff = async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(error.status).json({ status: 'error', message: error.message });
         }
+        await lockBookingForStaffing(client, booking_id);
 
         const currentRes = await client.query(
             `SELECT assignment_id, staff_profile_id, daily_rate FROM booking_staff_assignments

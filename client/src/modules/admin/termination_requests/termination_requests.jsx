@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import AdminLayout from '../components/AdminLayout';
 import { ClientLink, PatientLink, StaffLink } from '../components/EntityLinks';
 import apiClient from '../../../api/api';
+import UndecidedDaysPanel from '../bookings/UndecidedDaysPanel';
 import DateInput from '../../../components/common/DateInput';
 import {
   User,
@@ -87,6 +88,7 @@ const TerminationRequests = () => {
   const [settlementNote, setSettlementNote] = useState('');
   const [approveLoading, setApproveLoading] = useState(false);
   const [approveError, setApproveError] = useState(null);
+  const [undecided, setUndecided] = useState({ loading: false, count: 0, confirmed: false });
 
   // Reject modal state
   const [rejectModal, setRejectModal] = useState(null); // null | request object
@@ -174,6 +176,7 @@ const TerminationRequests = () => {
         modalFinalEndDate,
         settlementAction,
         settlementNote.trim() || null,
+        undecided.confirmed,
       );
       closeModal();
       setExpandedId(null);
@@ -639,6 +642,8 @@ const TerminationRequests = () => {
                 )}
               </div>
 
+              <UndecidedDaysPanel bookingId={modal.booking_id} through={modalFinalEndDate} onState={setUndecided} onSaved={fetchTerminationRequests} />
+
               {/* Settlement action */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -733,7 +738,7 @@ const TerminationRequests = () => {
               </button>
               <button
                 onClick={submitApproval}
-                disabled={approveLoading || !modalFinalEndDate}
+                disabled={approveLoading || !modalFinalEndDate || undecided.loading || (undecided.count > 0 && !undecided.confirmed)}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {approveLoading ? (

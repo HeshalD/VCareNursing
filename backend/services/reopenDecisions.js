@@ -27,7 +27,7 @@ const getBusinessDate = async (client) => (
     await client.query(`SELECT (DATE(NOW() AT TIME ZONE 'Asia/Colombo'))::text AS d`)
 ).rows[0].d;
 
-const CLOSED_BOOKING_STATUSES = ['COMPLETED', 'TERMINATED', 'CANCELLED'];
+const { CLOSED_BOOKING_STATUSES } = require('./closedBookings');
 
 const fail = (statusCode, message) => {
     const err = new Error(message);

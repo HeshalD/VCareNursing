@@ -374,6 +374,13 @@ const PERMISSIONS = {
   // Keeping a logged-out live-in staff member on past the swap (or undoing that). Pays staff
   // and can charge the client a second time per day. Super admin only until granted; in no role template.
   BOOKING_CORRECT_LOGOUT:      { label: 'Correct a Staff Log-out Date',     module: 'Bookings', entity: 'Staff Assignment', verb: 'Correct Log-out Date', category: 'action' },
+  // The three below are super admin only until granted on the Permissions page; in no role template.
+  // Adding days pays staff and invoices the client, so it also needs the two confirm permissions above.
+  BOOKING_ADD_CLOSED_DAYS:     { label: 'Add Days to a Closed Booking',     module: 'Bookings', entity: 'Booking', verb: 'Add Days After Closing', category: 'action' },
+  // Brings a completed or terminated booking back as Paused. Moves no money.
+  BOOKING_REOPEN:              { label: 'Reopen a Closed Booking',          module: 'Bookings', entity: 'Booking', verb: 'Reopen', category: 'action' },
+  // Puts a revoked day's staff pay and/or client invoice back. Moves money both ways.
+  ATTENDANCE_UNDO_REVOKE:      { label: 'Undo a Revoked Day',               module: 'Bookings', entity: 'Attendance', verb: 'Undo Revoke', category: 'action' },
   LEDGER_HEALTH_MANAGE:        { label: 'Run Ledger Health Check & Acknowledge Findings', module: 'Ledger Health', entity: 'Ledger Health', verb: 'Run / Acknowledge', category: 'action' },
 };
 

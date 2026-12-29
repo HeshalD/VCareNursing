@@ -83,8 +83,10 @@ export function buildAllocationRows(rows, attendance, { bookingStartISO, booking
     const trackTimes = !r.shiftSlotId && !r.isMakeup && !isScheduled; // shifts have no swap-boundary times
     const inRecord = trackTimes ? att(r.id, startISO) : null;
     const outRecord = trackTimes && endISO ? att(r.id, endISO) : null;
-    const missingInTime = trackTimes && idx > 0 && !inRecord?.in_time;
-    const missingOutTime = trackTimes && !!endISO && idx < list.length - 1 && !outRecord?.out_time && r.endReason !== 'BOOKING_ENDED';
+    // Days added after the booking closed are not a swap: no hand-over times on either side of them.
+    const handover = (other) => Boolean(other) && !r.addedAfterClose && !other.addedAfterClose;
+    const missingInTime = trackTimes && idx > 0 && handover(list[idx - 1]) && !inRecord?.in_time;
+    const missingOutTime = trackTimes && !!endISO && handover(list[idx + 1]) && idx < list.length - 1 && !outRecord?.out_time && r.endReason !== 'BOOKING_ENDED';
 
     // Boundary-day pay still waiting on an admin (cron never auto-pays those for LIVE_IN).
     const boundary = [inRecord, endISO && endISO !== startISO ? outRecord : null].filter(Boolean);

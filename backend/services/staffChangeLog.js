@@ -31,7 +31,7 @@ async function buildAllocationHistory(db, booking) {
             `SELECT bsa.assignment_id, bsa.booking_id, bsa.staff_profile_id, bsa.daily_rate,
                     bsa.service_start_date, bsa.service_start_time, bsa.assigned_hours,
                     bsa.service_end_date, bsa.amount_allocated, bsa.status, bsa.notes,
-                    bsa.assigned_on, bsa.assigned_by, bsa.shift_slot_id, bsa.reschedule_id,
+                    bsa.assigned_on, bsa.assigned_by, bsa.shift_slot_id, bsa.reschedule_id, bsa.added_after_close,
                     ss.shift_number, ss.start_time AS shift_start_time,
                     ss.duration_hours AS shift_duration_hours, ss.label AS shift_label,
                     sp.full_name, sp.staff_code, sp.designation, sp.current_status,

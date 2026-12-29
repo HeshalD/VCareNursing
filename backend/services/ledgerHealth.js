@@ -420,7 +420,54 @@ const strandedSurplusCheck = {
   },
 };
 
-const ALL_CHECKS = [...CHECKS, ...registrationFeeChecks, clientBreakdownCheck, strandedSurplusCheck];
+// The client reads as overdue although they have paid: the money sits on one booking while another
+// one is owed (CL-05713, CL-05760). One finding per client; it only reports, it moves nothing.
+const moneyOnOtherBookingCheck = {
+  key: 'money_on_other_booking', group: 'Bookings', severity: 'WARNING',
+  title: 'Client owes on one booking while another holds their money',
+  help: 'One booking is unpaid while another booking of the same client has been paid more than it was charged. The client looks overdue though they may have paid. Move the extra to the wallet or to the booking that is owed.',
+  run: async () => {
+    const { getBookingSurplus } = require('./bookingSurplus');
+    const bookings = await q(`
+      SELECT b.booking_id, b.booking_code, b.client_id, cp.full_name, ${bookingOwedSql('b')} AS owed
+      FROM bookings b JOIN client_profiles cp ON cp.client_profile_id = b.client_id
+      WHERE b.status <> 'CANCELLED' AND EXISTS (SELECT 1 FROM transactions t WHERE t.booking_id = b.booking_id)
+        AND (SELECT COUNT(*) FROM bookings o WHERE o.client_id = b.client_id AND o.status <> 'CANCELLED') > 1
+      ORDER BY b.booking_code`);
+    const byClient = new Map();
+    for (const b of bookings) {
+      if (!byClient.has(b.client_id)) byClient.set(b.client_id, []);
+      byClient.get(b.client_id).push(b);
+    }
+    const client = await db.pool.connect();
+    const rows = [];
+    try {
+      await client.query('BEGIN READ ONLY');
+      for (const [client_id, list] of byClient) {
+        const owing = list.filter((b) => parseFloat(b.owed) > 0.005);
+        if (!owing.length) continue;
+        const holding = [];
+        for (const b of list) {
+          if (owing.includes(b)) continue;
+          const surplus = await getBookingSurplus(client, b.booking_id);
+          if (surplus > 0.005) holding.push({ code: b.booking_code, surplus });
+        }
+        if (!holding.length) continue;
+        const owed = owing.reduce((s, b) => s + parseFloat(b.owed), 0);
+        const held = holding.reduce((s, b) => s + b.surplus, 0);
+        rows.push({ entity_type: 'CLIENT', entity_id: client_id, entity_label: list[0].full_name, client_id, booking_id: owing[0].booking_id,
+          amount: Math.min(owed, held), link_path: clientPath(client_id),
+          detail: `Owes ${owing.map((b) => `${rs(b.owed)} on ${b.booking_code}`).join(', ')} while ${holding.map((h) => `${h.code} holds ${rs(h.surplus)}`).join(', ')} more than it was charged.` });
+      }
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+    return rows;
+  },
+};
+
+const ALL_CHECKS = [...CHECKS, ...registrationFeeChecks, clientBreakdownCheck, strandedSurplusCheck, moneyOnOtherBookingCheck];
 
 // ─── Running and recording ───────────────────────────────────────────────────
 

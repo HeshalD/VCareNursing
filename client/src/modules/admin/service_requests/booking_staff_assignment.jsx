@@ -14,6 +14,7 @@ import RequestPipelineStepper from '../components/RequestPipelineStepper';
 import RepeatDaysPicker from '../components/RepeatDaysPicker';
 import { describeRepeatDays } from '../../../utils/repeatDays';
 import ResumePastDaysCalendar from '../bookings/ResumePastDaysCalendar';
+import { isClosedStatus } from '../bookings/closedBookingUi';
 
 const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -511,6 +512,12 @@ const BookingStaffAssignmentPage = () => {
       ) : !formData ? (
         <div className="rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-400">
           Assignment data not found.
+        </div>
+      ) : isClosedStatus(formData.booking.booking_status) ? (
+        <div className="rounded-lg border border-gray-200 bg-white p-6">
+          <h3 className="text-sm font-semibold text-gray-800">This booking is closed</h3>
+          <p className="mt-1 text-sm text-gray-600">Staff can't be assigned to it. If care carried on for a few days, use <strong>Add days</strong> on the booking. If it was closed by mistake, use <strong>Reopen booking</strong>.</p>
+          <button type="button" onClick={() => navigate(`/admin/bookings/${bookingId}/detail`)} className="mt-4 rounded-md bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-700">Open the booking</button>
         </div>
       ) : (
         <div className="space-y-5">

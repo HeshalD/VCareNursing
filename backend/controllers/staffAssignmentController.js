@@ -7,6 +7,7 @@ const { getBusinessDate, toDateStr, isFutureDate, enqueueScheduledAction, hasOpe
 const { creditSalespersonForBooking } = require('../services/salespersonService');
 const { normalizeRepeatDays } = require('../services/repeatDays');
 const { conflictThreshold } = require('../services/staffAvailability');
+const { CLOSED_ASSIGN_MESSAGE, isClosedBooking, lockBookingForStaffing } = require('../services/closedBookings');
 
 function extractActorRole(role) {
   const raw = Array.isArray(role) ? role[0] : role;
@@ -363,6 +364,7 @@ exports.assignStaffToBooking = async (req, res) => {
         b.request_id,
         b.client_id,
         b.service_model,
+        b.status AS booking_status,
         b.daily_rate AS booking_daily_rate,
         sr.active_quote_id AS quote_id,
         b.amount_paid,
@@ -387,6 +389,11 @@ exports.assignStaffToBooking = async (req, res) => {
 
     const booking = bookingResult.rows[0];
     const isDirectBooking = booking.request_id === null;
+
+    // Checked again under the booking lock before anything is written.
+    if (isClosedBooking(booking.booking_status)) {
+      return res.status(409).json({ status: 'error', message: CLOSED_ASSIGN_MESSAGE });
+    }
 
     if (booking.service_model === 'SHIFT_BASED') {
       return res.status(400).json({
@@ -582,6 +589,9 @@ exports.assignStaffToBooking = async (req, res) => {
     try {
       await assignClient.query('BEGIN');
 
+      // Booking before staff — the same lock order closing a booking uses.
+      await lockBookingForStaffing(assignClient, booking_id);
+
       const lockedStaffRes = await assignClient.query(
         `SELECT current_status, can_dual_book FROM staff_profiles WHERE staff_profile_id = $1 FOR UPDATE`,
         [staff_profile_id]
@@ -664,6 +674,41 @@ exports.assignStaffToBooking = async (req, res) => {
         });
       }
 
+      // Same transaction as the assignment, so the booking can never be left out of step with it.
+      if (isFuture) {
+        // Keep the booking's start_date in sync with the assignment, but only on a
+        // genuinely first assignment — see isFirstAssignment above.
+        if (isFirstAssignment) {
+          await assignClient.query(
+            `UPDATE bookings
+             SET start_date = $2
+             WHERE booking_id = $1`,
+            [booking_id, service_start_date]
+          );
+        }
+
+        await enqueueScheduledAction(assignClient, {
+          booking_id,
+          action_type: 'ASSIGNMENT_START',
+          effective_date: startDateStr,
+          payload: { assignment_id: assignment.assignment_id, staff_profile_id, ot_rate: bookingOtRate },
+          created_by: assigned_by,
+        });
+      } else {
+        await assignClient.query(
+          isFirstAssignment
+            ? `UPDATE bookings SET status = 'ACTIVE', ot_rate = $2, assigned_staff_id = $3, start_date = $4 WHERE booking_id = $1`
+            : `UPDATE bookings SET status = 'ACTIVE', ot_rate = $2, assigned_staff_id = $3 WHERE booking_id = $1`,
+          isFirstAssignment
+            ? [booking_id, bookingOtRate, staff_profile_id, service_start_date]
+            : [booking_id, bookingOtRate, staff_profile_id]
+        );
+      }
+
+      if (shouldSetRepeatDays) {
+        await assignClient.query(`UPDATE bookings SET repeat_days = $2 WHERE booking_id = $1`, [booking_id, repeatDays]);
+      }
+
       await assignClient.query('COMMIT');
     } catch (e) {
       await assignClient.query('ROLLBACK');
@@ -671,40 +716,6 @@ exports.assignStaffToBooking = async (req, res) => {
       throw e;
     } finally {
       assignClient.release();
-    }
-
-    if (isFuture) {
-      // Keep the booking's start_date in sync with the assignment, but only on a
-      // genuinely first assignment — see isFirstAssignment above.
-      if (isFirstAssignment) {
-        await db.query(
-          `UPDATE bookings
-           SET start_date = $2
-           WHERE booking_id = $1`,
-          [booking_id, service_start_date]
-        );
-      }
-
-      await enqueueScheduledAction(db, {
-        booking_id,
-        action_type: 'ASSIGNMENT_START',
-        effective_date: startDateStr,
-        payload: { assignment_id: assignment.assignment_id, staff_profile_id, ot_rate: bookingOtRate },
-        created_by: assigned_by,
-      });
-    } else {
-      await db.query(
-        isFirstAssignment
-          ? `UPDATE bookings SET status = 'ACTIVE', ot_rate = $2, assigned_staff_id = $3, start_date = $4 WHERE booking_id = $1`
-          : `UPDATE bookings SET status = 'ACTIVE', ot_rate = $2, assigned_staff_id = $3 WHERE booking_id = $1`,
-        isFirstAssignment
-          ? [booking_id, bookingOtRate, staff_profile_id, service_start_date]
-          : [booking_id, bookingOtRate, staff_profile_id]
-      );
-    }
-
-    if (shouldSetRepeatDays) {
-      await db.query(`UPDATE bookings SET repeat_days = $2 WHERE booking_id = $1`, [booking_id, repeatDays]);
     }
 
     // Credit the client's salesperson (or, if the client has none, the one picked here). Idempotent and

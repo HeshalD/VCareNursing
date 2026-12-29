@@ -14,6 +14,11 @@ import CareTimeline from './CareTimeline';
 import MarkAbsentModal from './MarkAbsentModal';
 import BackdatedSwapPayCalendar from './BackdatedSwapPayCalendar';
 import ResumePastDaysCalendar from './ResumePastDaysCalendar';
+import UndecidedDaysPanel from './UndecidedDaysPanel';
+import AddClosedDaysModal from './AddClosedDaysModal';
+import ReopenBookingModal from './ReopenBookingModal';
+import UndoRevokeModal from './UndoRevokeModal';
+import { isClosedStatus, shiftName } from './closedBookingUi';
 import { backdatedOldAmount, backdatedNewAmount } from './backdatedSwapPay';
 import StaffScheduleTimeline from '../components/StaffScheduleTimeline';
 import BookingSwitcherSidebar from './BookingSwitcherSidebar';
@@ -652,6 +657,11 @@ const BookingDetailPageV2 = () => {
   const [correctionBusy, setCorrectionBusy]      = useState(false);
   // Reopening an accidentally skipped day (salary or client invoice) — puts a
   // SKIPPED row back to undecided. See backend/services/reopenDecisions.js.
+  const [undoRevokeTarget, setUndoRevokeTarget] = useState(null); // see UndoRevokeModal
+  const [showAddDays, setShowAddDays] = useState(false);
+  const [showReopenBooking, setShowReopenBooking] = useState(false);
+  const [closedNotice, setClosedNotice] = useState('');
+  const [undecided, setUndecided] = useState({ loading: false, count: 0, confirmed: false }); // reported by UndecidedDaysPanel
   const [reopenTarget, setReopenTarget] = useState(null); // { kind:'SALARY'|'INVOICE', id, dateISO, who, status }
   const [reopenReason, setReopenReason] = useState('');
   const [reopenBusy, setReopenBusy]     = useState(false);
@@ -743,6 +753,7 @@ const BookingDetailPageV2 = () => {
     staffId: r.staff_code || r.staff_profile_id || '-', profileId: r.staff_profile_id || null, colorKey: r.staff_profile_id || r.id,
     designation: r.designation || '-', currentStatus: r.current_status || r.status || '-',
     startDate: r.service_start_date || r.assigned_at || r.created_at,
+    addedAfterClose: r.added_after_close === true,
     endDate: r.service_end_date || r.ended_at || r.end_date,
     dailyRate: r.daily_rate ?? r.rate ?? 0, amountAllocated: r.amount_allocated ?? 0,
     shiftSlotId: r.shift_slot_id || null,
@@ -849,10 +860,21 @@ const BookingDetailPageV2 = () => {
   const correctEnabled = hasPermission('BOOKING_CORRECT_AMOUNT');
 
   // Undoing an accidental skip. Closed bookings are refused server-side too.
-  const bookingClosedForReopen = ['COMPLETED', 'TERMINATED', 'CANCELLED'].includes(bookingSummary.status);
+  const bookingClosedForReopen = isClosedStatus(bookingSummary.status);
   const reopenSalaryEnabled  = !bookingClosedForReopen && hasPermission('ATTENDANCE_REOPEN_DAY');
   const reopenInvoiceEnabled = !bookingClosedForReopen && hasPermission('INVOICE_REOPEN_DAY');
   const confirmSalaryEnabled = hasPermission('ATTENDANCE_CONFIRM_SALARY');
+  // Late corrections to a completed/terminated booking (cancelled ones never ran).
+  const canChangeClosed = ['COMPLETED', 'TERMINATED'].includes(bookingSummary.status) && (isLiveIn || isShiftBased);
+  const addDaysEnabled = canChangeClosed && hasPermission('BOOKING_ADD_CLOSED_DAYS');
+  const reopenBookingEnabled = canChangeClosed && hasPermission('BOOKING_REOPEN');
+  const undoRevokeEnabled = bookingSummary.status !== 'CANCELLED' && hasPermission('ATTENDANCE_UNDO_REVOKE');
+  const finishClosedChange = async (message) => {
+    setShowAddDays(false); setShowReopenBooking(false); setUndoRevokeTarget(null);
+    fetchBookingPauses();
+    await Promise.all([fetchDetail(), fetchDailyRecords()]);
+    setClosedNotice(message || '');
+  };
 
   const correctDays = async ({ service_dates, target, invoice_amount, salary_amount, reason }) => {
     apiClient.setToken(adminToken);
@@ -1044,8 +1066,10 @@ const BookingDetailPageV2 = () => {
 
   const [expandedAlloc, setExpandedAlloc] = useState({});
   const allocationPausedRanges = useMemo(() => bookingPauses.map(p => {
-    const start = (p.paused_date || '').slice(0, 10);
-    const resumed = p.resumed_at ? localDateISO(new Date(p.resumed_at)) : null;
+    // Dates arrive as local-midnight timestamps, so slicing the text would give the day before.
+    const start = p.paused_date ? localDateISO(p.paused_date) : '';
+    // The day care restarted; resumed_at is only when somebody recorded it.
+    const resumed = p.resumed_date || p.resumed_at ? localDateISO(p.resumed_date || p.resumed_at) : null;
     return { start, end: resumed ? localDateISO(new Date(new Date(resumed + 'T00:00:00').getTime() - 86400000)) : null };
   }).filter(p => p.start), [bookingPauses]);
   // Rows, per-shift groups and totals for the Allocation history tab (see allocationHistoryModel).
@@ -2936,7 +2960,7 @@ const BookingDetailPageV2 = () => {
     if (!bookingId || !actionsModalMode) return;
     try {
       setActionsModalLoading(true); setActionsModalError('');
-      const payload = { actual_end_time: actualEndTime ? new Date(actualEndTime).toISOString() : new Date().toISOString(), settlement_action: projectedRemainingBalance > 0 ? settlementAction : 'NO_REFUND', settlement_note: settlementNote.trim() || null, reason: reason.trim() || `${actionsModalMode === 'complete' ? 'Completed' : 'Terminated'} via admin panel` };
+      const payload = { actual_end_time: actualEndTime ? new Date(actualEndTime).toISOString() : new Date().toISOString(), settlement_action: projectedRemainingBalance > 0 ? settlementAction : 'NO_REFUND', settlement_note: settlementNote.trim() || null, reason: reason.trim() || `${actionsModalMode === 'complete' ? 'Completed' : 'Terminated'} via admin panel`, confirm_undecided_days: undecided.confirmed };
       apiClient.setToken(adminToken);
       const response = actionsModalMode === 'complete'
         ? await apiClient.completeBooking(bookingId, payload)
@@ -3060,7 +3084,7 @@ const BookingDetailPageV2 = () => {
   // LIVE_IN resume: the days from a past start date up to and including today,
   // which the nightly run skipped (paused days, and today's run has usually
   // already happened by the time anyone resumes). Empty for a future start.
-  const resumePausedFrom = (bookingPauses.find(p => !p.resumed_at)?.paused_date || '').slice(0, 10) || null;
+  const resumePausedFrom = localDateISO(bookingPauses.find(p => !p.resumed_at)?.paused_date || NaN) || null;
   const resumePastDays = (() => {
     const start = resumeAssignForm.service_start_date;
     if (!resumeWithStaffMode || !start || start > todayISO()) return [];
@@ -3275,7 +3299,7 @@ const BookingDetailPageV2 = () => {
       try {
         setTermModalLoading(true); setTermModalError('');
         const response = await apiClient.approveTerminationRequest(
-          termModal.request.termination_id, termFinalEndDate, termSettlementAction, termSettlementNote.trim() || null,
+          termModal.request.termination_id, termFinalEndDate, termSettlementAction, termSettlementNote.trim() || null, undecided.confirmed,
         );
         closeTermModal(); await fetchDetail(); await fetchScheduledActions();
         if (response?.scheduled) {
@@ -3301,6 +3325,7 @@ const BookingDetailPageV2 = () => {
 
   const bookingStatus     = (bookingSummary.status || '').toLowerCase();
   const isTerminated      = bookingStatus === 'terminated';
+  const isClosed          = isClosedStatus(bookingStatus);
   const isPaused          = bookingStatus === 'paused';
   // A LIVE_IN booking's only staff member can be logged out on any day too —
   // closeStaffAssignment then pauses the booking from that day.
@@ -3508,7 +3533,7 @@ const BookingDetailPageV2 = () => {
               <button onClick={fetchDetail} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 13px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#374151', cursor: 'pointer' }}>
                 <RefreshCw style={{ width: 14, height: 14 }} /> Refresh
               </button>
-              {!isTerminated && bookingStatus !== 'completed' && !isPaused && !isScheduledStart && activeAssignments.length === 0 && !currentStaff?.staff_profile_id && (
+              {!isClosed && !isPaused && !isScheduledStart && activeAssignments.length === 0 && !currentStaff?.staff_profile_id && (
                 <button type="button" onClick={() => navigate(`/admin/bookings/${bookingId}/staff-assignment`)}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#2563eb', border: 'none', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#fff', cursor: 'pointer' }}
                 >
@@ -3524,13 +3549,26 @@ const BookingDetailPageV2 = () => {
                   <Pause style={{ width: 14, height: 14 }} /> Pause
                 </button>
               )}
-              {!isTerminated && bookingStatus !== 'completed' && !scheduledFinalization && (
+              {addDaysEnabled && (
+                <button type="button" onClick={() => { setClosedNotice(''); setShowAddDays(true); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#2563eb', border: 'none', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#fff', cursor: 'pointer' }}>
+                  <Plus style={{ width: 14, height: 14 }} /> Add days
+                </button>
+              )}
+              {reopenBookingEnabled && (
+                <button type="button" onClick={() => { setClosedNotice(''); setShowReopenBooking(true); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#374151', cursor: 'pointer' }}>
+                  <History style={{ width: 14, height: 14 }} /> Reopen booking
+                </button>
+              )}
+              {!isClosed && !scheduledFinalization && (
                 <button onClick={openActionsModal} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#1e293b', border: 'none', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#fff', cursor: 'pointer' }}>
                   <ShieldCheck style={{ width: 14, height: 14 }} /> Actions
                 </button>
               )}
             </div>
           </div>
+          {closedNotice && (
+            <div role="status" style={{ margin: '-10px 0 16px', fontSize: 12.5, color: '#137A6B', fontWeight: 600 }}>{closedNotice}</div>
+          )}
           {resumeError && (
             <div style={{ margin: '-10px 0 16px', fontSize: 12.5, color: '#BC4338' }}>{resumeError}</div>
           )}
@@ -3791,7 +3829,7 @@ const BookingDetailPageV2 = () => {
               )}
 
               {/* ── SWAP SCHEDULED, NO REPLACEMENT YET ── */}
-              {!isTerminated && unfilledSwaps.map((sa) => {
+              {!isClosed && unfilledSwaps.map((sa) => {
                 const isSlot = sa.action_type === 'SHIFT_REASSIGNMENT';
                 const slot = isSlot ? shiftSlots.find(s => s.shift_slot_id === sa.payload?.shift_slot_id) : null;
                 const slotName = isSlot ? (slot?.label || (slot?.shift_number ? `Shift ${slot.shift_number}` : 'a shift')) : null;
@@ -4314,7 +4352,7 @@ const BookingDetailPageV2 = () => {
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', textAlign: 'center', border: '1px dashed #E7E1D6', borderRadius: 14, background: '#FBF9F4', gap: 12 }}>
                       <Users style={{ width: 22, height: 22, color: '#C4BFB5' }} />
                       <p style={{ margin: 0, fontSize: 13, color: '#9A9488' }}>No staff currently assigned.</p>
-                      {!isTerminated && (
+                      {!isClosed && (
                         <button type="button" onClick={() => navigate(`/admin/bookings/${bookingId}/staff-assignment`)}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#2563eb', border: 'none', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: '#fff', cursor: 'pointer' }}
                         >
@@ -4402,7 +4440,7 @@ const BookingDetailPageV2 = () => {
                   <Card>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
                       <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#A39D91' }}>Shift pattern</div>
-                      {!isTerminated && (
+                      {!isClosed && (
                         <button onClick={openPatternModal} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#374151', border: 'none', borderRadius: 8, padding: '8px 13px', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: '#fff', cursor: 'pointer', flexShrink: 0 }}>
                           Change Pattern
                         </button>
@@ -4481,12 +4519,12 @@ const BookingDetailPageV2 = () => {
                 <Card>
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#A39D91' }}>Currently on duty</div>
-                    {!isTerminated && markAbsentEnabled && activeStaffRow && (
+                    {!isClosed && markAbsentEnabled && activeStaffRow && (
                       <button onClick={() => setShowMarkAbsentModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 13px', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: '#b91c1c', cursor: 'pointer', flexShrink: 0, marginLeft: 'auto' }}>
                         Mark absent
                       </button>
                     )}
-                    {!isTerminated && (
+                    {!isClosed && (
                       <button onClick={() => setShowSwapModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#374151', border: 'none', borderRadius: 8, padding: '8px 13px', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: '#fff', cursor: 'pointer', flexShrink: 0 }}>
                         <Repeat2 style={{ width: 14, height: 14 }} /> Initiate Swap
                       </button>
@@ -4526,7 +4564,7 @@ const BookingDetailPageV2 = () => {
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '28px 16px', textAlign: 'center', border: '1px dashed #E7E1D6', borderRadius: 14, background: '#FBF9F4', gap: 12 }}>
                       <Users style={{ width: 22, height: 22, color: '#C4BFB5' }} />
                       <p style={{ margin: 0, fontSize: 13, color: '#9A9488' }}>No staff is currently assigned to this booking.</p>
-                      {!isTerminated && (
+                      {!isClosed && (
                         <button type="button" onClick={() => navigate(`/admin/bookings/${bookingId}/staff-assignment`)}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#2563eb', border: 'none', borderRadius: 8, padding: '8px 14px', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: '#fff', cursor: 'pointer' }}
                         >
@@ -4571,6 +4609,7 @@ const BookingDetailPageV2 = () => {
               bookingCode={bookingSummary.booking_code || null}
               bookingStart={bookingSummary.start_date ? localDateISO(new Date(bookingSummary.start_date)) : null}
               bookingEnd={(bookingSummary.actual_end_time || bookingSummary.scheduled_end_time) ? localDateISO(new Date(bookingSummary.actual_end_time || bookingSummary.scheduled_end_time)) : null}
+              bookingClosed={isClosed}
               pausedRanges={allocationPausedRanges}
               showHandoffLine={isLiveIn}
               canMoveHandoffs={isLiveIn && hasPermission('BOOKING_MOVE_HANDOFF')}
@@ -5699,6 +5738,9 @@ const BookingDetailPageV2 = () => {
                           <TimeInput value={actualEndTimePart} onChange={e => setActualEndTimePart(e.target.value)} className="w-32 border border-[#E2DCD0] rounded-xl px-3 py-2.5 text-sm outline-none focus:border-[#137A6B] bg-[#FCFBF8] text-[#6F6A60]" />
                         </div>
                       </div>
+                      {/* First, because invoicing a day changes the balance settled in the next step. */}
+                      <UndecidedDaysPanel bookingId={bookingId} through={actionsTargetDate} onState={setUndecided}
+                        onSaved={() => Promise.all([fetchDetail({ silent: true }), fetchDailyRecords()])} />
                       <div>
                         <label className="block text-xs font-semibold text-[#7A756A] mb-1.5">Reason <span className="text-[#C4BFB5] font-normal">(optional)</span></label>
                         <textarea rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder={actionsModalMode === 'complete' ? 'e.g. Service completed as per contract' : 'e.g. Client requested early termination'} className="w-full border border-[#E2DCD0] rounded-xl px-3 py-2.5 text-sm outline-none focus:border-[#137A6B] bg-[#FCFBF8] resize-none" />
@@ -5777,7 +5819,7 @@ const BookingDetailPageV2 = () => {
                 {actionsModalStep === 1 ? 'Cancel' : '← Back'}
               </button>
               {actionsModalStep < 3 ? (
-                <button onClick={handleActionsNext} disabled={actionsModalStep === 1 && !actionsModalMode} className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-gray-800 hover:bg-gray-900 rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed">
+                <button onClick={handleActionsNext} disabled={actionsModalStep === 1 && (!actionsModalMode || undecided.loading || (undecided.count > 0 && !undecided.confirmed))} className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-gray-800 hover:bg-gray-900 rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed">
                   Continue →
                 </button>
               ) : (
@@ -6902,9 +6944,28 @@ const BookingDetailPageV2 = () => {
             Reopen
           </button>
         ) : null);
+        // Everything revoked on this day (and shift) is offered together; the window lets the admin pick a part.
+        const openUndoRevoke = (rec) => {
+          const slot = rec.shift_slot_id || null;
+          const sameDay = (r) => r.service_date?.slice(0, 10) === dayModal.dateISO && (r.shift_slot_id || null) === slot;
+          setUndoRevokeTarget({
+            dateISO: dayModal.dateISO, shift_slot_id: slot,
+            shiftLabel: slot ? shiftName(shiftSlots.find(s => s.shift_slot_id === slot) || rec) : null,
+            pays: attendanceRecords.filter(r => sameDay(r) && r.salary_status === 'REVOKED').map(r => ({ name: r.staff_name || 'The staff member', amount: r.salary_amount })),
+            invoices: dailyInvoiceRecords.filter(r => sameDay(r) && r.status === 'REVOKED').map(r => ({ amount: r.amount })),
+          });
+        };
         const revokeCaption = (rec) => {
           const text = [rec?.revoke_reason, SETTLEMENT_ACTION_LABELS[rec?.settlement_action], rec?.revoked_by_name ? `by ${rec.revoked_by_name}` : null].filter(Boolean).join(' — ');
-          return text ? <div className="mt-1 text-[10.5px] text-gray-500 max-w-[260px]">{text}</div> : null;
+          if (!text && !undoRevokeEnabled) return null;
+          return (
+            <div className="mt-1 text-[10.5px] text-gray-500 max-w-[260px]">
+              {text}
+              {undoRevokeEnabled && (
+                <button type="button" onClick={() => openUndoRevoke(rec)} className="mt-1 block rounded bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100">Undo revoke</button>
+              )}
+            </div>
+          );
         };
         const hospitalizedToday = hospitalizationPeriods.some(p => p.started_date && dayModal.dateISO >= String(p.started_date).slice(0, 10) && (!p.ended_date || dayModal.dateISO <= String(p.ended_date).slice(0, 10)));
         // LIVE_IN AUTO bookings normally bill automatically overnight, but the client
@@ -8197,6 +8258,9 @@ const BookingDetailPageV2 = () => {
           Not to be confused with Revoke (CareTimeline), which cancels the day
           and hands the money back under a settlement choice.
       ══════════════════════════════════════════════════════ */}
+      {showAddDays && <AddClosedDaysModal bookingId={bookingId} allStaff={availableStaff} onClose={() => setShowAddDays(false)} onDone={finishClosedChange} />}
+      {showReopenBooking && <ReopenBookingModal bookingId={bookingId} onClose={() => setShowReopenBooking(false)} onDone={finishClosedChange} />}
+      {undoRevokeTarget && <UndoRevokeModal bookingId={bookingId} target={undoRevokeTarget} onClose={() => setUndoRevokeTarget(null)} onDone={finishClosedChange} />}
       {/* Reopen a skipped day — no money moves; the day just goes back to undecided. */}
       {reopenTarget && (() => {
         const isSalary = reopenTarget.kind === 'SALARY';
@@ -8471,6 +8535,9 @@ const BookingDetailPageV2 = () => {
                     )}
                   </div>
 
+                  <UndecidedDaysPanel bookingId={bookingId} through={termFinalEndDate} onState={setUndecided}
+                    onSaved={() => Promise.all([fetchDetail({ silent: true }), fetchDailyRecords()])} />
+
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Unused prepayment</label>
@@ -8548,7 +8615,7 @@ const BookingDetailPageV2 = () => {
               <button onClick={closeTermModal} className="px-4 py-2 text-sm font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors">Cancel</button>
               <button
                 onClick={submitTermModal}
-                disabled={termModalLoading || (termModal.mode === 'approve' ? !termFinalEndDate : !termRejectReason.trim())}
+                disabled={termModalLoading || (termModal.mode === 'approve' ? (!termFinalEndDate || undecided.loading || (undecided.count > 0 && !undecided.confirmed)) : !termRejectReason.trim())}
                 className={`inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed ${termModal.mode === 'approve' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'}`}
               >
                 {termModalLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : termModal.mode === 'approve' ? <CheckCircle className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}

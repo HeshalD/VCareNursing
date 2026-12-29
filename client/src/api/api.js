@@ -1909,6 +1909,43 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request(`/bookings/${bookingId}/staff-allocation-history`);
   }
 
+  // ── Undecided days, days added after closing, reopening, undoing a revoke ──
+  async getMissedDays({ summary = false } = {}) {
+    return this.request(`/bookings/missed-days${summary ? '?summary=true' : ''}`);
+  }
+
+  async getUndecidedDays(bookingId, through) {
+    return this.request(`/bookings/${bookingId}/undecided-days?through=${encodeURIComponent(through)}`);
+  }
+
+  async decideUndecidedDays(bookingId, body) {
+    return this.request(`/bookings/${bookingId}/decide-days`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async getAddDaysOptions(bookingId) {
+    return this.request(`/bookings/${bookingId}/closed-days/options`);
+  }
+
+  async previewAddDays(bookingId, body) {
+    return this.request(`/bookings/${bookingId}/closed-days/preview`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async addClosedBookingDays(bookingId, body) {
+    return this.request(`/bookings/${bookingId}/closed-days`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async previewReopenBooking(bookingId) {
+    return this.request(`/bookings/${bookingId}/reopen/preview`);
+  }
+
+  async reopenBooking(bookingId, body) {
+    return this.request(`/bookings/${bookingId}/reopen`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async undoRevokedDay(bookingId, body) {
+    return this.request(`/bookings/${bookingId}/attendance/undo-revoke`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
   async completeBooking(bookingId, bookingData) {
     return this.request(`/bookings/${bookingId}/complete`, {
       method: 'POST',
@@ -2608,13 +2645,14 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request('/bookings/terminations/history');
   }
 
-  async approveTerminationRequest(terminationId, finalEndDate, settlementAction, settlementNote) {
+  async approveTerminationRequest(terminationId, finalEndDate, settlementAction, settlementNote, confirmUndecidedDays = false) {
     return this.request(`/bookings/terminations/approve/${terminationId}`, {
       method: 'POST',
       body: JSON.stringify({
         final_end_date: finalEndDate,
         settlement_action: settlementAction,
         settlement_note: settlementNote || null,
+        confirm_undecided_days: confirmUndecidedDays,
       }),
     });
   }

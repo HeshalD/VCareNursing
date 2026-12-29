@@ -4,7 +4,7 @@ import {
   Settings, LogOut, Bell,
   ShieldCheck, FileText, SendHorizontal, Stethoscope, Baby, Heart, CalendarDays, AlertTriangle, Wallet, Landmark,
   ChevronLeft, ChevronRight, ChevronDown, ClipboardList, History, HeartPulse, ArrowLeftRight, Banknote, Star, Lock, UserCog, CalendarClock, Briefcase, Receipt, CalendarOff, MonitorSmartphone,
-  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning, UserPlus
+  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning, UserPlus, CalendarX2
 } from 'lucide-react';
 import logo from '../../../assets/Logo/VCareLogo.png';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -80,6 +80,7 @@ const NAV_SECTIONS = [
         highlightMatch: (p) => (p === '/admin/bookings' || p.startsWith('/admin/bookings/')) && !STAFF_ROSTER_OR_ASSIGNMENT_PATH.test(p),
         permKey: 'VIEW_BOOKINGS',
       },
+      { icon: CalendarX2, label: 'Missed Days', path: '/admin/missed-days', permKey: 'VIEW_BOOKINGS' },
     ],
   },
   {

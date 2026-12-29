@@ -53,6 +53,7 @@ const { previewStartDateChange, applyStartDateChange } = require('../services/bo
 const { previewScheduledStartChange, applyScheduledStartChange } = require('../services/bookingScheduledStart');
 const { previewHandoffMove, applyHandoffMove } = require('../services/handoffMove');
 const { previewLogoutCorrection, applyLogoutCorrection } = require('../services/logoutDateCorrection');
+const { undecidedDaysResponse } = require('../services/undecidedDays');
 const { FORCE_MANUAL_FOR_SWAP_SQL, restoreAutoInvoicingIfSwapResolved } = require('../services/invoicingMode');
 
 function extractActorRole(role) {
@@ -216,6 +217,15 @@ const finalizeBookingState = async (req, res, nextStatus, actorLabel, includeTer
 
         const endTime = targetDateInput ? new Date(targetDateInput) : new Date();
 
+        // Closing with undecided days is allowed, but only on purpose.
+        const undecided = await undecidedDaysResponse(client, {
+            booking_id, through: toDateStr(endTime), confirmed: req.body?.confirm_undecided_days === true,
+        });
+        if (undecided.body) {
+            await client.query('ROLLBACK');
+            return res.status(409).json(undecided.body);
+        }
+
         await client.query(
             `UPDATE bookings
              SET status = $1,
@@ -325,6 +335,7 @@ const finalizeBookingState = async (req, res, nextStatus, actorLabel, includeTer
                     settlement_action: settlement_action || 'NO_REFUND',
                     remaining_balance: settlementResult.remaining_balance,
                     reason: reason || null,
+                    closed_with_undecided_days: undecided.days.map(d => d.service_date),
                 },
             });
         } catch (logErr) {
@@ -3464,6 +3475,14 @@ exports.approveTerminationRequest = async (req, res) => {
         const actorRole = extractActorRole(req.user?.role);
         const actorName = await getActorName(actorUserId);
 
+        const undecided = await undecidedDaysResponse(client, {
+            booking_id: request.booking_id, through: toDateStr(officialEndDate), confirmed: req.body?.confirm_undecided_days === true,
+        });
+        if (undecided.body) {
+            await client.query('ROLLBACK');
+            return res.status(409).json(undecided.body);
+        }
+
         const { notify } = await executeTermination(client, {
             booking_id: request.booking_id,
             end_date: officialEndDate,
@@ -3484,7 +3503,7 @@ exports.approveTerminationRequest = async (req, res) => {
             actionType: 'TERMINATION_APPROVED',
             entityType: 'BOOKING',
             entityId: String(request.booking_id),
-            details: { termination_id, scheduled: false, effective_date: toDateStr(officialEndDate), settlement_action },
+            details: { termination_id, scheduled: false, effective_date: toDateStr(officialEndDate), settlement_action, closed_with_undecided_days: undecided.days.map(d => d.service_date) },
         }).catch(err => console.error('Activity log failed:', err));
 
         res.status(200).json({
@@ -3711,6 +3730,14 @@ exports.forceStopBooking = async (req, res) => {
                 message: `Service stop scheduled for ${toDateStr(officialEndDate)}. The booking stays active until then.`,
                 data: { booking_id, termination_id, effective_date: toDateStr(officialEndDate) }
             });
+        }
+
+        const undecided = await undecidedDaysResponse(client, {
+            booking_id, through: toDateStr(officialEndDate), confirmed: req.body?.confirm_undecided_days === true,
+        });
+        if (undecided.body) {
+            await client.query('ROLLBACK');
+            return res.status(409).json(undecided.body);
         }
 
         // 3. Terminate the Booking

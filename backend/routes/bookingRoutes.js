@@ -5,6 +5,7 @@ const bookingController = require('../controllers/bookingController');
 const paymentTrackingController = require('../controllers/paymentTrackingController');
 const bookingNotesController = require('../controllers/bookingNotesController');
 const dailyAttendanceController = require('../controllers/dailyAttendanceController');
+const closedBookingController = require('../controllers/closedBookingController');
 const dailyDraftController = require('../controllers/dailyDraftController');
 const shiftPatternController = require('../controllers/shiftPatternController');
 const { protect, restrictTo, attachSalesScope, requireOwnSalesRecord, requireOwnCoordinatorRecord, requirePermission } = require('../middleware/authMiddleware');
@@ -41,6 +42,9 @@ router.get('/',protect,
 router.get('/active-bookings', protect,
     requirePermission('VIEW_BOOKINGS'),
     bookingController.getActiveBookings);
+
+// Past service days on any booking with no pay or invoice decision. Before '/:booking_id' routes.
+router.get('/missed-days', protect, requirePermission('VIEW_BOOKINGS'), closedBookingController.listMissedDays);
 
 router.get(
     '/:booking_id/admin-detail',
@@ -272,6 +276,18 @@ router.post('/:booking_id/logout-correction', protect, requirePermission('BOOKIN
 // Not-started bookings (PENDING, staff still scheduled): move the start date to today or later.
 router.get('/:booking_id/scheduled-start/preview', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, bookingController.previewScheduledStart);
 router.patch('/:booking_id/scheduled-start', protect, requirePermission('BOOKING_CHANGE_SCHEDULED_START'), coordinatorLock, complaintLink('START_DATE_CHANGE', cl.scheduledStart), bookingController.changeScheduledStart);
+
+// Undecided days: read them, and pay / invoice / skip them (each part checks its own permission).
+router.get('/:booking_id/undecided-days', protect, requirePermission('VIEW_BOOKINGS'), closedBookingController.getUndecidedDays);
+router.post('/:booking_id/decide-days', protect, coordinatorLock, closedBookingController.decideDays);
+// Days worked before the start or after the end of a closed booking.
+router.get('/:booking_id/closed-days/options', protect, requirePermission('BOOKING_ADD_CLOSED_DAYS'), coordinatorLock, closedBookingController.getAddDaysOptions);
+router.post('/:booking_id/closed-days/preview', protect, requirePermission('BOOKING_ADD_CLOSED_DAYS'), coordinatorLock, closedBookingController.previewAddDays);
+router.post('/:booking_id/closed-days', protect, requirePermission('BOOKING_ADD_CLOSED_DAYS'), coordinatorLock, closedBookingController.addDays);
+// Closed by mistake: comes back as Paused.
+router.get('/:booking_id/reopen/preview', protect, requirePermission('BOOKING_REOPEN'), coordinatorLock, closedBookingController.previewReopen);
+router.post('/:booking_id/reopen', protect, requirePermission('BOOKING_REOPEN'), coordinatorLock, closedBookingController.reopenBooking);
+router.post('/:booking_id/attendance/undo-revoke', protect, requirePermission('ATTENDANCE_UNDO_REVOKE'), coordinatorLock, closedBookingController.undoRevoke);
 
 // Hospitalization status (any service model — patient may be admitted mid-booking)
 router.patch('/:booking_id/hospitalization', protect, requirePermission('BOOKING_UPDATE_HOSPITALIZATION'), bookingController.updateHospitalizationStatus);

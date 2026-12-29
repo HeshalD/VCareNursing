@@ -1,6 +1,6 @@
 # Plan: Add days to a closed booking
 
-Status: planned 2026-12-29. Nothing built.
+Status: built 2026-12-29 (all of section 11, live-in and shift-based). Uncommitted, not deployed. Before deploy: check production for closed bookings that still have active staff. On deploy: run `node migrate.js`, then grant `BOOKING_ADD_CLOSED_DAYS`, `BOOKING_REOPEN` and `ATTENDANCE_UNDO_REVOKE`.
 
 ## 1. Goal
 
@@ -122,7 +122,57 @@ Then a browser click-through, which the backend tests do not replace.
 1. Stage 1 alone.
 2. Stages 2 and 3 together: run `migrate.js`, deploy, grant `BOOKING_ADD_CLOSED_DAYS` to the chosen people.
 
-## 10. Questions to settle
+## 10. Related problems and fixes
 
-1. Who should have the permission besides super admins?
+Problems 1 and 2 were seen in the code on 2026-12-29. Problems 3 to 5 come from notes on earlier fixes: recheck each against the code and production before building.
+
+| # | Problem | Fix |
+|---|---|---|
+| 1 | A booking can be closed with days still undecided, so pay or invoices are missed | Closing checklist |
+| 2 | A booking closed by mistake can't be reopened | Reopen booking, behind its own permission |
+| 3 | The nightly run misses days when staff are added after it has run (40 unpaid or unbilled staff days found in November) | Missed days list |
+| 4 | A revoked day can't be undone; it has been fixed by hand in the database | Undo revoke |
+| 5 | A client looks overdue though they have paid, because the money sits on another booking | Alert on Ledger Health |
+
+### Closing checklist
+- Shown when completing or terminating a booking. Lists every service day up to the chosen end date with no pay decision or no invoice decision.
+- Each day can be decided there or skipped. Closing with days left undecided is allowed, but needs a confirmation, which is logged.
+- The same check runs when a scheduled closing executes. Nobody is there to answer, so it closes as today and the days go on the Missed days list.
+
+### Reopen booking
+- **Permission: new `BOOKING_REOPEN`** ("Reopen a Closed Booking"). Super admin only until granted on the Permissions page, and in no role template. Checked on the server; the button is hidden without it.
+- For `COMPLETED` and `TERMINATED` live-in and shift-based bookings. A reason is required and logged as `BOOKING_REOPENED`.
+- The booking reopens as **Paused** from its old end date, not Active. Nothing is billed or paid until someone resumes it with a staff member, and for live-in the existing resume screen already decides the past days one by one.
+- Clears `actual_end_time`. The termination record is kept as history.
+- Past settlement is not reversed: money refunded or written off at closing stays that way. The confirmation shows what was done and the amount.
+- Old staff assignments stay closed, so nobody is put back on duty automatically.
+- Shift-based: check that a shift pattern is still in place after reopening, since a normal pause closes it and closing a booking does not.
+
+### Missed days list
+- One admin page listing past service days on any booking with no pay or no invoice decision, with Pay, Invoice and Skip on each row, plus a count on the dashboard.
+- Uses the existing per-day functions and permissions. It never pays or bills by itself.
+
+### Undo revoke
+- Restores a revoked day's pay, invoice or both, from the amounts stored on the day. Needs a reason and its own permission, `ATTENDANCE_UNDO_REVOKE`, super admin only until granted.
+- Refused when the refunded money has already left the company; that case needs a person to decide.
+
+### Ledger Health alert
+- New check: a client with an amount owing on one booking while another holds more money than it has charged. Report only; it moves nothing.
+
+## 11. Build order
+
+1. Staff-assignment fix (section 3)
+2. Closing checklist
+3. Add days, live-in (sections 4 and 5)
+4. Missed days list
+5. Reopen booking
+6. Undo revoke
+7. Ledger Health alert
+8. Add days, shift-based (section 6), if needed
+
+Each step is tested on a local copy of production and deployed only on approval.
+
+## 12. Questions to settle
+
+1. Besides super admins, who should have `BOOKING_ADD_CLOSED_DAYS`, `BOOKING_REOPEN` and `ATTENDANCE_UNDO_REVOKE`?
 2. Is shift-based needed now, or can it wait?

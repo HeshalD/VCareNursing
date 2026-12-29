@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import { Landmark, ChevronDown, Plus } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
+import MissedDaysDashboardWidget from '../missed_days/MissedDaysDashboardWidget';
 import ComplaintsDashboardWidget from '../complaints/ComplaintsDashboardWidget';
 import apiClient from '../../../api/api';
 
@@ -55,6 +56,7 @@ const AdminDashboard = () => {
     >
       <div className="space-y-6">
         <ComplaintsDashboardWidget />
+        <MissedDaysDashboardWidget />
         <AgingRow />
         <CashFlowCard />
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

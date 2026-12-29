@@ -65,6 +65,7 @@ const PAY_TONE = (s) => (s === 'PAID' ? 'ok' : s === 'PENDING' ? 'warn' : s === 
  * Optional extras (the tab works without them):
  * @param loading           show skeleton blocks
  * @param bookingCode, bookingStart, bookingEnd   header subtitle + coverage range (ISO dates)
+ * @param bookingClosed     coverage stops at the booking's end instead of running on to today
  * @param pausedRanges      [{ start, end|null }] ISO dates — not counted as uncovered in the coverage bar
  * @param showHandoffLine   show the live-in staff swap line (HandoffTimeline)
  * @param canMoveHandoffs   may swaps be dragged / re-dated (BOOKING_MOVE_HANDOFF)
@@ -78,7 +79,7 @@ export default function AllocationHistoryTab({
   canLogOutLastStaff = false,
   // eslint-disable-next-line no-unused-vars -- used as a JSX component below
   StaffLink = PlainStaffLink, loading = false,
-  bookingCode = null, bookingStart = null, bookingEnd = null, pausedRanges = [],
+  bookingCode = null, bookingStart = null, bookingEnd = null, bookingClosed = false, pausedRanges = [],
   showHandoffLine = false, canMoveHandoffs = false, onPreviewHandoff, onMoveHandoff,
   canCorrectLogout = false, onPreviewLogout, onCorrectLogout,
 }) {
@@ -176,7 +177,7 @@ export default function AllocationHistoryTab({
     if (!flat.length) return null;
     const starts = flat.map(r => r.startISO).sort();
     const rangeStart = bookingStart ? String(bookingStart).slice(0, 10) : starts[0];
-    const latest = [...flat.map(r => r.lastDayISO || r.startISO), today].sort().pop();
+    const latest = [...flat.map(r => r.lastDayISO || r.startISO), ...(bookingClosed ? [] : [today])].sort().pop();
     const rangeEnd = bookingEnd ? [String(bookingEnd).slice(0, 10), latest].sort().pop() : latest;
     const total = Math.max(1, dayIdx(rangeEnd, rangeStart) + 1);
     const segs = flat.map(r => {
@@ -205,7 +206,7 @@ export default function AllocationHistoryTab({
       if ((covered.has(i) || i === windowEnd) && run) { gaps.push(run); run = null; }
     }
     return { rangeStart, rangeEnd, total, segs, gaps, todayIdx: dayIdx(today, rangeStart), legend: flat };
-  }, [rows, bookingStart, bookingEnd, pausedRanges, today]);
+  }, [rows, bookingStart, bookingEnd, bookingClosed, pausedRanges, today]);
 
   // ── CSV export of the visible rows ────────────────────────────────────────
   const exportCsv = () => {
