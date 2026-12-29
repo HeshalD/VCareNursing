@@ -1,7 +1,7 @@
 // Missed days: past service days on any booking with no staff pay or client invoice decision, so
 // they are caught before salaries are paid. Rules: backend/services/undecidedDays.js.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { ClientLink } from '../components/EntityLinks';
@@ -63,7 +63,8 @@ export default function MissedDaysPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [filter, setFilter] = useState('all');
-  const [search, setSearch] = useState('');
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get('search') || '');
   const [open, setOpen] = useState(null);
 
   const load = useCallback(async () => {

@@ -2,6 +2,15 @@
 
 Status: built 2026-12-29 (all of section 11, live-in and shift-based). Uncommitted, not deployed. Before deploy: check production for closed bookings that still have active staff. On deploy: run `node migrate.js`, then grant `BOOKING_ADD_CLOSED_DAYS`, `BOOKING_REOPEN` and `ATTENDANCE_UNDO_REVOKE`.
 
+> **Changed on 2026-12-29:** the Add days window was rebuilt. Where this note and sections 2, 4, 5 and 6 differ, the note is right.
+>
+> 1. **Pick the days:** a calendar. Days can be scattered, before, after or empty days inside the booking. At most 31 per save.
+> 2. **Staff and money:** defaults for every day at the top, one row per day (or shift) below. Several staff and shifts in one save. Live-in days can have two staff (handover) with one client invoice. In and out times are stored but never change an amount.
+> 3. **Check and save:** money, days, new booking dates, days without care, reason. It saves everything or nothing.
+>
+> Request: `{ days: [{ service_date, shift_slot_id, invoice, invoice_amount, staff: [{ staff_profile_id, pay, amount, in_time, out_time }] }], reason, expected }`.
+> A pause that an added day falls in is split around it. Code: `closedBookingDays.js`, `AddClosedDaysModal.jsx`, `AddDaysCalendar.jsx`, `AddDaysDetails.jsx`, `addDaysModel.js`.
+
 ## 1. Goal
 
 A booking is Completed or Terminated, and the admin finds that care was also given on days before its start or after its end, sometimes with a gap in between. They add those days, with staff pay and a client invoice for each, on the original booking. The booking stays closed and nobody is messaged.

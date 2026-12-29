@@ -100,36 +100,33 @@ exports.getAddDaysOptions = handle('load the booking', async (client, req) => (
     { body: { data: await addDaysService.getAddDaysOptions(client, req.params.booking_id) } }
 ), { write: false });
 
-const addDaysInput = (req) => {
-    const { staff_profile_id, from, to, shift_slot_id, staff_rate, days } = req.body || {};
-    return { booking_id: req.params.booking_id, staff_profile_id, from, to, shift_slot_id: shift_slot_id || null, staff_rate, days };
-};
-
-/** POST /api/bookings/:booking_id/closed-days/preview — writes nothing. */
+/** POST /api/bookings/:booking_id/closed-days/preview — body: { days }, see closedBookingDays. Writes nothing. */
 exports.previewAddDays = handle('check these days', async (client, req) => (
-    { body: { data: await addDaysService.previewAddDays(client, addDaysInput(req)) } }
+    { body: { data: await addDaysService.previewAddDays(client, { booking_id: req.params.booking_id, days: req.body?.days }) } }
 ), { write: false });
 
-/** POST /api/bookings/:booking_id/closed-days — body: preview body + { reason, expected }. */
+/** POST /api/bookings/:booking_id/closed-days — body: { days, reason, expected }. */
 exports.addDays = handle('add the days', async (client, req) => {
     const days = Array.isArray(req.body?.days) ? req.body.days : [];
     await requireAll(req, [
-        [days.some((d) => d?.pay === true), 'ATTENDANCE_CONFIRM_SALARY', 'pay staff'],
+        [days.some((d) => Array.isArray(d?.staff) && d.staff.some((s) => s?.pay === true)), 'ATTENDANCE_CONFIRM_SALARY', 'pay staff'],
         [days.some((d) => d?.invoice === true), 'BOOKING_CONFIRM_DAILY_INVOICE', 'invoice clients'],
     ]);
     const r = await addDaysService.applyAddDays(client, {
-        ...addDaysInput(req), days, reason: req.body?.reason, expected: req.body?.expected,
+        booking_id: req.params.booking_id, days, reason: req.body?.reason, expected: req.body?.expected,
         user_id: req.user?.user_id, deciderName: await getDeciderName(req.user?.user_id),
     });
-    const n = r.days.length;
+    const dates = [...new Set(r.days.map((d) => d.service_date))];
+    const n = dates.length;
     return {
         body: { message: `${n} day${n === 1 ? '' : 's'} added to ${r.booking.booking_code}. The booking is still closed.`, data: r },
         log: {
             actionType: 'CLOSED_BOOKING_DAYS_ADDED',
             details: {
-                booking_id: req.params.booking_id, booking_code: r.booking.booking_code, staff_name: r.staff.full_name, staff_code: r.staff.staff_code,
-                from: req.body.from, to: req.body.to, shift: r.shift || null, gap: r.gap, days: r.days, totals: r.totals, dates: r.dates,
-                assignment: { ...r.assignment_plan, assignment_id: r.assignment_id }, reason: String(req.body.reason).trim(),
+                booking_id: req.params.booking_id, booking_code: r.booking.booking_code,
+                staff_name: [...new Set(r.days.flatMap((d) => d.staff.map((s) => `${s.full_name} (${s.staff_code})`)))].join(', '),
+                dates_added: dates, days: r.days.map(({ slot, ...d }) => ({ ...d, shift: slot?.label || slot?.shift_number || null })),
+                gaps: r.gaps, totals: r.totals, dates: r.dates, assignments: r.assignments, reason: String(req.body.reason).trim(),
             },
         },
     };

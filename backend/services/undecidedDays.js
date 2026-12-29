@@ -138,7 +138,7 @@ async function findUndecidedDays(queryable, { booking_id = null, through, closin
  * Pays or skips one staff day, on the caller's transaction. Creates the attendance row when the day
  * never got one, then decides it through the ordinary applySalaryDecision.
  */
-async function decidePay(client, { booking_id, assignment_id, service_date, shift_slot_id = null, reschedule_id = null, pay, amount, note, deciderUserId, deciderName }) {
+async function decidePay(client, { booking_id, assignment_id, service_date, shift_slot_id = null, reschedule_id = null, pay, amount, times = null, note, deciderUserId, deciderName }) {
     // Lazy: dailyAttendanceController requires services that would make this a cycle at load time.
     const { applySalaryDecision } = require('../controllers/dailyAttendanceController')._internal;
 
@@ -168,6 +168,13 @@ async function decidePay(client, { booking_id, assignment_id, service_date, shif
             [booking_id, assignment_id, asg.staff_profile_id, service_date, shift_slot_id, reschedule_id]
         );
         row = (await find()).rows[0];
+    }
+    // times: { in_time, out_time, hours } — recorded before deciding, because a decided day is locked.
+    if (times) {
+        await client.query(
+            `UPDATE staff_daily_attendance SET in_time = $2::timestamptz, out_time = $3::timestamptz, hours_served = $4 WHERE attendance_id = $1`,
+            [row.attendance_id, times.in_time, times.out_time, times.hours]
+        );
     }
     const { salaryAmount } = await applySalaryDecision(client, {
         attendance_id: row.attendance_id, approve: pay, amount: pay ? amount : undefined, deciderUserId, deciderName,
