@@ -68,6 +68,7 @@ exports.createInvoiceFromQuote = async (req, res) => {
       data: out.genericInvoice || out.createdAgreements[0]?.invoice || null,
       invoices: out.invoices,
       rental_agreements: out.createdAgreements,
+      held_for_approval: out.held,
     });
   } catch (error) {
     await pgClient.query('ROLLBACK').catch(() => {});
@@ -97,6 +98,7 @@ async function generateLineItemInvoice(lineItemId, { actorUserId } = {}) {
 
   const pg = await db.pool.connect();
   let invoice;
+  let committed = false;
   try {
     await pg.query('BEGIN');
 
@@ -145,6 +147,14 @@ async function generateLineItemInvoice(lineItemId, { actorUserId } = {}) {
       await pg.query('ROLLBACK');
       return null;
     }
+    if (billed.held) {
+      await pg.query('COMMIT'); // keeps the request for approval
+      committed = true;
+      throw Object.assign(new Error(billed.held === 'REJECTED'
+        ? `The charge for "${li.description}" was rejected, so it can't be invoiced.`
+        : `This booking has already been charged for transport, so "${li.description}" is waiting for approval before it is invoiced.`),
+      { statusCode: 409 });
+    }
     invoice = billed.invoice;
 
     // Booked already: the invoice (and its charge) belongs to that booking's account.
@@ -157,7 +167,7 @@ async function generateLineItemInvoice(lineItemId, { actorUserId } = {}) {
     }
     await pg.query('COMMIT');
   } catch (err) {
-    await pg.query('ROLLBACK').catch(() => {});
+    if (!committed) await pg.query('ROLLBACK').catch(() => {});
     if (err.message === 'line_item_already_invoiced') return null;
     throw err;
   } finally {

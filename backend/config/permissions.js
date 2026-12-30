@@ -381,6 +381,9 @@ const PERMISSIONS = {
   BOOKING_REOPEN:              { label: 'Reopen a Closed Booking',          module: 'Bookings', entity: 'Booking', verb: 'Reopen', category: 'action' },
   // Puts a revoked day's staff pay and/or client invoice back. Moves money both ways.
   ATTENDANCE_UNDO_REVOKE:      { label: 'Undo a Revoked Day',               module: 'Bookings', entity: 'Attendance', verb: 'Undo Revoke', category: 'action' },
+  // Opens the Charges to approve list and decides on it. Super admin only until granted; in no role template.
+  // Nobody can decide on a charge they quoted or billed themselves (super admins excepted).
+  BILLING_APPROVE:             { label: 'Approve or Reject Held Transport Charges', module: 'Quotations', entity: 'Quotation', verb: 'Approve Held Charges', category: 'action' },
   LEDGER_HEALTH_MANAGE:        { label: 'Run Ledger Health Check & Acknowledge Findings', module: 'Ledger Health', entity: 'Ledger Health', verb: 'Run / Acknowledge', category: 'action' },
 };
 

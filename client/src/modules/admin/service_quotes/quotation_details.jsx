@@ -9,6 +9,7 @@ import { formatMobileNumber } from '../../../utils/phoneFormat';
 import PaymentAllocationModal from './PaymentAllocationModal';
 import ReceiptSendPopup from './ReceiptSendPopup';
 import InvoiceSendPopup from './InvoiceSendPopup';
+import { CombinedPaymentBadge } from '../invoices/CombinedInvoiceStatus';
 import {
   money, fmtDate, fmtDateTime, withHonorific, Pill, PAYMENT_STATUS_META, QUOTE_STATUS_META, computeQuoteVM,
   getQuoteStatusInfo, expandProductLineItems, mapPayment, getLastSent, BucketBar, PaymentCard, ConfirmDialog,
@@ -270,6 +271,15 @@ const QuotationDetailsPage = () => {
     setShowReceiptPopup(true);
   };
 
+  // The invoice PDF is made after the payment is saved: show it when it is ready.
+  const invoicePending = !!quote && !quote.invoice_pdf_url && quote.invoice_payment_status !== 'PENDING';
+  useEffect(() => {
+    if (!invoicePending || editing) return undefined;
+    let left = 6;
+    const timer = setInterval(() => { left -= 1; if (left < 0) clearInterval(timer); else loadData({ silent: true }); }, 5000);
+    return () => clearInterval(timer);
+  }, [invoicePending, editing, loadData]);
+
   const quoteRow = quote ? { ...quote, quote_id: quote.quote_id, product_quote_id: quote.product_quote_id } : null;
   const payerDisplay = quote ? withHonorific(quote.client_honorific, quote.payer_name) : '';
   const payMeta = PAYMENT_STATUS_META[vm.status];
@@ -520,16 +530,17 @@ const QuotationDetailsPage = () => {
                   <p className="mt-1.5 text-xs text-slate-500">{lastSent ? `Last sent ${fmtDateTime(lastSent)} from this browser.` : 'Not sent yet from here.'}</p>
 
                   <Cap className="mb-1.5 mt-3.5">Combined invoice</Cap>
-                  {quote.invoice_code ? (
+                  {quote.invoice_pdf_url ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" title="Copy invoice number" onClick={copyInvoiceCode} className={`${btnCls('ghost', 'sm')} font-mono`}>{quote.invoice_code}</button>
+                      <CombinedPaymentBadge status={quote.invoice_payment_status} />
                       <a href={quote.invoice_pdf_url} target="_blank" rel="noreferrer" className={btnCls('default', 'sm')}><Download className="h-3.5 w-3.5" /> Download</a>
                       <button type="button" className={btnCls('primary', 'sm')} disabled={sendingInvoice} onClick={handleSendInvoice}>
                         {sendingInvoice ? <Spinner className="h-3 w-3" /> : <Send className="h-3.5 w-3.5" />} Send to client
                       </button>
                     </div>
                   ) : (
-                    <p className="text-[13px] text-slate-500">Not invoiced yet. The combined invoice is created automatically once the quotation is paid in full, or earlier from the Record payment form.</p>
+                    <p className="text-[13px] text-slate-500">{invoicePending ? 'Being prepared. It will show here in a moment.' : 'Made automatically with the first payment, or when the booking is created.'}</p>
                   )}
                 </div>
 

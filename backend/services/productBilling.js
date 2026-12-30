@@ -20,6 +20,8 @@ const unbilledLinesSql = (quoteRef) => (`
         WHERE i.category <> 'LINE_ITEM'
           AND (i.line_item_id = li.line_item_id
                OR (i.line_item_id IS NULL AND i.category = 'PRODUCT' AND i.quote_id = li.quote_id)))
+      -- A charge someone rejected (services/billingApprovals.js) will never be billed.
+      AND NOT EXISTS (SELECT 1 FROM billing_approvals ba WHERE ba.line_item_id = li.line_item_id AND ba.status = 'REJECTED')
     UNION ALL
     SELECT li.line_item_id
     FROM quote_line_items li

@@ -68,6 +68,7 @@ router.get('/client/:client_id', protect, quoteController.getClientQuotes);
 router.get('/presets', protect, quoteController.getPresetItems);
 
 // Quotations raised directly on an ongoing booking.
+router.get('/routing/:request_id', protect, requirePermission('QUOTATION_CREATE'), quoteController.getQuoteRouting);
 router.get('/booking/options/:client_id', protect, requirePermission('QUOTATION_CREATE'), bookingQuoteController.listQuotableBookings);
 router.get('/:quote_id/wallet-options', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), bookingQuoteController.getWalletOptions);
 router.post('/:quote_id/apply-wallet', protect, requirePermission('INVOICE_PAY_FROM_WALLET'), bookingQuoteController.applyWallet);
@@ -269,19 +270,6 @@ router.post(
     protect,
     requirePermission('INVOICE_RESEND'),
     quoteController.sendCombinedInvoice
-);
-
-/**
- * @route   POST /api/quotes/:quote_id/generate-combined-invoice
- * @desc    Generate (or return the already-cached) combined Invoice PDF for this
- *          quote, without sending it anywhere — distinct from send-invoice above
- * @access  Private (Admin/Coordinator/Accounts)
- */
-router.post(
-    '/:quote_id/generate-combined-invoice',
-    protect,
-    requirePermission('QUOTATION_RECORD_PAYMENT'),
-    quoteController.generateCombinedInvoice
 );
 
 // ==================== PAYMENT TRACKING ROUTES ====================

@@ -4,7 +4,7 @@ import {
   Settings, LogOut, Bell,
   ShieldCheck, FileText, SendHorizontal, Stethoscope, Baby, Heart, CalendarDays, AlertTriangle, Wallet, Landmark,
   ChevronLeft, ChevronRight, ChevronDown, ClipboardList, History, HeartPulse, ArrowLeftRight, Banknote, Star, Lock, UserCog, CalendarClock, Briefcase, Receipt, CalendarOff, MonitorSmartphone,
-  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning, UserPlus, CalendarX2
+  Menu, X, ReceiptText, Package, Upload, Truck, KeySquare, MessageSquare, MessageCircle, Newspaper, Calculator, MessageSquareWarning, UserPlus, CalendarX2, ClipboardCheck
 } from 'lucide-react';
 import logo from '../../../assets/Logo/VCareLogo.png';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -101,6 +101,7 @@ const NAV_SECTIONS = [
       { icon: Calculator, label: 'Cash Register', path: '/admin/cash-register', permKey: 'VIEW_CASH_REGISTER' },
       { icon: ArrowLeftRight, label: 'Transactions', path: '/admin/transactions', permKey: 'VIEW_TRANSACTIONS' },
       { icon: Receipt, label: 'Client Payments', path: '/admin/client-payments', permKey: 'VIEW_USER_MANAGEMENT' },
+      { icon: ClipboardCheck, label: 'Charges to Approve', path: '/admin/billing-approvals', permKey: 'BILLING_APPROVE', badgeKey: 'approvals' },
       { icon: Wallet, label: 'Advance Requests', path: '/admin/advance-requests', permKey: 'VIEW_ADVANCE_REQUESTS' },
       { icon: Banknote, label: 'Staff Salaries', path: '/admin/salaries', permKey: 'VIEW_USER_MANAGEMENT' },
       { icon: Landmark, label: 'Bank Accounts', path: '/admin/bank-accounts', permKey: 'VIEW_BANK_ACCOUNTS' },
@@ -239,6 +240,18 @@ const AdminLayout = ({ children, title, subtitle, actions, fill = false }) => {
     const id = setInterval(refresh, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(id); };
   }, [adminToken, canSeeLedgerHealth]);
+  // Charges waiting for a decision. Refreshed every few minutes, and at once after a decision.
+  const [approvalsWaiting, setApprovalsWaiting] = useState(0);
+  const canApproveCharges = permissionsLoaded && hasPermission('BILLING_APPROVE');
+  useEffect(() => {
+    if (!adminToken || !canApproveCharges) return undefined;
+    let alive = true;
+    const refresh = () => apiClient.getBillingApprovalCount().then((r) => { if (alive) setApprovalsWaiting(r.data?.pending || 0); }).catch(() => {});
+    refresh();
+    const id = setInterval(refresh, 5 * 60 * 1000);
+    window.addEventListener('billing-approvals:changed', refresh);
+    return () => { alive = false; clearInterval(id); window.removeEventListener('billing-approvals:changed', refresh); };
+  }, [adminToken, canApproveCharges]);
   // Open complaints for the sidebar badge (red when anything is urgent or overdue). Polled every minute.
   const [complaintBadge, setComplaintBadge] = useState({ open: 0, hot: false });
   const canSeeComplaints = permissionsLoaded && hasPermission('VIEW_COMPLAINTS');
@@ -267,6 +280,7 @@ const AdminLayout = ({ children, title, subtitle, actions, fill = false }) => {
     const withBadge = (item) => {
       if (item.badgeKey === 'whatsapp' && waUnread > 0) return { ...item, badge: waUnread > 99 ? '99+' : waUnread };
       if (item.badgeKey === 'ledger' && ledgerErrors > 0) return { ...item, badge: ledgerErrors > 99 ? '99+' : ledgerErrors };
+      if (item.badgeKey === 'approvals' && approvalsWaiting > 0) return { ...item, badge: approvalsWaiting > 99 ? '99+' : approvalsWaiting };
       if (item.badgeKey === 'complaints' && complaintBadge.open > 0) {
         return { ...item, badge: complaintBadge.open > 99 ? '99+' : complaintBadge.open, badgeTone: complaintBadge.hot ? 'red' : 'slate' };
       }
@@ -276,7 +290,7 @@ const AdminLayout = ({ children, title, subtitle, actions, fill = false }) => {
       .map((group) => ({ ...group, items: group.items.filter(canAccess).map(withBadge) }))
       .filter((group) => group.items.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSuperAdmin, hasPermission, waUnread, ledgerErrors, complaintBadge]);
+  }, [isSuperAdmin, hasPermission, waUnread, ledgerErrors, approvalsWaiting, complaintBadge]);
 
   // Sidebar destinations the admin may open, offered by global search as "Go to page" shortcuts.
   const searchPages = useMemo(

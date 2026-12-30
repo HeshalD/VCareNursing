@@ -283,6 +283,21 @@ const sendServiceRequestConfirmed = (mobileNumber, payerName, serviceType, date)
 // {{1}} = name, {{2}} = estimate number. Wording talks about "the booking",
 // so this is only appropriate for care/service quotations — see
 // sendClientProductQuotation below for product/rental quotes.
+//
+// vcare_client_quotation_bank (below) is waiting for Meta's approval. Switch the name here, and add
+// it to messageEvents.js, only once it is approved; until then every send must use the old one.
+//
+// META TEMPLATE SPEC — vcare_client_quotation_bank (UTILITY, en) — TO BE SUBMITTED
+// Header: DOCUMENT
+// Body:
+//   Hi {{1}},
+//
+//   Please find attached your quotation for *{{2}}*. The bank account details for your payment are included in the attached estimate.
+//
+//   Make sure to complete this payment and send us the receipt to move on with the booking.
+//
+//   Thank you.
+// Footer: VCare Nursing
 const sendClientQuotation = (mobileNumber, payerName, estimateNumber, pdfUrl) =>
   sendTemplate(
     formatNumber(mobileNumber),
@@ -298,6 +313,22 @@ const sendClientQuotation = (mobileNumber, payerName, estimateNumber, pdfUrl) =>
 // distinct Meta-approved template named 'vcare_product_quotation' with the
 // same {{1}} = name, {{2}} = estimate number, document-header shape — see
 // quoteController.sendProductQuotePDF for the caller.
+//
+// vcare_product_quotation_bank (below) is waiting for Meta's approval; same rule as above.
+//
+// META TEMPLATE SPEC — vcare_product_quotation_bank (UTILITY, en) — TO BE SUBMITTED
+// Header: DOCUMENT
+// Body:
+//   Hi {{1}},
+//
+//   Please find attached your quotation (Ref: {{2}}) for the product/rental item(s) you requested.
+//
+//   The attached document includes full pricing, billing terms, any applicable refundable deposit, and the bank account details for your payment.
+//
+//   Once you're ready to proceed, please make the payment and send us the receipt.
+//
+//   Thank you.
+// Footer: VCare Nursing
 const sendClientProductQuotation = (mobileNumber, payerName, estimateNumber, pdfUrl) =>
   sendTemplate(
     formatNumber(mobileNumber),

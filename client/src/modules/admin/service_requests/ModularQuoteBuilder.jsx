@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import AdminLayout from '../components/AdminLayout';
 import { ClientLink, PatientLink } from '../components/EntityLinks';
+import QuoteRoutingNotice from '../service_quotes/QuoteRoutingNotice';
 import apiClient from '../../../api/api';
 import {
   User,
@@ -365,6 +366,7 @@ const ModularQuoteBuilder = () => {
 
   const [serviceRequest, setServiceRequest] = useState(null);
   const [clientProfile, setClientProfile]   = useState(null);
+  const [routing, setRouting]               = useState(null); // where the quotation will go (see QuoteRoutingNotice)
   const [lineItems, setLineItems]           = useState([]);
   const [termsConditions, setTermsConditions] = useState(
     'The initial estimated amount is non-refundable.'
@@ -405,6 +407,7 @@ const ModularQuoteBuilder = () => {
       setLoading(true);
       const res = await apiClient.getServiceRequestById(requestId);
       setServiceRequest(res.data);
+      apiClient.getQuoteRouting(requestId).then((r) => setRouting(r.data)).catch(() => {});
       if (res.data.client_id) {
         try {
           const cr = await apiClient.getClientProfile(res.data.client_id);
@@ -444,7 +447,10 @@ const ModularQuoteBuilder = () => {
   const isPriorityMembership = serviceRequest?.service_type === 'PRIORITY_MEMBERSHIP';
   // A guest lead (public form) has no client account yet — it is created when the first payment
   // is recorded — but is by definition unregistered, so the fee must still be quotable.
-  const canAddRegistrationFee = !hasRegistrationFeeItem && !registrationFeeAlreadySettled;
+  // On a running booking the fee can only be quoted to renew an expired registration.
+  const canAddRegistrationFee = !hasRegistrationFeeItem && (routing?.kind === 'BOOKING'
+    ? clientProfile?.reg_fee_status === 'EXPIRED'
+    : !registrationFeeAlreadySettled);
 
   // Dedicated rate line items — item_subtype is what quoteController reads to
   // populate quotations.daily_rate/per_shift_rate; one of each per quote.
@@ -609,9 +615,10 @@ const ModularQuoteBuilder = () => {
         terms_conditions: termsConditions,
       }),
     });
-    if (!res.ok) throw new Error('Failed to create quote');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to create quote');
     setCreatedQuote(data.data);
+    if (data.routing) setRouting(data.routing);
     return data.data;
   };
 
@@ -667,7 +674,7 @@ const ModularQuoteBuilder = () => {
       const url = res?.pdf_url || res?.data?.pdf_url;
       if (url) window.open(url, '_blank', 'noopener,noreferrer');
       setDeliveryState('downloaded');
-    } catch { setError('Failed to generate PDF'); }
+    } catch (err) { setError(err.message || 'Failed to generate PDF'); }
     finally { setLoadingAction(null); }
   };
 
@@ -679,7 +686,7 @@ const ModularQuoteBuilder = () => {
       const productQuote = await ensureProductQuoteCreated(quote.quote_id);
       await apiClient.sendQuotePDF(quote.quote_id, productQuote?.quote_id);
       setDeliveryState('sent');
-    } catch { setError('Failed to send quote'); }
+    } catch (err) { setError(err.message || 'Failed to send quote'); }
     finally { setLoadingAction(null); }
   };
 
@@ -819,6 +826,7 @@ const ModularQuoteBuilder = () => {
 
         {/* ── RIGHT: Builder or Preview ── */}
         <div className="xl:col-span-2 space-y-4">
+          <QuoteRoutingNotice routing={routing} />
 
           {showPreview ? (
             <QuotePreviewPanel

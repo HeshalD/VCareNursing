@@ -1719,9 +1719,9 @@ function QuotesTab({ createTick, onCount }) {
 
     setBusyQuoteId(quote.quote_id);
     try {
-      await apiClient.acceptProductQuote(quote.quote_id);
+      const res = await apiClient.acceptProductQuote(quote.quote_id);
       await fetchAll();
-      toast(`Quotation ${quote.estimate_number} accepted.`);
+      toast(acceptedMessage(quote, res));
     } catch (err) {
       setError(err?.message || 'Failed to accept quotation');
     } finally {
@@ -1729,14 +1729,19 @@ function QuotesTab({ createTick, onCount }) {
     }
   };
 
+  // A repeat transport charge is held for approval instead of being invoiced.
+  const acceptedMessage = (quote, res) => (res?.data?.held_for_approval?.length
+    ? `Quotation ${quote.estimate_number}: this booking was already charged for transport, so the new transport charge is waiting for approval.`
+    : `Quotation ${quote.estimate_number} accepted.`);
+
   const handleAcceptWithVendorPayments = async (quote, vendorPayments) => {
     setBusyQuoteId(quote.quote_id);
     setError('');
     try {
-      await apiClient.acceptProductQuote(quote.quote_id, { vendor_payments: vendorPayments });
+      const res = await apiClient.acceptProductQuote(quote.quote_id, { vendor_payments: vendorPayments });
       setVendorPromptQuote(null);
       await fetchAll();
-      toast(`Quotation ${quote.estimate_number} accepted.`);
+      toast(acceptedMessage(quote, res));
     } catch (err) {
       setError(err?.message || 'Failed to accept quotation');
     } finally {

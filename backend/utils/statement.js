@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const handlebars = require('handlebars');
 const fs = require('fs');
 const path = require('path');
+const paymentDetails = require('../templates/paymentDetails');
 
 // ONE Chrome is kept running and every statement PDF gets its own tab.
 // Launching + closing Chrome per PDF was slow, and browser.close() can hang (seen on Windows: the
@@ -90,7 +91,7 @@ exports.generateStatementPDF = async (data) => {
     try {
         // 1. Template (read each time so template edits show without a restart)
         const template = handlebars.compile(fs.readFileSync(templatePath, 'utf8'));
-        const finalHtml = await embedLogo(template(data));
+        const finalHtml = await embedLogo(template({ ...data, ...paymentDetails }));
 
         // 2. A new tab in the shared browser
         const browser = await getBrowser();

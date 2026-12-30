@@ -7,6 +7,7 @@ import LineItemRow from '../service_quotes/LineItemRow';
 import RegistrationFeeRow from '../service_quotes/RegistrationFeeRow';
 import RateLineItemRow from '../service_quotes/RateLineItemRow';
 import ProductLineItemRow from '../service_quotes/ProductLineItemRow';
+import QuoteRoutingNotice from '../service_quotes/QuoteRoutingNotice';
 
 const emptyProductLine = () => ({
   description: '', quantity: 1, unit_price: '', product_id: '', unit_id: '',
@@ -47,7 +48,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
   const [bookings, setBookings] = useState([]);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [existingBookingQuote, setExistingBookingQuote] = useState(false); // edit mode only
-  const [billProductsNow, setBillProductsNow] = useState(false);
+  const [routing, setRouting] = useState(null); // where a quotation on the picked request will go
 
   useEffect(() => {
     if (!open) {
@@ -57,7 +58,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
       setSelectedBooking(null);
       setExistingBookingQuote(false);
       setExistingServiceModel(null);
-      setBillProductsNow(false);
+      setRouting(null);
       setLineItems([]);
       setProductLineItems([]);
       setTermsConditions('The initial estimated amount is non-refundable.');
@@ -98,6 +99,16 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
     }
   };
 
+  const pickRequest = (requestId) => {
+    setSelectedRequestId(requestId);
+    setSelectedBooking(null);
+    setRouting(null);
+    setQuoteKind('SERVICE');
+    setStep('build');
+    // Only shown here; the server decides when the quotation is saved.
+    apiClient.getQuoteRouting(requestId).then((res) => setRouting(res.data)).catch(() => {});
+  };
+
   const startProductQuote = () => {
     setQuoteKind('PRODUCT');
     setStep('build');
@@ -106,7 +117,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
   const isRentalLine = (it) => products.find((p) => p.product_id === it.product_id)?.product_type === 'RENTAL';
 
   const hasRegistrationFeeItem = lineItems.some((i) => i.is_registration_fee);
-  const isBookingQuote = isEditMode ? existingBookingQuote : !!selectedBooking;
+  const isBookingQuote = isEditMode ? existingBookingQuote : (!!selectedBooking || routing?.kind === 'BOOKING');
   const registrationFeeAlreadySettled = ['PAID', 'WAIVED'].includes(clientProfile?.reg_fee_status);
   // A booking quotation carries the registration fee only to renew an expired registration.
   const canAddRegistrationFee = !hasRegistrationFeeItem && (isBookingQuote
@@ -352,13 +363,14 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
       } else {
         const res = await apiClient.createModularQuotation({
           ...(selectedBooking
-            ? { quote_purpose: 'BOOKING', booking_id: selectedBooking.booking_id, bill_products_now: billProductsNow && validProductLineItems.length > 0 }
+            ? { quote_purpose: 'BOOKING', booking_id: selectedBooking.booking_id }
             : { request_id: selectedRequestId }),
           line_items: lineItems,
           terms_conditions: termsConditions,
         });
         const productQuote = await createCompanionProductQuote(res.data.quote_id);
         setCreatedQuote(res.data);
+        setRouting(res.routing || null);
         setCreatedProductQuote(productQuote);
         setStep('done');
         onSuccess?.();
@@ -437,7 +449,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                     <button
                       key={b.booking_id}
                       type="button"
-                      onClick={() => { setSelectedBooking(b); setSelectedRequestId(null); setLineItems([]); setQuoteKind('SERVICE'); setStep('build'); }}
+                      onClick={() => { setSelectedBooking(b); setRouting(null); setSelectedRequestId(null); setLineItems([]); setQuoteKind('SERVICE'); setStep('build'); }}
                       className="w-full rounded-lg border border-violet-200 bg-white px-4 py-3.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -473,7 +485,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                     <button
                       key={sr.request_id}
                       type="button"
-                      onClick={() => { setSelectedRequestId(sr.request_id); setQuoteKind('SERVICE'); setStep('build'); }}
+                      onClick={() => pickRequest(sr.request_id)}
                       className="w-full rounded-lg border border-gray-200 bg-white px-4 py-3.5 text-left hover:border-blue-300 hover:bg-blue-50 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -521,6 +533,9 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                   </span>
                 </div>
               </div>
+              {routing?.service_request_code && (
+                <p className="text-sm text-gray-600">Saved on the new service request {routing.service_request_code}.</p>
+              )}
               <p className="text-sm text-gray-600">
                 Would you like to send the quotation PDF to the client via WhatsApp?
               </p>
@@ -648,6 +663,7 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                   )}
                 </div>
               )}
+              {!selectedBooking && !isEditMode && <QuoteRoutingNotice routing={routing} />}
               {/* No presets or free-form charges: a quotation is built only from the registration
                   fee, the care/shift rate, discounts and catalogue products (transport is the
                   "Transport Charges" product). */}
@@ -858,16 +874,6 @@ const CreateQuotationDrawer = ({ open, onClose, clientId, clientProfile, quoteId
                   </div>
                 </div>
               </div>
-
-              {selectedBooking && productLineItems.length > 0 && (
-                <label className="flex items-start gap-2 text-xs text-gray-700">
-                  <input type="checkbox" className="mt-0.5" checked={billProductsNow} onChange={(e) => setBillProductsNow(e.target.checked)} />
-                  <span>
-                    <span className="font-semibold">Already delivered, bill now.</span> The products are invoiced to the booking straight away.
-                    Leave unticked to invoice them when the client accepts or pays.
-                  </span>
-                </label>
-              )}
 
               {error && (
                 <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">

@@ -125,12 +125,14 @@ const CHECKS = [
       JOIN quotations sq ON sq.quote_id = pq.linked_quote_id AND sq.quote_type = 'SERVICE'
       LEFT JOIN service_requests sr ON sr.request_id = sq.request_id
       WHERE pq.quote_type = 'PRODUCT' AND COALESCE(pq.status, '') <> 'REJECTED'
-        -- A booking quotation's products wait for acceptance or payment unless marked "bill now".
-        AND (sq.quote_purpose <> 'BOOKING' OR sq.bill_products_now)
+        -- Only the quotation's own booking counts: a quotation that never became a booking and was never
+        -- paid charges nobody. A booking quotation's products wait for acceptance or payment.
         AND EXISTS (SELECT 1 FROM quote_line_items li WHERE li.quote_id = pq.quote_id)
-        AND (EXISTS (SELECT 1 FROM bookings b WHERE b.booking_id = sq.booking_id OR b.request_id = sq.request_id)
+        AND ((sq.booking_id IS NOT NULL AND sq.quote_purpose <> 'BOOKING')
              OR EXISTS (SELECT 1 FROM payment_tracking p WHERE p.quote_id = sq.quote_id AND p.status = 'VERIFIED'))
-        AND EXISTS (${unbilledLinesSql('pq.quote_id')})`))
+        -- Transport waiting on the Charges to approve list is already being looked at.
+        AND EXISTS (SELECT 1 FROM (${unbilledLinesSql('pq.quote_id')}) ub
+                    WHERE NOT EXISTS (SELECT 1 FROM billing_approvals ba WHERE ba.line_item_id = ub.line_item_id AND ba.status = 'PENDING'))`))
       .map((r) => ({ entity_type: 'QUOTATION', entity_id: r.id, entity_label: `${r.label} (for ${r.service_est})`, client_id: r.client_id, booking_id: r.booking_id, amount: r.amount, link_path: quotePath(r.service_quote_id),
         detail: `Products worth ${rs(r.amount)} on ${r.label}, quoted with ${r.service_est}, have no invoice although the client is booked or has paid.` })),
   },

@@ -25,6 +25,7 @@ import { withHonorific } from '../../../utils/clientName';
 import PaymentAllocationModal from '../service_quotes/PaymentAllocationModal';
 import ReceiptSendPopup from '../service_quotes/ReceiptSendPopup';
 import InvoiceSendPopup from '../service_quotes/InvoiceSendPopup';
+import { CombinedPaymentBadge } from '../invoices/CombinedInvoiceStatus';
 import ServiceRequestSwitcherSidebar from './ServiceRequestSwitcherSidebar';
 import RequestPipelineStepper from '../components/RequestPipelineStepper';
 import ShiftConversionModal from './ShiftConversionModal';
@@ -712,9 +713,7 @@ const ServiceRequestSummaryPage = () => {
     setShowReceiptPopup(true);
   };
 
-  // Invoice is only ever generated once the quote is fully paid (see
-  // ensureCombinedInvoice — invoice_code is only set then), so this is only
-  // reachable when selectedQuote.invoice_code already exists.
+  // Only reachable once the quotation has its invoice.
   const openManualInvoicePopup = () => {
     if (!selectedQuote?.invoice_code) return;
     setInvoiceTarget({
@@ -1715,15 +1714,13 @@ const ServiceRequestSummaryPage = () => {
 
                         <RegFeeAllocationCard info={getRegFeeInfo(selectedQuote.service_paid, selectedQuote.line_items)} />
 
-                        {/* Combined Invoice — generated the first time either the
-                            service or a linked product portion is paid in full
-                            (see quoteController.ensureCombinedInvoice). Not
-                            present until then. */}
-                        {selectedQuote.invoice_code && (
+                        {/* Combined invoice: made with the first payment or the booking. */}
+                        {selectedQuote.invoice_pdf_url && (
                           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                             <span className="text-xs font-medium text-slate-500">
                               Invoice <span className="font-mono text-slate-700">{selectedQuote.invoice_code}</span>
                             </span>
+                            <CombinedPaymentBadge status={selectedQuote.invoice_payment_status} />
                             {selectedQuote.invoice_whatsapp_sent_at ? (
                               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                                 <CheckCircle2 className="h-3 w-3" />

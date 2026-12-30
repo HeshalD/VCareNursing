@@ -1154,7 +1154,6 @@ const ClientDetailPage = () => {
     ? clientProfile.company_name
     : (withHonorific(clientProfile.honorific, clientProfile.full_name) || '-');
 
-  const activeBookings = useMemo(() => recentActivity.bookings || [], [recentActivity.bookings]);
   const recentQuotes = useMemo(() => recentActivity.quotations || [], [recentActivity.quotations]);
   const recentAssignments = useMemo(() => recentActivity.staff_assignments || [], [recentActivity.staff_assignments]);
   const recentReviews = useMemo(() => recentActivity.reviews || [], [recentActivity.reviews]);
@@ -4076,8 +4075,6 @@ const ClientDetailPage = () => {
       <RecordPaymentDrawer
         open={showRecordPayment}
         clientId={clientId}
-        bookings={activeBookings}
-        patients={patients}
         onClose={() => setShowRecordPayment(false)}
         onSuccess={handlePaymentRecorded}
       />

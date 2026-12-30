@@ -1713,6 +1713,8 @@ async function runMigration() {
   await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_code VARCHAR(20)`);
   await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_pdf_url TEXT`);
   await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_generated_at TIMESTAMP WITH TIME ZONE`);
+  // The total and amount paid printed on that PDF, so it is rebuilt when they change (services/combinedInvoices.js).
+  await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_doc_state TEXT`);
   // Tracks the last time an admin (re)sent the combined Invoice PDF to the
   // client over WhatsApp, so the client detail page can show "Sent"/"Resend".
   await db.query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS invoice_whatsapp_sent_at TIMESTAMP WITH TIME ZONE`);
@@ -5162,6 +5164,40 @@ async function migrateComplianceDocuments() {
   // Staff added to a booking after it was closed (services/closedBookingDays.js). Their days have no
   // in/out times, so the allocation history must not ask for any.
   await db.query(`ALTER TABLE booking_staff_assignments ADD COLUMN IF NOT EXISTS added_after_close BOOLEAN NOT NULL DEFAULT false`);
+
+  // Transport charges waiting for a decision (services/billingApprovals.js), one row per quotation line.
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS billing_approvals (
+      approval_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      kind                VARCHAR(30) NOT NULL CHECK (kind IN ('SECOND_TRANSPORT', 'UNBILLED_AT_CLOSE', 'QUOTED_NOT_USED')),
+      status              VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+      line_item_id        UUID NOT NULL UNIQUE REFERENCES quote_line_items(line_item_id) ON DELETE CASCADE,
+      quote_id            UUID NOT NULL REFERENCES quotations(quote_id) ON DELETE CASCADE,
+      booking_id          UUID REFERENCES bookings(booking_id) ON DELETE CASCADE,
+      client_id           UUID REFERENCES client_profiles(client_profile_id) ON DELETE CASCADE,
+      amount              NUMERIC(12,2) NOT NULL,
+      earlier_invoice_id  UUID REFERENCES invoices(invoice_id) ON DELETE SET NULL,
+      quoted_by           UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      requested_by        UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      created_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      decided_by          UUID REFERENCES users(user_id) ON DELETE SET NULL,
+      decided_at          TIMESTAMP WITH TIME ZONE,
+      decision_note       TEXT
+    )
+  `);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_billing_approvals_status ON billing_approvals(status, created_at)`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_billing_approvals_quote ON billing_approvals(quote_id)`);
+
+  // Payments the system could not match to anything (services/paymentReviews.js).
+  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS review_status VARCHAR(10)`);
+  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS review_reason VARCHAR(20)`);
+  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS reviewed_by UUID REFERENCES users(user_id) ON DELETE SET NULL`);
+  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_client_payment_records_review ON client_payment_records(created_at) WHERE review_status = 'PENDING'`);
+
+  // A request copied from one whose care has finished (services/quoteRouting.js).
+  await db.query(`ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS continued_from_request_id UUID REFERENCES service_requests(request_id) ON DELETE SET NULL`);
+  await db.query(`CREATE INDEX IF NOT EXISTS idx_service_requests_continued ON service_requests(continued_from_request_id) WHERE continued_from_request_id IS NOT NULL`);
 }
 
 // Run migration if this file is executed directly

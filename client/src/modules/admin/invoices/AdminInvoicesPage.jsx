@@ -1154,7 +1154,7 @@ export default function AdminInvoicesPage() {
               </div>
             )}
             <p className="text-xs text-slate-400">
-              The combined invoice for a quotation (service charges plus any linked products/rentals). It is created automatically once the quotation is paid in full, or earlier by hand from the Record Payment form — in which case it stays Pending until the balance is cleared.
+              The combined invoice for a quotation (service charges plus any linked products/rentals). It is made automatically with the first payment or when the booking is created, and stays unpaid or partially paid until the balance is cleared.
             </p>
             {!combinedLoading && combinedInvoices.length > 0 && (
               <CombinedStatusFilter invoices={combinedInvoices} value={combinedFilter} onChange={setCombinedFilter} />

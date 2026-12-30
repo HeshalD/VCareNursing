@@ -12,11 +12,43 @@ const { computeRegFeeSplit, settleRegistrationFee } = require('../services/regis
 const { recordRegFeeInvoiceDebit } = require('../services/registrationFeeService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
-const { creditClientWallet, settleQuoteBookingFromWallet, getOpenRegFee, settleRegFeeIfCovered } = require('../services/walletService');
+const { creditClientWallet, settleBookingOutstandingFromWallet, settleQuoteBookingFromWallet, getOpenRegFee, settleRegFeeIfCovered } = require('../services/walletService');
 const { reconcileBookingDays } = require('../services/dayAllocation');
 const { releaseClosedBookingSurplus } = require('../services/bookingSurplus');
 const { payFromWallet } = require('../services/walletPayments');
 const bookingQuotes = require('../services/bookingQuotes');
+const { pendingAmount: pendingApprovalAmount } = require('../services/billingApprovals');
+const { bookingOfQuote, quoteDue, splitQuotePayment, loadBookings, OPEN: OPEN_BOOKINGS } = require('../services/paymentRouting');
+
+// Automatic split (see services/paymentRouting.js), inside the payment's own transaction: the
+// quotation's products are invoiced, then the amount is spread over what is due. If the products
+// can't be invoiced (e.g. a rental with no free unit) the payment is still recorded, and their share
+// is kept in the wallet.
+async function prepareAutoSplit(client, quoteId, amount, actorUserId) {
+  const { acceptProductQuoteCore, unbilledLineIds } = require('./quoteController');
+  const productQuoteId = (await quoteDue(client, quoteId)).product_quote_id;
+  if (productQuoteId && (await unbilledLineIds(client, productQuoteId)).length > 0) {
+    await client.query('SAVEPOINT bill_products');
+    try {
+      await acceptProductQuoteCore(client, productQuoteId, { actorUserId });
+      await client.query('RELEASE SAVEPOINT bill_products');
+    } catch (err) {
+      await client.query('ROLLBACK TO SAVEPOINT bill_products');
+      console.error('Products not invoiced with the payment:', err.message);
+    }
+  }
+  const due = await quoteDue(client, quoteId);
+  // Only what has an invoice can be paid.
+  return splitQuotePayment({ ...due, products: due.invoiced }, amount);
+}
+
+// Debt comes first: money this quotation did not need (or a quotation that isn't booked yet) clears
+// what a running booking still owes. Only when exactly one owes, and never from money kept for others.
+async function clearRunningDebt(client, { client_id, verified_by }) {
+  const owing = (await loadBookings(client, client_id)).filter((b) => OPEN_BOOKINGS.includes(b.status) && b.owed > 0.005);
+  if (owing.length !== 1) return;
+  await settleBookingOutstandingFromWallet(client, { booking_id: owing[0].booking_id, client_id, verified_by });
+}
 
 // Who a quotation payment is for. A booking quotation already knows its client; one raised from a
 // service request may need the client account created first.
@@ -357,10 +389,8 @@ const recordPayment = async (req, res) => {
       );
     } else {
       await client.query(
-        `UPDATE bookings
-         SET amount_quotated = $2, last_payment_date = NOW()
-         WHERE request_id = (SELECT request_id FROM quotations WHERE quote_id = $1)`,
-        [quote_id, quotation.total_amount]
+        `UPDATE bookings SET amount_quotated = $2, last_payment_date = NOW() WHERE booking_id = $1`,
+        [await bookingOfQuote(client, quote_id), quotation.total_amount]
       );
     }
 
@@ -549,10 +579,8 @@ const recordPayment = async (req, res) => {
       }
     })();
 
-    // Generate the combined Invoice PDF (this quote + its linked PRODUCT
-    // quote, if any) the first time any payment lands against it — no-op if
-    // one already exists. Delivery alongside the receipt is a separate,
-    // admin-triggered action (see receiptController.sendReceiptWhatsApp).
+    // Makes the combined invoice, or updates its PDF with this payment. Sending it to the client is a
+    // separate step (receiptController.sendReceiptWhatsApp).
     ensureCombinedInvoice(quote_id).catch((e) =>
       console.error('[Invoice] Generation error (recordPayment):', e.message)
     );
@@ -679,14 +707,23 @@ const recordAllocatedPayment = async (req, res) => {
     const ledgerTimestamp = parsedDate.ledgerTimestamp;
 
     let parsedAllocations;
-    try {
+    let autoOverflow = null;
+    if (req.autoSplit) {
+      if (!(parseFloat(amount_received) > 0) || !uuidRegex.test(quote_id || '')) {
+        return res.status(400).json({ status: 'error', message: 'A quotation and an amount are required' });
+      }
+      await client.query('BEGIN');
+      const split = await prepareAutoSplit(client, quote_id, parseFloat(amount_received), req.user?.user_id || null);
+      parsedAllocations = split.allocations;
+      autoOverflow = { type: 'WALLET' };
+    } else try {
       parsedAllocations = typeof allocations === 'string' ? JSON.parse(allocations) : (allocations || {});
     } catch {
       return res.status(400).json({ status: 'error', message: 'allocations must be valid JSON' });
     }
     const regFeeAlloc = parseFloat(parsedAllocations.reg_fee) || 0;
     const serviceAlloc = parseFloat(parsedAllocations.service) || 0;
-    const productsAlloc = parseFloat(parsedAllocations.products) || 0;
+    let productsAlloc = parseFloat(parsedAllocations.products) || 0;
     // custom: { [line_item_id]: amount } — money assigned to specific custom charges
     const customInput = parsedAllocations.custom && typeof parsedAllocations.custom === 'object' ? parsedAllocations.custom : {};
     const customEntries = Object.entries(customInput)
@@ -700,7 +737,8 @@ const recordAllocatedPayment = async (req, res) => {
     // `overflow` handling near the end of this function): credited to the
     // client's wallet, or applied to an overdue booking's balance.
     let overflow;
-    try {
+    if (autoOverflow) overflow = autoOverflow;
+    else try {
       overflow = req.body.overflow
         ? (typeof req.body.overflow === 'string' ? JSON.parse(req.body.overflow) : req.body.overflow)
         : null;
@@ -709,7 +747,8 @@ const recordAllocatedPayment = async (req, res) => {
     }
 
     let removedLineItemIds;
-    try {
+    if (req.autoSplit) removedLineItemIds = [];
+    else try {
       removedLineItemIds = typeof req.body.removed_line_item_ids === 'string'
         ? JSON.parse(req.body.removed_line_item_ids)
         : (req.body.removed_line_item_ids || []);
@@ -717,7 +756,7 @@ const recordAllocatedPayment = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'removed_line_item_ids must be valid JSON' });
     }
 
-    await client.query('BEGIN');
+    if (!req.autoSplit) await client.query('BEGIN');
 
     if (!quote_id || !uuidRegex.test(quote_id)) {
       await client.query('ROLLBACK');
@@ -887,7 +926,7 @@ const recordAllocatedPayment = async (req, res) => {
         // quote is accepted). A LINE_ITEM invoice that merely duplicates an item billed elsewhere
         // is never a payment target.
         `SELECT inv.* FROM invoices inv
-         WHERE inv.quote_id = $1 AND inv.status != 'PAID'
+         WHERE inv.quote_id = $1 AND inv.status::text NOT IN ('PAID', 'CANCELLED')
            AND (inv.category <> 'LINE_ITEM'
                 OR (NOT ${lineItemDuplicateSql('inv')}
                     AND (SELECT status FROM quotations WHERE quote_id = $1) = 'ACCEPTED'))
@@ -901,6 +940,15 @@ const recordAllocatedPayment = async (req, res) => {
       }
       productInvoices = invRes.rows;
     }
+    // Money for transport that is waiting for approval has no invoice to pay yet. It is kept in the
+    // wallet for the booking, and pays the invoice if the charge is approved.
+    let heldAlloc = 0;
+    if (quotation.product_quote_id && productsAlloc > productsRemaining + 0.01) {
+      heldAlloc = Math.min(
+        Math.round((productsAlloc - productsRemaining) * 100) / 100,
+        await pendingApprovalAmount(client, quotation.product_quote_id));
+      productsAlloc = Math.round((productsAlloc - heldAlloc) * 100) / 100;
+    }
     if (productsAlloc > productsRemaining + 0.01) {
       await client.query('ROLLBACK');
       return res.status(400).json({ status: 'error', message: `Products & rentals allocation (${productsAlloc}) exceeds remaining amount (${productsRemaining})` });
@@ -913,7 +961,7 @@ const recordAllocatedPayment = async (req, res) => {
     // Overflow is only for money beyond EVERYTHING this quotation still asks for. If any
     // charge is still due after the admin's allocations, the extra must go to it — it may
     // not be parked in the wallet while the registration fee / services are left unpaid.
-    if (overflowAmount > 0.01) {
+    if (overflowAmount > 0.01 && !req.autoSplit) {
       const stillDue =
         Math.max(regFeeRemaining - regFeeAlloc, 0) +
         Math.max(careRemaining - serviceAlloc, 0) +
@@ -961,11 +1009,10 @@ const recordAllocatedPayment = async (req, res) => {
           [quotation.booking_id, quotation.total_amount, payment.payment_date]
         );
       } else {
-        await client.query(`
-          UPDATE bookings
-          SET amount_quotated = $2, last_payment_date = NOW()
-          WHERE request_id = (SELECT request_id FROM quotations WHERE quote_id = $1)
-        `, [quote_id, quotation.total_amount]);
+        await client.query(
+          `UPDATE bookings SET amount_quotated = $2, last_payment_date = NOW() WHERE booking_id = $1`,
+          [await bookingOfQuote(client, quote_id), quotation.total_amount]
+        );
       }
 
       if (regFeeAlloc > 0) {
@@ -1092,6 +1139,25 @@ const recordAllocatedPayment = async (req, res) => {
       }
     }
 
+    if (heldAlloc > 0.01) {
+      await creditClientWallet(client, {
+        client_id,
+        quote_id,
+        earmark_booking_id: quotation.booking_id || null,
+        amount: heldAlloc,
+        payment_method,
+        bank_account_id: resolvedBankAccountId,
+        cheque_number: cheque_number || null,
+        cheque_date: cheque_date || null,
+        reference_number: reference_number || null,
+        receipt_url: paymentSlipUrl,
+        notes: notes || 'Transport waiting for approval — credited to wallet',
+        verified_by,
+        created_at: ledgerTimestamp,
+      });
+      receiptLineItems.push({ label: 'Wallet Top-up', description: 'Credited to client wallet', amount: heldAlloc });
+    }
+
     // ── Overflow — whatever's left once this quotation's own dues are fully
     // covered, routed to wherever the admin chose. ──────────────────────────
     let overflowResult = null;
@@ -1196,6 +1262,7 @@ const recordAllocatedPayment = async (req, res) => {
     }
 
     if (overflowResult?.booking_id) await reconcileBookingDays(client, overflowResult.booking_id);
+    if (req.autoSplit || (overflowResult?.type === 'WALLET' && overflow.clear_debt)) await clearRunningDebt(client, { client_id, verified_by });
 
     await client.query('COMMIT');
 
@@ -1225,16 +1292,8 @@ const recordAllocatedPayment = async (req, res) => {
       }
     })();
 
-    // A combined invoice issued before charges were removed still lists them — rebuild it
-    // (same number) so the removed charges disappear from it too.
-    ;(async () => {
-      let regenerate = false;
-      if (removedLineItems.length > 0) {
-        const inv = await db.query(`SELECT invoice_code FROM quotations WHERE quote_id = $1`, [quote_id]);
-        regenerate = !!inv.rows[0]?.invoice_code;
-      }
-      await ensureCombinedInvoice(quote_id, { regenerate });
-    })().catch((e) =>
+    // Makes the combined invoice, or updates its PDF with this payment (and without any removed charge).
+    ensureCombinedInvoice(quote_id).catch((e) =>
       console.error('[Invoice] Generation error (recordAllocatedPayment):', e.message)
     );
 
@@ -2103,8 +2162,12 @@ const verifyPayment = async (req, res) => {
           FROM payment_tracking
           WHERE quote_id = $1 AND status = 'VERIFIED'
         )
-      WHERE request_id = (SELECT request_id FROM quotations WHERE quote_id = $1)
-    `, [payment.quote_id]);
+      WHERE booking_id = $2
+    `, [payment.quote_id, await bookingOfQuote(db, payment.quote_id)]);
+
+    ensureCombinedInvoice(payment.quote_id).catch((e) =>
+      console.error('[Invoice] Generation error (verifyPayment):', e.message)
+    );
 
     await safeLog({
       actorUserId: req.user?.user_id,
@@ -2393,6 +2456,7 @@ const getClientOverdueBookings = async (req, res) => {
 };
 
 module.exports = {
+  getCustomChargeStatus,
   recordPayment,
   recordAllocatedPayment,
   recordBookingPayment,

@@ -4,9 +4,7 @@ import apiClient from '../../../api/api';
 import { formatMobileNumber } from '../../../utils/phoneFormat';
 
 // Shown right after a payment fully settles a quotation (see
-// ensureCombinedInvoice — the combined invoice PDF is generated on the first
-// payment against a quote, but only actually pushed to the client here, once
-// nothing is left to pay) so the admin can immediately send it over
+// services/combinedInvoices.js: the invoice itself exists from the first payment) so the admin can immediately send it over
 // WhatsApp. Distinct from ReceiptSendPopup, which prompts after every
 // payment regardless of whether the balance is now zero. Shared by
 // service_request_summary.jsx, quotations.jsx and quotation_details.jsx so

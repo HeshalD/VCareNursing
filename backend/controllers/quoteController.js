@@ -16,6 +16,9 @@ const { createVendorBillCore, applyVendorBillPayment } = require('./vendorContro
 const { ensureInvoiceCharge, linkProductQuoteToBooking, payBookingProductInvoicesFromWallet } = require('../services/invoiceCharges');
 const { unbilledLinesSql, saleStatusOf } = require('../services/productBilling');
 const bookingQuotes = require('../services/bookingQuotes');
+const { invoiceFigures, isCurrent } = require('../services/combinedInvoices');
+const { routeRequestQuotation, continueRequest } = require('../services/quoteRouting');
+const { holdIfRepeatTransport, clearPending } = require('../services/billingApprovals');
 
 // Estimate numbers are EST-NNNN. The 4-digit space is small, so check for a
 // collision (retrying) and widen to 5 digits if it is nearly exhausted.
@@ -203,9 +206,10 @@ exports.getQuotesByRequest = async (req, res) => {
             ORDER BY q.created_at DESC
         `, [requestId]);
 
+        const figures = await invoiceFigures(result.rows.map((r) => r.quote_id));
         res.status(200).json({
             status: 'success',
-            data: result.rows
+            data: result.rows.map((r) => ({ ...r, invoice_payment_status: figures.get(r.quote_id)?.payment_status || null }))
         });
     } catch (error) {
         console.error('Get Quotes By Request Error:', error);
@@ -714,25 +718,17 @@ const customChargeRejection = (item) =>
     `"${(item.description || 'This line').trim()}" is a custom charge. Custom charges can no longer be added to a quotation — `
     + 'add extras such as transport as a product (Transport Charges) instead.';
 
-// Products added to a service quotation that ALREADY has a booking are invoiced at once, on that
-// booking, the same way booking creation invoices the products that were quoted before it. Otherwise
-// nothing would ever accept them: the booking-creation step has already passed, and the payment form
-// is not guaranteed to be used. Returns the result of attachLinkedProductsToBooking, or null when the
-// quotation has no booking yet (then the products are invoiced at booking creation or first payment).
+// Products added to a service quotation that ITSELF became a booking are invoiced at once, on that
+// booking, the same way booking creation invoices the products quoted before it. Otherwise nothing
+// would ever accept them: the booking-creation step has already passed.
+// Only the quotation's own booking counts. This used to fall back to the latest booking of the same
+// service request, which charged old bookings for quotations nobody had agreed to.
+// Returns the result of attachLinkedProductsToBooking, or null when nothing is to be billed yet: a
+// quotation without a booking, and a booking quotation (billed when the client accepts or pays).
 async function invoiceCompanionIfBooked(serviceQuoteId, actorUserId) {
-    // A booking quotation's products are billed on acceptance or payment, unless the admin said
-    // they have already been delivered.
-    const parent = await db.query(`SELECT quote_purpose, bill_products_now FROM quotations WHERE quote_id = $1`, [serviceQuoteId]);
-    if (bookingQuotes.isBookingQuote(parent.rows[0]) && !parent.rows[0].bill_products_now) return null;
-
-    const found = await db.query(
-        `SELECT COALESCE(sq.booking_id,
-                          (SELECT bk.booking_id FROM bookings bk WHERE bk.request_id = sq.request_id ORDER BY bk.created_at DESC LIMIT 1)) AS booking_id
-         FROM quotations sq WHERE sq.quote_id = $1`,
-        [serviceQuoteId]
-    );
-    const bookingId = found.rows[0]?.booking_id;
-    if (!bookingId) return null;
+    const parent = (await db.query(`SELECT quote_purpose, booking_id FROM quotations WHERE quote_id = $1`, [serviceQuoteId])).rows[0];
+    const bookingId = parent?.booking_id;
+    if (!bookingId || bookingQuotes.isBookingQuote(parent)) return null;
 
     const pg = await db.pool.connect();
     try {
@@ -749,18 +745,42 @@ async function invoiceCompanionIfBooked(serviceQuoteId, actorUserId) {
     }
 }
 
+// GET /api/quotes/routing/:request_id — what a quotation on this request will be raised on, so the
+// quotation screens can show it. createModularQuotation decides again for itself.
+exports.getQuoteRouting = async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.request_id)) return res.status(400).json({ message: 'Invalid request id' });
+        res.json({ status: 'success', data: await routeRequestQuotation(db, req.params.request_id) });
+    } catch (error) {
+        console.error('Quote routing error:', error);
+        res.status(500).json({ message: 'Failed to check the request\'s bookings' });
+    }
+};
+
 exports.createModularQuotation = async (req, res) => {
     const {
-        request_id, line_items, terms_conditions, quote_type, walk_in_customer_id, linked_quote_id,
+        line_items, terms_conditions, quote_type, walk_in_customer_id, linked_quote_id,
     } = req.body;
-    let { client_id } = req.body;
+    let { client_id, request_id } = req.body;
     const isProductQuote = quote_type === 'PRODUCT';
     // Optional: the booking a stand-alone product sale belongs to (its invoices are tied to it on acceptance).
     const saleBookingId = isProductQuote && !linked_quote_id ? (req.body.booking_id || null) : null;
     // A quotation raised directly on an ongoing booking (no service request).
-    const isBookingService = !isProductQuote && req.body.quote_purpose === 'BOOKING';
+    let isBookingService = !isProductQuote && req.body.quote_purpose === 'BOOKING';
+    let targetBookingId = req.body.booking_id;
+    // Where the system put the quotation: see services/quoteRouting.js.
+    let routing = null;
 
     try {
+        if (!isProductQuote && !isBookingService && request_id) {
+            routing = await routeRequestQuotation(db, request_id);
+            request_id = routing.request_id;
+            if (routing.kind === 'BOOKING') {
+                isBookingService = true;
+                targetBookingId = routing.booking_id;
+            }
+        }
+
         // A booking quotation may be products only, so its own line list may be empty.
         if (!line_items || !Array.isArray(line_items) || (line_items.length === 0 && !isBookingService)) {
             return res.status(400).json({ message: 'At least one line item is required' });
@@ -801,8 +821,8 @@ exports.createModularQuotation = async (req, res) => {
         // companion product quotation.
         let quoteBooking = null;
         if (isBookingService) {
-            if (!req.body.booking_id) return res.status(400).json({ message: 'Choose the booking this quotation is for.' });
-            quoteBooking = await bookingQuotes.loadQuotableBooking(db, req.body.booking_id);
+            if (!targetBookingId) return res.status(400).json({ message: 'Choose the booking this quotation is for.' });
+            quoteBooking = await bookingQuotes.loadQuotableBooking(db, targetBookingId);
             client_id = quoteBooking.client_id;
         }
         const companionOfBooking = bookingQuotes.isBookingQuote(linkedServiceQuote);
@@ -1003,6 +1023,23 @@ exports.createModularQuotation = async (req, res) => {
             return res.status(201).json({ status: 'success', data: updated.rows[0], appended_to_existing: true, product_invoicing: invoicing });
         }
 
+        // The request's care has finished: the quotation goes on a fresh copy of it. Made only now,
+        // when nothing above can refuse the quotation any more.
+        if (routing?.kind === 'NEW_REQUEST') {
+            const fromRequestId = request_id;
+            const created = await continueRequest(db, fromRequestId);
+            request_id = created.request_id;
+            routing = { ...routing, ...created };
+            await safeLog({
+                actorUserId: req.user?.user_id,
+                actorRole: extractActorRole(req.user?.role),
+                actionType: 'SERVICE_REQUEST_CREATED',
+                entityType: 'SERVICE_REQUEST',
+                entityId: request_id,
+                details: { continued_from_request_id: fromRequestId, after_booking: routing.booking_code, service_request_code: created.service_request_code },
+            });
+        }
+
         // Generate estimate number
         const estimateNumber = await generateUniqueEstimateNumber();
 
@@ -1048,7 +1085,7 @@ exports.createModularQuotation = async (req, res) => {
             isProductQuote ? (linked_quote_id || null) : null,
             quoteBookingId || null,
             purpose,
-            isBookingService && !!req.body.bill_products_now,
+            false, // bill_products_now is retired: a quotation never charges anyone by itself
         ]);
 
         const quote_id = quoteResult.rows[0].quote_id;
@@ -1129,7 +1166,8 @@ exports.createModularQuotation = async (req, res) => {
         res.status(201).json({
             status: 'success',
             data: completeQuote.rows[0],
-            product_invoicing: invoicing
+            product_invoicing: invoicing,
+            routing
         });
 
     } catch (error) {
@@ -1178,7 +1216,7 @@ exports.getQuoteWithLineItems = async (req, res) => {
 
         res.status(200).json({
             status: 'success',
-            data: result.rows[0]
+            data: { ...result.rows[0], invoice_payment_status: (await invoiceFigures([quote_id])).get(quote_id)?.payment_status || null }
         });
 
     } catch (error) {
@@ -1273,14 +1311,15 @@ exports.updateQuoteLineItems = async (req, res) => {
         await db.query(`
             UPDATE quotations
             SET sub_total = $1, total_amount = $1, terms_conditions = $2, updated_at = CURRENT_TIMESTAMP,
-                registration_fee = $3, daily_rate = $4, qty_days = $5, per_shift_rate = $6, qty_shifts = $7,
-                invoice_code = CASE WHEN EXISTS (SELECT 1 FROM payment_tracking WHERE quote_id = $8 AND status = 'VERIFIED') THEN invoice_code ELSE NULL END,
-                invoice_pdf_url = CASE WHEN EXISTS (SELECT 1 FROM payment_tracking WHERE quote_id = $8 AND status = 'VERIFIED') THEN invoice_pdf_url ELSE NULL END,
-                invoice_generated_at = CASE WHEN EXISTS (SELECT 1 FROM payment_tracking WHERE quote_id = $8 AND status = 'VERIFIED') THEN invoice_generated_at ELSE NULL END
+                registration_fee = $3, daily_rate = $4, qty_days = $5, per_shift_rate = $6, qty_shifts = $7
             WHERE quote_id = $8
         `, [sub_total, terms_conditions, registration_fee, daily_rate, qty_days, per_shift_rate, qty_shifts, quote_id]);
 
         await db.query('COMMIT');
+
+        // The invoice keeps its number; its PDF follows the new lines.
+        exports.ensureCombinedInvoice(quote_id, { regenerate: true })
+            .catch((e) => console.error('[Invoice] Generation error (updateQuoteLineItems):', e.message));
 
         // Return updated quote
         const result = await db.query(`
@@ -1461,6 +1500,7 @@ exports.getProductQuoteWithLineItems = async (req, res) => {
                         'invoice_id', (SELECT i.invoice_id FROM invoices i WHERE i.line_item_id = li.line_item_id AND i.category <> 'LINE_ITEM' LIMIT 1),
                         'invoice_code', (SELECT i.invoice_code FROM invoices i WHERE i.line_item_id = li.line_item_id AND i.category <> 'LINE_ITEM' LIMIT 1),
                         'invoice_status', (SELECT i.status FROM invoices i WHERE i.line_item_id = li.line_item_id AND i.category <> 'LINE_ITEM' LIMIT 1),
+                        'approval_status', (SELECT ba.status FROM billing_approvals ba WHERE ba.line_item_id = li.line_item_id),
                         'billed', (p.product_type::text = 'RENTAL' AND EXISTS (SELECT 1 FROM rental_agreements ra WHERE ra.quote_id = li.quote_id))
                                   OR (COALESCE(p.product_type::text, '') <> 'RENTAL' AND EXISTS (
                                        SELECT 1 FROM invoices i WHERE i.category <> 'LINE_ITEM'
@@ -1742,15 +1782,6 @@ async function mergeProductQuoteIntoData(data, product_quote_id) {
     data.total_amount = (parseFloat(data.total_amount) || 0) + total;
 }
 
-// Generates (once) a combined Invoice PDF for a SERVICE quote plus its
-// linked PRODUCT quote, if any — e.g. daily-rate charges + a rental + its
-// deposit, folded into one document the same way the merged quotation PDF
-// is (see mergeProductQuoteIntoData). Called the first time any payment is
-// recorded against either portion (see paymentTrackingController.recordPayment
-// and invoiceController.recordInvoicePayment) and again, idempotently, by
-// receiptController.sendReceiptWhatsApp so it can be sent alongside the
-// receipt. Reuses the same invoice_code_seq as the standalone `invoices`
-// table for one consistent numbering sequence.
 // Creates (once) a standalone registration-fee-only invoice, separate from
 // the combined Invoice, so the fee has its own document in the client's
 // "Registration Fee Invoices" list — mirrors the manual clientController
@@ -1847,49 +1878,25 @@ async function ensureRegFeeInvoiceRecord(serviceQuoteId, { clientId, registratio
     }
 }
 
-// `allowUnpaid`: an admin can build the invoice document before the quotation is fully
-// paid (the manual "Generate Combined Invoice" action). Automatic generation after each
-// payment keeps waiting for full payment.
-// regenerate: rebuild the PDF of an already-issued combined invoice after its
-// quotation was edited (services/invoiceAmountEdits.js) — same invoice number
-// and date, no paid-in-full requirement.
-async function ensureCombinedInvoice(serviceQuoteId, { allowUnpaid = false, regenerate = false } = {}) {
-    // A booking quotation is an advance: its days are invoiced one by one, so it gets no invoice.
-    const kind = await db.query('SELECT quote_purpose FROM quotations WHERE quote_id = $1', [serviceQuoteId]);
-    if (bookingQuotes.isBookingQuote(kind.rows[0])) return null;
+// The combined invoice of a quotation that moved forward (services/combinedInvoices.js decides), made
+// once and rebuilt under the same number when the total or the amount paid changes. Returns null when
+// the quotation has not moved forward. regenerate: rebuild even if the figures are the same, after its
+// lines were edited (services/invoiceAmountEdits.js).
+// Calls for one quotation wait for each other: a payment on care and products asks for it twice.
+const invoiceQueue = new Map();
+function ensureCombinedInvoice(serviceQuoteId, options = {}) {
+    const run = (invoiceQueue.get(serviceQuoteId) || Promise.resolve())
+        .catch(() => {})
+        .then(() => buildCombinedInvoice(serviceQuoteId, options));
+    invoiceQueue.set(serviceQuoteId, run);
+    const done = () => { if (invoiceQueue.get(serviceQuoteId) === run) invoiceQueue.delete(serviceQuoteId); };
+    run.then(done, done);
+    return run;
+}
 
-    const existing = await db.query(
-        `SELECT q.invoice_code, q.invoice_pdf_url, q.total_amount,
-                s.payer_name, s.payer_mobile
-         FROM quotations q
-         JOIN quote_parties s ON s.quote_id = q.quote_id
-         WHERE q.quote_id = $1`,
-        [serviceQuoteId]
-    );
-    if (existing.rows.length === 0) return null;
-    const row = existing.rows[0];
-
-    if (!regenerate && row.invoice_code && row.invoice_pdf_url) {
-        // Total may include a linked product quote's items — recompute for
-        // the return value without touching the already-generated PDF.
-        const productLink = await db.query(
-            `SELECT quote_id FROM quotations WHERE linked_quote_id = $1 AND quote_type = 'PRODUCT'`,
-            [serviceQuoteId]
-        );
-        let totalAmount = parseFloat(row.total_amount) || 0;
-        if (productLink.rows.length > 0) {
-            const stub = { total_amount: totalAmount, sub_total: totalAmount, line_items: [] };
-            await mergeProductQuoteIntoData(stub, productLink.rows[0].quote_id).catch(() => {});
-            totalAmount = parseFloat(stub.total_amount) || totalAmount;
-        }
-        return {
-            invoice_code: row.invoice_code,
-            invoice_pdf_url: row.invoice_pdf_url,
-            total_amount: totalAmount,
-            payer_name: row.payer_name,
-            payer_mobile: row.payer_mobile,
-        };
-    }
+async function buildCombinedInvoice(serviceQuoteId, { regenerate = false } = {}) {
+    const figures = (await invoiceFigures([serviceQuoteId])).get(serviceQuoteId);
+    if (!figures || (!figures.invoice_code && !figures.moved_forward_at)) return null;
 
     const result = await db.query(`
         SELECT q.*, s.payer_name, s.payer_mobile, COALESCE((SELECT NULLIF(CONCAT_WS(' ', NULLIF(pph.honorific, ''), pph.full_name), '') FROM patient_profiles pph WHERE pph.patient_id = s.patient_id), s.patient_name) AS patient_name, s.service_type, cp.honorific AS client_honorific,
@@ -1913,55 +1920,35 @@ async function ensureCombinedInvoice(serviceQuoteId, { allowUnpaid = false, rege
     `, [serviceQuoteId]);
     if (result.rows.length === 0) return null;
     const data = result.rows[0];
+    const answer = (invoice_code, invoice_pdf_url) => ({
+        invoice_code,
+        invoice_pdf_url,
+        total_amount: figures.total,
+        payment_status: figures.payment_status,
+        payer_name: data.payer_name,
+        payer_mobile: data.payer_mobile,
+    });
+    if (!regenerate && isCurrent(figures)) return answer(figures.invoice_code, figures.invoice_pdf_url);
 
-    // Only generate once the quotation itself is paid off in full — a
-    // partial payment (e.g. just crossing the registration-fee threshold)
-    // should not trigger this; see paymentTrackingController.recordPayment,
-    // which now calls this on every payment regardless of amount.
-    const paidResult = await db.query(
-        `SELECT COALESCE(SUM(amount_received), 0) AS total_paid
-         FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
-        [serviceQuoteId]
-    );
-    const totalPaid = parseFloat(paidResult.rows[0].total_paid) || 0;
-    const totalDue = parseFloat(data.total_amount) || 0;
-    if (!allowUnpaid && !regenerate && totalPaid < totalDue) return null;
+    // Numbered before the PDF is made, so a PDF that fails is retried under the same number.
+    await db.query(
+        `UPDATE quotations SET invoice_code = 'INV-' || LPAD(nextval('invoice_code_seq')::text, 6, '0'), invoice_generated_at = NOW()
+         WHERE quote_id = $1 AND invoice_code IS NULL`, [serviceQuoteId]);
+    const numbered = (await db.query('SELECT invoice_code, invoice_generated_at FROM quotations WHERE quote_id = $1', [serviceQuoteId])).rows[0];
 
-    const productLink = await db.query(
-        `SELECT quote_id FROM quotations WHERE linked_quote_id = $1 AND quote_type = 'PRODUCT'`,
-        [serviceQuoteId]
-    );
-    if (productLink.rows.length > 0) {
-        await mergeProductQuoteIntoData(data, productLink.rows[0].quote_id);
-    }
-
-    const reuseCode = regenerate && row.invoice_code;
-    const invoice_code = reuseCode
-        ? row.invoice_code
-        : (await db.query(`SELECT 'INV-' || LPAD(nextval('invoice_code_seq')::text, 6, '0') AS code`)).rows[0].code;
-
+    if (figures.product_quote_id) await mergeProductQuoteIntoData(data, figures.product_quote_id);
+    if (bookingQuotes.isBookingQuote(data)) await addBookingNote(data);
     data.document_label = 'Invoice';
-    data.document_number = invoice_code;
+    data.document_number = numbered.invoice_code;
+    data.document_date = numbered.invoice_generated_at;
+    data.invoice_payment = { status: figures.payment_status, paid: Math.min(figures.paid, figures.total), balance: figures.balance };
 
     const html = estimateTemplate(await withTermsUrl(data));
     const pdfBuffer = await html_to_pdf.generatePdf({ content: html }, { format: 'A4' });
-    const pdfKey = `invoices/Invoice_${invoice_code}_${Date.now()}.pdf`;
-    const pdfUrl = await uploadBufferToS3(pdfBuffer, pdfKey, 'application/pdf');
+    const pdfUrl = await uploadBufferToS3(pdfBuffer, `invoices/Invoice_${numbered.invoice_code}_${Date.now()}.pdf`, 'application/pdf');
+    await db.query('UPDATE quotations SET invoice_pdf_url = $2, invoice_doc_state = $3 WHERE quote_id = $1', [serviceQuoteId, pdfUrl, figures.state]);
 
-    await db.query(
-        reuseCode
-            ? `UPDATE quotations SET invoice_code = $1, invoice_pdf_url = $2 WHERE quote_id = $3`
-            : `UPDATE quotations SET invoice_code = $1, invoice_pdf_url = $2, invoice_generated_at = NOW() WHERE quote_id = $3`,
-        [invoice_code, pdfUrl, serviceQuoteId]
-    );
-
-    return {
-        invoice_code,
-        invoice_pdf_url: pdfUrl,
-        total_amount: parseFloat(data.total_amount) || 0,
-        payer_name: data.payer_name,
-        payer_mobile: data.payer_mobile,
-    };
+    return answer(numbered.invoice_code, pdfUrl);
 }
 exports.ensureCombinedInvoice = ensureCombinedInvoice;
 
@@ -2006,41 +1993,15 @@ exports.renderQuotePdfBuffer = async (quote_id) => {
 };
 exports.ensureRegFeeInvoiceRecord = ensureRegFeeInvoiceRecord;
 
-// POST /api/quotes/:quote_id/generate-combined-invoice — manual "just build (or
-// return the cached) combined invoice" action, without the WhatsApp-send side
-// effect that sendCombinedInvoice bundles in. Returns null (still 200, with
-// generated: false) if the quote isn't fully paid yet — ensureCombinedInvoice's
-// own guard, unchanged.
-exports.generateCombinedInvoice = async (req, res) => {
-    const { quote_id } = req.params;
-    try {
-        const invoice = await ensureCombinedInvoice(quote_id, { allowUnpaid: true });
-        if (!invoice) {
-            return res.status(200).json({
-                status: 'success',
-                generated: false,
-                message: 'Combined invoice could not be generated for this quotation.',
-            });
-        }
-        res.status(200).json({ status: 'success', generated: true, data: invoice });
-    } catch (error) {
-        console.error('Error generating combined invoice:', error);
-        res.status(500).json({ status: 'error', message: 'Failed to generate combined invoice.' });
-    }
-};
-
 // GET /api/quotes/invoices/list — every SERVICE quote that has had a
 // combined Invoice generated (see ensureCombinedInvoice), for the admin
 // "Combined Invoices" view. Each row carries amount_paid / balance / payment_status
-// (PAID | PARTIAL | PENDING) because the invoice can be generated before full payment. Recomputes each row's total the same way the
-// cached branch of ensureCombinedInvoice does, so a linked PRODUCT quote's
-// items are reflected even though quotations.total_amount itself only ever
-// holds the SERVICE quote's own amount.
+// (PAID | PARTIAL | PENDING): it is made with the first payment or the booking, not at full payment.
 exports.listCombinedInvoices = async (req, res) => {
     const { client_id } = req.query;
     try {
         const params = [];
-        let where = `WHERE q.invoice_code IS NOT NULL AND q.invoice_pdf_url IS NOT NULL`;
+        let where = `WHERE q.quote_type = 'SERVICE' AND q.invoice_code IS NOT NULL AND q.invoice_pdf_url IS NOT NULL`;
         if (client_id) {
             params.push(client_id);
             where += ` AND s.client_id = $${params.length}`;
@@ -2059,43 +2020,15 @@ exports.listCombinedInvoices = async (req, res) => {
             ORDER BY q.invoice_generated_at DESC
         `, params);
 
-        const rows = await Promise.all(result.rows.map(async (row) => {
-            const productLink = await db.query(
-                `SELECT quote_id FROM quotations WHERE linked_quote_id = $1 AND quote_type = 'PRODUCT'`,
-                [row.quote_id]
-            );
-            let total_amount = parseFloat(row.total_amount) || 0;
-            if (productLink.rows.length > 0) {
-                const stub = { total_amount, sub_total: total_amount, line_items: [] };
-                await mergeProductQuoteIntoData(stub, productLink.rows[0].quote_id).catch(() => {});
-                total_amount = parseFloat(stub.total_amount) || total_amount;
-            }
-
-            // A combined invoice can now exist before the quotation is fully paid, so
-            // report how much has actually been received: the service quote's verified
-            // payments plus payments applied to the linked product quote's invoices.
-            const servicePaidRes = await db.query(
-                `SELECT COALESCE(SUM(amount_received), 0) AS paid FROM payment_tracking WHERE quote_id = $1 AND status = 'VERIFIED'`,
-                [row.quote_id]
-            );
-            let amount_paid = parseFloat(servicePaidRes.rows[0].paid) || 0;
-            if (productLink.rows.length > 0) {
-                const productPaidRes = await db.query(
-                    `SELECT COALESCE(SUM(ip.amount), 0) AS paid
-                     FROM invoice_payments ip JOIN invoices i ON ip.invoice_id = i.invoice_id
-                     WHERE i.quote_id = $1`,
-                    [productLink.rows[0].quote_id]
-                );
-                amount_paid += parseFloat(productPaidRes.rows[0].paid) || 0;
-            }
-            const balance = Math.max(Math.round((total_amount - amount_paid) * 100) / 100, 0);
-            const payment_status = balance <= 0.01 ? 'PAID' : amount_paid > 0.01 ? 'PARTIAL' : 'PENDING';
-            // original_amount is the service quote's own pre-edit total; add the
-            // linked product part so it compares like-for-like with total_amount.
+        const figures = await invoiceFigures(result.rows.map((r) => r.quote_id));
+        const rows = result.rows.map((row) => {
+            const f = figures.get(row.quote_id);
+            // original_amount is the service quote's own pre-edit total; add the linked product part so
+            // it compares like-for-like with total_amount.
             const original_amount = row.original_amount == null ? null
-                : Math.round((parseFloat(row.original_amount) + (total_amount - (parseFloat(row.total_amount) || 0))) * 100) / 100;
-            return { ...row, total_amount, amount_paid, balance, payment_status, original_amount };
-        }));
+                : Math.round((parseFloat(row.original_amount) + f.product_total) * 100) / 100;
+            return { ...row, total_amount: f.total, amount_paid: f.paid, balance: f.balance, payment_status: f.payment_status, original_amount };
+        });
 
         res.status(200).json({ status: 'success', data: rows });
     } catch (error) {
@@ -2119,7 +2052,7 @@ exports.sendCombinedInvoice = async (req, res) => {
             if (quoteCheck.rows.length === 0) {
                 return res.status(404).json({ message: 'Quote not found' });
             }
-            return res.status(400).json({ message: 'This quotation is not fully paid yet — the combined Invoice is only generated once it is.' });
+            return res.status(400).json({ message: 'This quotation has no invoice yet. It is made with the first payment or when the booking is created.' });
         }
         if (!invoice.payer_mobile) {
             return res.status(400).json({ message: 'No mobile number on file for this quote\'s payer' });
@@ -2258,10 +2191,18 @@ async function isProductQuoteAccepted(executor, quoteId) {
 // Bills one non-rental product line: its own invoice, its ledger charge, and (for a vendor-sourced
 // product) what is owed to the vendor. A document-only invoice already raised for the line is
 // converted in place, keeping its invoice number and any payment on it, instead of billing twice.
-// Returns { invoice, vendorBill, created } or null when the line is already billed.
-async function billProductLine(pgClient, { quote, line, vendorDecision = {}, actorUserId = null, dueDate = null, invoiceDate = null }) {
+// Returns { invoice, vendorBill, created }, null when the line is already billed, or { held } when it
+// is a repeat transport charge waiting for approval (or rejected): see services/billingApprovals.js.
+// `madeInvoiceIds` are the invoices this same run has already made.
+async function billProductLine(pgClient, { quote, line, vendorDecision = {}, actorUserId = null, dueDate = null, invoiceDate = null, madeInvoiceIds = [] }) {
     const existing = (await pgClient.query(`SELECT * FROM invoices WHERE line_item_id = $1 FOR UPDATE`, [line.line_item_id])).rows[0];
     if (existing && existing.category !== 'LINE_ITEM') return null;
+
+    const held = await holdIfRepeatTransport(pgClient, {
+        quote, line, bookingId: await bookingOfProductQuote(pgClient, quote), actorUserId, ignoreInvoiceIds: madeInvoiceIds,
+    });
+    if (held) return { held };
+    await clearPending(pgClient, line.line_item_id);
 
     let invoice;
     if (existing) {
@@ -2408,21 +2349,25 @@ async function acceptProductQuoteCore(pgClient, quote_id, { vendorPayments = {},
 
         // One invoice per remaining non-rental line (a line already invoiced on its own is skipped).
         const invoices = [];
+        const held = []; // transport waiting for approval
         for (const line of lines.filter((li) => li.product_type !== 'RENTAL' && ['PRODUCT', 'DEPOSIT'].includes(li.item_type) && parseFloat(li.amount) > 0)) {
-            const billed = await billProductLine(pgClient, { quote, line, vendorDecision: vendorPayments[line.line_item_id], actorUserId, dueDate, invoiceDate });
-            if (!billed) continue;
+            const billed = await billProductLine(pgClient, { quote, line, vendorDecision: vendorPayments[line.line_item_id], actorUserId, dueDate, invoiceDate, madeInvoiceIds: invoices.map((i) => i.invoice_id) });
+            if (billed?.held === 'PENDING') held.push({ line_item_id: line.line_item_id, description: line.description, amount: parseFloat(line.amount) });
+            if (!billed || billed.held) continue;
             invoices.push(billed.invoice);
             if (billed.vendorBill) createdVendorBills.push(billed.vendorBill);
         }
 
-        await pgClient.query(`UPDATE quotations SET status = 'ACCEPTED' WHERE quote_id = $1`, [quote_id]);
+        if (invoices.length > 0 || createdAgreements.length > 0 || held.length === 0) {
+            await pgClient.query(`UPDATE quotations SET status = 'ACCEPTED' WHERE quote_id = $1`, [quote_id]);
+        }
 
         // Already booked → the invoices belong to that booking's account.
         const bookingId = await bookingOfProductQuote(pgClient, quote);
         if (bookingId) await linkProductQuoteToBooking(pgClient, { productQuoteId: quote_id, bookingId });
 
         // genericInvoice is the first new invoice, kept so older callers keep working.
-        return { quote, createdAgreements, invoices, genericInvoice: invoices[0] || null, createdVendorBills, bootstrap };
+        return { quote, createdAgreements, invoices, held, genericInvoice: invoices[0] || null, createdVendorBills, bootstrap };
 }
 
 // Transport lines typed in as free-form "custom charges" (the practice that was removed) are
@@ -2505,7 +2450,7 @@ async function convertLegacyTransportLines(pgClient, { serviceQuoteId, bookingId
 // accept (for example a quoted rental unit is gone) never blocks the booking: it comes
 // back as `warning` and the products can still be accepted from the Products page.
 async function attachLinkedProductsToBooking(pgClient, { serviceQuoteId, bookingId, actorUserId = null }) {
-    const result = { product_quote_id: null, accepted: false, converted_transport_lines: 0, drawn_from_wallet: 0, warning: null };
+    const result = { product_quote_id: null, accepted: false, converted_transport_lines: 0, drawn_from_wallet: 0, held_for_approval: [], warning: null };
 
     // Old free-form transport lines first, so they join the products below.
     const legacy = await convertLegacyTransportLines(pgClient, { serviceQuoteId, bookingId });
@@ -2541,9 +2486,10 @@ async function attachLinkedProductsToBooking(pgClient, { serviceQuoteId, booking
         await pgClient.query('SAVEPOINT accept_linked_products');
         try {
             // Reads the booking_id set above, so its invoice is tied to the booking.
-            await acceptProductQuoteCore(pgClient, productQuoteId, { actorUserId });
+            const out = await acceptProductQuoteCore(pgClient, productQuoteId, { actorUserId });
             await pgClient.query('RELEASE SAVEPOINT accept_linked_products');
             result.accepted = true;
+            result.held_for_approval.push(...out.held);
         } catch (err) {
             await pgClient.query('ROLLBACK TO SAVEPOINT accept_linked_products');
             result.warning = `The quotation's products could not be invoiced automatically (${err.message}). Accept them from the Products page.`;
@@ -2569,7 +2515,7 @@ exports.acceptProductQuote = async (req, res) => {
 
     try {
         await pgClient.query('BEGIN');
-        const { createdAgreements, invoices, genericInvoice, createdVendorBills, bootstrap } = await acceptProductQuoteCore(pgClient, quote_id, {
+        const { createdAgreements, invoices, held, genericInvoice, createdVendorBills, bootstrap } = await acceptProductQuoteCore(pgClient, quote_id, {
             vendorPayments: (req.body || {}).vendor_payments || {},
             actorUserId: req.user?.user_id || null,
             dueDate: (req.body || {}).due_date || null,
@@ -2593,12 +2539,13 @@ exports.acceptProductQuote = async (req, res) => {
                 generic_invoice_id: genericInvoice?.invoice_id || null,
                 invoice_ids: invoices.map(i => i.invoice_id),
                 vendor_bill_ids: createdVendorBills.map(b => b.vendor_bill_id),
+                held_for_approval: held,
             },
         });
 
         res.status(201).json({
             status: 'success',
-            data: { rental_agreements: createdAgreements, invoice: genericInvoice, invoices, vendor_bills: createdVendorBills },
+            data: { rental_agreements: createdAgreements, invoice: genericInvoice, invoices, vendor_bills: createdVendorBills, held_for_approval: held },
         });
     } catch (error) {
         await pgClient.query('ROLLBACK');

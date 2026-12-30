@@ -1,16 +1,25 @@
 const { logoCss, logoHtml } = require('./logoBlock');
+const { paymentDetailsCss, paymentDetailsHtml } = require('./paymentDetails');
 const { withHonorific } = require('../utils/clientName');
 
 const REG_FEE_DESCRIPTION = 'Valid for 1 year from date of commencement';
 
 module.exports = (data) => {
     // Generate current date
-    const now = new Date();
+    const now = data.document_date ? new Date(data.document_date) : new Date();
     const formattedDate = now.toLocaleDateString('en-US', { 
         year: 'numeric', 
         month: 'short', 
         day: '2-digit' 
     });
+
+    // Invoices are rendered with this template too; only estimates carry the bank accounts.
+    const isEstimate = !data.document_label || data.document_label === 'Estimate';
+
+    // Combined invoices say how much of them is paid.
+    const payment = data.invoice_payment;
+    const PAYMENT_LABEL = { PAID: ['Paid', '#2e7d32'], PARTIAL: ['Partially paid', '#b26a00'], PENDING: ['Unpaid', '#b71c1c'] };
+    const lkr = (n) => `LKR${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     // Handle both old format (backwards compatibility) and new modular format
     // Filter out zero-amount items so they never appear in the PDF
@@ -142,6 +151,10 @@ module.exports = (data) => {
           .notes-section h4 { font-size: 12px; color: #888; font-weight: normal; margin-bottom: 6px; border-bottom: 1px solid #e8e8e8; padding-bottom: 4px; }
           .notes-section p { font-size: 12px; color: #555; line-height: 1.6; }
 
+          ${isEstimate ? `/* Payment details */
+          ${paymentDetailsCss}
+          .pay-details { margin-bottom: 20px; }` : ''}
+
           /* Footer */
           .footer { margin-top: 60px; border-top: 1px solid #ddd; padding-top: 10px; font-size: 10px; color: #aaa; text-align: center; }
         </style>
@@ -156,6 +169,7 @@ module.exports = (data) => {
           <div class="header-right">
             <h1>${data.document_label || 'Estimate'}</h1>
             <div class="est-number"># ${data.document_number || data.estimate_number}</div>
+            ${payment ? `<div style="display:inline-block; margin-top:8px; padding:4px 12px; border:1.5px solid; border-radius:4px; font-size:13px; font-weight:bold; color:${PAYMENT_LABEL[payment.status][1]};">${PAYMENT_LABEL[payment.status][0]}</div>` : ''}
           </div>
         </div>
 
@@ -212,15 +226,27 @@ module.exports = (data) => {
               <td>Total</td>
               <td>LKR${parseFloat(data.total_amount || 0).toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
             </tr>
+            ${payment ? `
+            <tr>
+              <td>Paid</td>
+              <td>${lkr(payment.paid)}</td>
+            </tr>
+            <tr>
+              <td><strong>Balance Due</strong></td>
+              <td><strong>${lkr(payment.balance)}</strong></td>
+            </tr>
+            ` : ''}
           </table>
         </div>
 
         ${data.booking_note ? `
         <div class="notes-section">
           <h4>Booking ${data.booking_note.booking_code}</h4>
-          <p>Care and shift charges on this estimate are an advance payment. Each day or shift is invoiced as it is served and paid from this advance.</p>
+          <p>Care and shift charges on this ${isEstimate ? 'estimate' : 'invoice'} are an advance payment. Each day or shift is invoiced as it is served and paid from this advance.</p>
         </div>
         ` : ''}
+
+        ${isEstimate ? paymentDetailsHtml : ''}
 
         <!-- Notes -->
         <div class="notes-section">

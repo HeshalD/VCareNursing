@@ -26,6 +26,7 @@ const locationRoutes = require('./routes/locationRoutes');
 const activityLogRoutes = require('./routes/activityLogRoutes');
 const statementTickRoutes = require('./routes/statementTickRoutes');
 const ledgerHealthRoutes = require('./routes/ledgerHealthRoutes');
+const billingApprovalRoutes = require('./routes/billingApprovalRoutes');
 const clientPaymentRoutes = require('./routes/clientPaymentRoutes');
 const receiptRoutes = require('./routes/receiptRoutes');
 const clientPortalRoutes = require('./routes/clientPortalRoutes');
@@ -60,6 +61,7 @@ const startDailyInvoicing = require('./cron/dailyInvoicing');
 const startRentalInvoicing = require('./cron/rentalInvoicing');
 const startRegFeeExpiry = require('./cron/regFeeExpiry');
 const startRegFeeInvoiceDocs = require('./cron/regFeeInvoiceDocs');
+const startCombinedInvoices = require('./cron/combinedInvoices');
 const startStaffLeaveStatus = require('./cron/staffLeaveStatus');
 const startLedgerHealth = require('./cron/ledgerHealth');
 
@@ -90,6 +92,7 @@ startRentalInvoicing();
 // Start the registration-fee (membership) 365-day expiry cron job
 startRegFeeExpiry();
 startRegFeeInvoiceDocs();
+startCombinedInvoices();
 
 // Start the staff leave status cron job (flips current_status ON_LEAVE/AVAILABLE
 // as leaves start/expire on their own, without needing an admin action that day)
@@ -177,6 +180,7 @@ app.use('/api/locations', locationRoutes);
 app.use('/api/activity-log', activityLogRoutes);
 app.use('/api/statement-ticks', statementTickRoutes);
 app.use('/api/ledger-health', ledgerHealthRoutes);
+app.use('/api/billing-approvals', billingApprovalRoutes);
 app.use('/api/client-payments', clientPaymentRoutes);
 app.use('/api/payment-receipts', receiptRoutes);
 app.use('/api/client-portal', clientPortalRoutes);

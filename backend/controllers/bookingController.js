@@ -1233,6 +1233,9 @@ const convertToBookingInternal = async (req, res) => {
         // The conversion may have booked the registration fee on the ledger; give it its invoice
         // document now (no-op if one exists). Never blocks or fails the conversion.
         if (clientProfileId) ensureRegFeeInvoiceDocs({ clientId: clientProfileId }).catch(() => {});
+        // The quotation moved forward, paid or not, so it has its combined invoice from here.
+        require('./quoteController').ensureCombinedInvoice(bookingQuoteId)
+            .catch((e) => console.error('[Invoice] Generation error (convertToBooking):', e.message));
 
         try {
             const actorName = await getActorName(req.user.user_id);

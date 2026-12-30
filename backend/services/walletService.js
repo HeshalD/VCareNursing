@@ -394,27 +394,11 @@ const settleBookingOutstandingFromWallet = async (client, { booking_id, client_i
   return regDrawn + drawn + invoiceDrawn;
 };
 
-// Quotation-payment entry point: finds the booking the quote belongs to — the
-// quotation's own booking_id once converted, otherwise the open booking sharing its
-// service request (a booking created separately from the client profile) — and
-// settles its outstanding invoiced charges from the wallet.
+// Quotation-payment entry point: finds the booking the quote belongs to (its own, or its request's
+// only booking when no other quotation claims it; never a guess) and settles its outstanding
+// invoiced charges from the wallet.
 const settleQuoteBookingFromWallet = async (client, { quote_id, client_id, verified_by = null }) => {
-  const q = await client.query(
-    `SELECT booking_id, request_id FROM quotations WHERE quote_id = $1`,
-    [quote_id]
-  );
-  if (q.rows.length === 0) return 0;
-
-  let bookingId = q.rows[0].booking_id;
-  if (!bookingId && q.rows[0].request_id) {
-    const b = await client.query(
-      `SELECT booking_id FROM bookings
-       WHERE request_id = $1 AND client_id = $2 AND status IN ('ACTIVE', 'OVERDUE')
-       ORDER BY created_at DESC LIMIT 1`,
-      [q.rows[0].request_id, client_id]
-    );
-    bookingId = b.rows[0]?.booking_id || null;
-  }
+  const bookingId = await require('./paymentRouting').bookingOfQuote(client, quote_id);
   return settleBookingOutstandingFromWallet(client, { booking_id: bookingId, client_id, verified_by });
 };
 

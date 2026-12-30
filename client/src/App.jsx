@@ -109,6 +109,7 @@ import StaffAccessRevokedPage from './modules/public/service_team/StaffAccessRev
 import ChangeRequestsPage from './modules/admin/change_requests/ChangeRequestsPage';
 import ActivityLogPage from './modules/admin/activity_log/ActivityLogPage';
 import LedgerHealthPage from './modules/admin/ledger_health/LedgerHealthPage';
+import BillingApprovalsPage from './modules/admin/billing_approvals/BillingApprovalsPage';
 import MissedDaysPage from './modules/admin/missed_days/MissedDaysPage';
 import AdminReviewsPage from './modules/admin/reviews/AdminReviewsPage';
 import AdminComplaintsPage from './modules/admin/complaints/AdminComplaintsPage';
@@ -476,6 +477,11 @@ function App() {
             <Route path="/admin/missed-days" element={
               <AdminAuthProvider>
                 <MissedDaysPage />
+              </AdminAuthProvider>
+            } />
+            <Route path="/admin/billing-approvals" element={
+              <AdminAuthProvider>
+                <BillingApprovalsPage />
               </AdminAuthProvider>
             } />
             <Route path="/admin/ledger-health" element={

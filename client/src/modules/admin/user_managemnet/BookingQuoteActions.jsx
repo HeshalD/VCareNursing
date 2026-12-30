@@ -34,7 +34,7 @@ const BookingQuoteActions = ({ clientId, quote, onChanged }) => {
     if (!quote.product_quote_id) { setNeedsAccept(false); return; }
     try {
       const res = await apiClient.getProductQuote(quote.product_quote_id);
-      setNeedsAccept((res?.data?.line_items || []).some((li) => li.billed === false));
+      setNeedsAccept((res?.data?.line_items || []).some((li) => li.billed === false && !['PENDING', 'REJECTED'].includes(li.approval_status)));
     } catch {
       setNeedsAccept(false);
     }
@@ -67,8 +67,10 @@ const BookingQuoteActions = ({ clientId, quote, onChanged }) => {
     setError('');
     setNotice('');
     try {
-      await action();
-      setNotice(successMessage);
+      const res = await action();
+      setNotice(res?.data?.held_for_approval?.length
+        ? 'This booking was already charged for transport, so the new transport charge is waiting for approval.'
+        : successMessage);
       await refresh();
     } catch (err) {
       setError(err.message || 'Something went wrong');

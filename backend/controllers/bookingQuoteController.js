@@ -32,6 +32,8 @@ exports.listQuotableBookings = async (req, res) => {
               NULLIF(CONCAT_WS(' ', NULLIF(p.honorific, ''), p.full_name), '') AS patient_name
        FROM bookings b LEFT JOIN patient_profiles p ON p.patient_id = b.patient_id
        WHERE b.client_id = $1 AND b.status::text = ANY($2)
+         -- Not started: quoted through its request, so the products follow the booking that quotation becomes.
+         AND NOT (b.status::text = 'PENDING' AND b.request_id IS NOT NULL)
        ORDER BY b.created_at DESC`,
       [client_id, bookingQuotes.ELIGIBLE_STATUSES]
     )).rows;
@@ -100,6 +102,9 @@ exports.applyWallet = async (req, res) => {
       booking_id: quote.booking_id, client_id: quote.client_id, verified_by: req.user?.user_id || null,
     });
     await client.query('COMMIT');
+
+    require('./quoteController').ensureCombinedInvoice(quote_id)
+      .catch((e) => console.error('[Invoice] Generation error (applyWallet):', e.message));
 
     log(req, 'QUOTATION_WALLET_APPLIED', 'QUOTATION', quote_id, {
       quote_id, booking_id: quote.booking_id, amount: result.reserved,

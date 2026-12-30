@@ -912,14 +912,6 @@ class ApiClient {
     });
   }
 
-  // Generates (or returns the already-cached) combined Invoice PDF for this quote
-  // without sending it anywhere — separate from resendCombinedInvoice/WhatsApp send.
-  async generateCombinedInvoice(quoteId) {
-    return this.request(`/quotes/${quoteId}/generate-combined-invoice`, {
-      method: 'POST',
-    });
-  }
-
   async recordBookingPayment(bookingId, paymentData, paymentSlipFile = null) {
     if (paymentSlipFile) {
       const formData = new FormData();
@@ -3425,6 +3417,34 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     });
   }
 
+  // Transport charges waiting for a decision.
+  async getBillingApprovals(status = 'PENDING') {
+    return this.request(`/billing-approvals?status=${status}`);
+  }
+
+  async getBillingApprovalCount() {
+    return this.request('/billing-approvals/count');
+  }
+
+  // Payments the system could not match to a booking or quotation.
+  async getPaymentsToCheck() {
+    return this.request('/billing-approvals/payments');
+  }
+
+  // With a booking the money goes there; without one it stays in the wallet.
+  async resolvePaymentToCheck(recordId, bookingId = null) {
+    return this.request(`/billing-approvals/payments/${recordId}`, { method: 'POST', body: JSON.stringify({ booking_id: bookingId }) });
+  }
+
+  async decideBillingApproval(id, action) {
+    return this.request(`/billing-approvals/${id}/${action}`, { method: 'POST', body: JSON.stringify({}) });
+  }
+
+  // Where a quotation on this service request will go: the running booking, a new request, or the request itself.
+  async getQuoteRouting(requestId) {
+    return this.request(`/quotes/routing/${requestId}`);
+  }
+
   // Modular Quote Operations
   async createModularQuotation(quoteData) {
     return this.request('/quotes/create-modular', {
@@ -3909,7 +3929,7 @@ Add the registration fee to the quotation, or settle it from the client page.`);
           formData.append(key, value);
         }
       });
-      formData.append('allocations', JSON.stringify(allocations));
+      if (allocations) formData.append('allocations', JSON.stringify(allocations));
       return this.request(`/client-payments/${clientId}/record`, {
         method: 'POST',
         headers: { ...(this.token && { Authorization: `Bearer ${this.token}` }) },
@@ -3920,6 +3940,11 @@ Add the registration fee to the quotation, or settle it from the client page.`);
       method: 'POST',
       body: JSON.stringify(paymentData),
     });
+  }
+
+  // Where a payment of this amount would go: { amount, booking_id | quote_id | unsure }.
+  async getClientPaymentPlan(clientId, params) {
+    return this.request(`/client-payments/${clientId}/plan?${new URLSearchParams(params)}`);
   }
 
   async getClientPaymentRecords(clientId) {
