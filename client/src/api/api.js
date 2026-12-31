@@ -3426,16 +3426,6 @@ Add the registration fee to the quotation, or settle it from the client page.`);
     return this.request('/billing-approvals/count');
   }
 
-  // Payments the system could not match to a booking or quotation.
-  async getPaymentsToCheck() {
-    return this.request('/billing-approvals/payments');
-  }
-
-  // With a booking the money goes there; without one it stays in the wallet.
-  async resolvePaymentToCheck(recordId, bookingId = null) {
-    return this.request(`/billing-approvals/payments/${recordId}`, { method: 'POST', body: JSON.stringify({ booking_id: bookingId }) });
-  }
-
   async decideBillingApproval(id, action) {
     return this.request(`/billing-approvals/${id}/${action}`, { method: 'POST', body: JSON.stringify({}) });
   }
@@ -3929,7 +3919,7 @@ Add the registration fee to the quotation, or settle it from the client page.`);
           formData.append(key, value);
         }
       });
-      if (allocations) formData.append('allocations', JSON.stringify(allocations));
+      formData.append('allocations', JSON.stringify(allocations));
       return this.request(`/client-payments/${clientId}/record`, {
         method: 'POST',
         headers: { ...(this.token && { Authorization: `Bearer ${this.token}` }) },
@@ -3940,11 +3930,6 @@ Add the registration fee to the quotation, or settle it from the client page.`);
       method: 'POST',
       body: JSON.stringify(paymentData),
     });
-  }
-
-  // Where a payment of this amount would go: { amount, booking_id | quote_id | unsure }.
-  async getClientPaymentPlan(clientId, params) {
-    return this.request(`/client-payments/${clientId}/plan?${new URLSearchParams(params)}`);
   }
 
   async getClientPaymentRecords(clientId) {

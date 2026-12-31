@@ -5188,13 +5188,6 @@ async function migrateComplianceDocuments() {
   await db.query(`CREATE INDEX IF NOT EXISTS idx_billing_approvals_status ON billing_approvals(status, created_at)`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_billing_approvals_quote ON billing_approvals(quote_id)`);
 
-  // Payments the system could not match to anything (services/paymentReviews.js).
-  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS review_status VARCHAR(10)`);
-  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS review_reason VARCHAR(20)`);
-  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS reviewed_by UUID REFERENCES users(user_id) ON DELETE SET NULL`);
-  await db.query(`ALTER TABLE client_payment_records ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE`);
-  await db.query(`CREATE INDEX IF NOT EXISTS idx_client_payment_records_review ON client_payment_records(created_at) WHERE review_status = 'PENDING'`);
-
   // A request copied from one whose care has finished (services/quoteRouting.js).
   await db.query(`ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS continued_from_request_id UUID REFERENCES service_requests(request_id) ON DELETE SET NULL`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_service_requests_continued ON service_requests(continued_from_request_id) WHERE continued_from_request_id IS NOT NULL`);

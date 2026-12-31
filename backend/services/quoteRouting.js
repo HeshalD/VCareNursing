@@ -66,4 +66,17 @@ async function continueRequest(executor, requestId) {
   )).rows[0];
 }
 
-module.exports = { routeRequestQuotation, continueRequest, RUNNING, FINISHED };
+// A quotation with no booking of its own belongs to its request's booking only when that is certain:
+// the request has a single live booking and no other quotation claims it.
+const soleBookingSql = (q) => `(SELECT sb.booking_id FROM bookings sb
+  WHERE sb.request_id = ${q}.request_id AND ${q}.booking_id IS NULL AND sb.status::text <> 'CANCELLED'
+    AND NOT EXISTS (SELECT 1 FROM bookings ob WHERE ob.request_id = sb.request_id AND ob.booking_id <> sb.booking_id AND ob.status::text <> 'CANCELLED')
+    AND NOT EXISTS (SELECT 1 FROM quotations oq WHERE oq.booking_id = sb.booking_id AND oq.quote_type = 'SERVICE' AND oq.quote_id <> ${q}.quote_id))`;
+
+async function bookingOfQuote(executor, quoteId) {
+  const r = await executor.query(
+    `SELECT COALESCE(q.booking_id, ${soleBookingSql('q')}) AS booking_id FROM quotations q WHERE q.quote_id = $1`, [quoteId]);
+  return r.rows[0]?.booking_id || null;
+}
+
+module.exports = { routeRequestQuotation, continueRequest, bookingOfQuote, RUNNING, FINISHED };

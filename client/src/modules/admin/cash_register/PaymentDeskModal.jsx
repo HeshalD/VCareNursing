@@ -182,6 +182,8 @@ const ClientDesk = ({ clientId, onBack, onPaymentRecorded }) => {
   }
 
   const profile = detail.client_profile || {};
+  const patients = Array.isArray(detail.patient_summary?.data) ? detail.patient_summary.data : [];
+  const bookings = detail.recent_activity?.bookings || [];
   const name = [profile.honorific, profile.full_name].filter(Boolean).join(' ') || profile.company_name || 'Client';
   const unpaid = invoices.filter((i) => parseFloat(i.amount) - parseFloat(i.amount_paid || 0) > 0.009);
 
@@ -254,6 +256,8 @@ const ClientDesk = ({ clientId, onBack, onPaymentRecorded }) => {
       <RecordPaymentDrawer
         open={showPaymentDrawer}
         clientId={clientId}
+        bookings={bookings}
+        patients={patients}
         onClose={() => setShowPaymentDrawer(false)}
         onSuccess={(...args) => { setShowPaymentDrawer(false); handleRecorded(...args); }}
       />

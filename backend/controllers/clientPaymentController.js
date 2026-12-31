@@ -4,8 +4,6 @@ const { createPaymentReceipt } = require('../services/receiptService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { warnIfRegistrationIncomplete, blockIfRegistrationMissing } = require('../services/registrationFeeGuard');
 const { creditClientWallet, settleBookingOutstandingFromWallet } = require('../services/walletService');
-const { planPayment } = require('../services/paymentRouting');
-const { recordAllocatedPayment } = require('./paymentTrackingController');
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,66 +14,11 @@ function extractActorRole(role) {
   return typeof raw === 'string' ? raw.replace(/\{|\}/g, '').split(',')[0].trim() : String(raw);
 }
 
-// Staff only pick a booking or a quotation when the plan asks them to.
-const targetOf = (src) => {
-  if (uuidRegex.test(src.quote_id || '')) return { quote_id: src.quote_id };
-  if (uuidRegex.test(src.booking_id || '')) return { booking_id: src.booking_id };
-  return null;
-};
-const isTrue = (v) => v === true || v === 'true';
-
-// GET /api/client-payments/:client_id/plan?amount=&booking_id=|quote_id=&unsure=
-// Where a payment of this amount would go (services/paymentRouting.js).
-const getPaymentPlan = async (req, res) => {
-  try {
-    const amount = parseFloat(req.query.amount);
-    if (!uuidRegex.test(req.params.client_id)) return res.status(400).json({ status: 'error', message: 'Invalid client_id format' });
-    if (!(amount > 0)) return res.status(400).json({ status: 'error', message: 'Enter the amount received' });
-    const plan = await planPayment(db, {
-      client_id: req.params.client_id, amount, target: targetOf(req.query), unsure: isTrue(req.query.unsure),
-    });
-    return res.json({ status: 'success', data: plan });
-  } catch (err) {
-    console.error('getPaymentPlan error:', err);
-    return res.status(500).json({ status: 'error', message: 'Could not work out where this payment goes' });
-  }
-};
-
 // =========================================================
 // POST /api/client-payments/:client_id/record
-//   Without `allocations` the system decides where the money goes. `plan_key` is the plan the screen
-//   showed: if things changed since, nothing is recorded and the new plan is returned.
 // =========================================================
 const recordClientPayment = async (req, res) => {
   if (await blockIfRegistrationMissing(req, res, { clientId: req.params.client_id, action: 'CLIENT_PAYMENT' })) return;
-
-  let autoPlan = null;
-  if (!req.body.allocations) {
-    try {
-      const amount = parseFloat(req.body.total_amount);
-      if (!uuidRegex.test(req.params.client_id)) return res.status(400).json({ status: 'error', message: 'Invalid client_id format' });
-      if (!(amount > 0)) return res.status(400).json({ status: 'error', message: 'total_amount is required and must be > 0' });
-      autoPlan = await planPayment(db, {
-        client_id: req.params.client_id, amount, target: targetOf(req.body), unsure: isTrue(req.body.unsure),
-      });
-    } catch (err) {
-      console.error('recordClientPayment plan error:', err);
-      return res.status(500).json({ status: 'error', message: 'Could not work out where this payment goes' });
-    }
-    if (['ASK', 'GONE'].includes(autoPlan.kind) || (req.body.plan_key && req.body.plan_key !== autoPlan.key)) {
-      return res.status(409).json({
-        status: 'error', code: 'PLAN_CHANGED', plan: autoPlan,
-        message: autoPlan.kind === 'ASK' ? 'Choose what this payment is for.' : 'This client\'s account changed. Check where the payment goes and record it again.',
-      });
-    }
-    if (autoPlan.kind === 'QUOTE') {
-      req.params.quote_id = autoPlan.quote_id;
-      req.body.amount_received = req.body.total_amount;
-      req.autoSplit = true;
-      return recordAllocatedPayment(req, res);
-    }
-    req.body.allocations = autoPlan.allocations;
-  }
   const pgClient = await db.pool.connect();
 
   try {
@@ -240,8 +183,7 @@ const recordClientPayment = async (req, res) => {
         await pgClient.query('ROLLBACK');
         return res.status(403).json({ status: 'error', message: `Booking ${alloc.booking_id} does not belong to this client` });
       }
-      // The automatic plan also pays what paused, scheduled and closed bookings owe.
-      if (!autoPlan && !['ACTIVE', 'OVERDUE'].includes(booking.status)) {
+      if (!['ACTIVE', 'OVERDUE'].includes(booking.status)) {
         await pgClient.query('ROLLBACK');
         return res.status(400).json({
           status: 'error',
@@ -282,15 +224,15 @@ const recordClientPayment = async (req, res) => {
       `INSERT INTO client_payment_records
          (client_id, total_amount, payment_method, bank_account_id, cheque_number,
           cheque_date, reference_number, slip_url, notes, recorded_by, recorded_by_name,
-          payment_date, review_reason, review_status)
+          payment_date)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
-               COALESCE($12::date, CURRENT_DATE), $13::text, CASE WHEN $13::text IS NULL THEN NULL ELSE 'PENDING' END)
+               COALESCE($12::date, CURRENT_DATE))
        RETURNING *`,
       [
         client_id, parsedTotal, payment_method,
         resolvedBankAccountId, cheque_number || null, cheque_date || null,
         reference_number || null, finalSlipUrl, notes || null,
-        actorUserId, actorName, paymentDateValue, autoPlan?.review || null,
+        actorUserId, actorName, paymentDateValue,
       ]
     );
     const record = recordResult.rows[0];
@@ -682,7 +624,6 @@ const getPaymentRecordDetail = async (req, res) => {
 };
 
 module.exports = {
-  getPaymentPlan,
   recordClientPayment,
   getClientPaymentRecords,
   getPaymentRecordDetail,

@@ -398,7 +398,7 @@ const settleBookingOutstandingFromWallet = async (client, { booking_id, client_i
 // only booking when no other quotation claims it; never a guess) and settles its outstanding
 // invoiced charges from the wallet.
 const settleQuoteBookingFromWallet = async (client, { quote_id, client_id, verified_by = null }) => {
-  const bookingId = await require('./paymentRouting').bookingOfQuote(client, quote_id);
+  const bookingId = await require('./quoteRouting').bookingOfQuote(client, quote_id);
   return settleBookingOutstandingFromWallet(client, { booking_id: bookingId, client_id, verified_by });
 };
 

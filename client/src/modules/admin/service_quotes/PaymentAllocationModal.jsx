@@ -109,6 +109,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
   const [estimateNumber, setEstimateNumber] = useState('');
   const [payerName, setPayerName] = useState('');
   const [payerMobile, setPayerMobile] = useState('');
+  const [clientId, setClientId] = useState(null);
   const [regFeeInfo, setRegFeeInfo] = useState(null);
   const [serviceOnlyRemaining, setServiceOnlyRemaining] = useState(0);
   const [productsRemaining, setProductsRemaining] = useState(0);
@@ -125,6 +126,11 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
   const [removedItemIds, setRemovedItemIds] = useState([]);
   const [confirmRemovalOpen, setConfirmRemovalOpen] = useState(false);
 
+  // Overflow: where whatever is left goes once every bucket is maxed out.
+  const [overflowChoice, setOverflowChoice] = useState(''); // 'WALLET' | 'BOOKING_PAYOFF'
+  const [overflowBookingId, setOverflowBookingId] = useState('');
+  const [overdueBookings, setOverdueBookings] = useState(null); // null = not fetched yet
+  const [overdueBookingsLoading, setOverdueBookingsLoading] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER');
   const [paymentDate, setPaymentDate] = useState(todayISO());
@@ -308,6 +314,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
       setEstimateNumber(quote?.estimate_number || '');
       setPayerName(quote?.payer_name || '');
       setPayerMobile(quote?.payer_mobile || '');
+      setClientId(quote?.request_client_id || null);
       setBankAccounts(banksRes?.data || []);
       setCombinedInvoiceResult(
         quote?.invoice_code && quote?.invoice_pdf_url
@@ -401,6 +408,18 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
   // is a genuine overpayment and needs an admin-chosen destination.
   const bucketsMaxed = buckets.every((b) => (parseFloat(allocations[b.key]) || 0) >= b.due - 0.01);
   const showOverflow = unallocated > 0.01 && bucketsMaxed;
+  const chosenOverdueBooking = (overdueBookings || []).find((b) => b.booking_id === overflowBookingId);
+  const noOverdueBookings = !overdueBookingsLoading && overdueBookings !== null && overdueBookings.length === 0;
+
+  useEffect(() => {
+    if (!showOverflow || !clientId || overdueBookings !== null) return;
+    setOverdueBookingsLoading(true);
+    apiClient.getClientOverdueBookings(clientId)
+      .then((res) => setOverdueBookings(Array.isArray(res?.data) ? res.data : []))
+      .catch(() => setOverdueBookings([]))
+      .finally(() => setOverdueBookingsLoading(false));
+  }, [showOverflow, clientId, overdueBookings]);
+
   // Waterfall pre-fill when entering Step 2: reg fee first, then custom, service, products, up to
   // the entered amount. Anything beyond what the buckets can take is left for the overflow step.
   const prefillAllocations = (amount, bucketList = buckets) => {
@@ -429,8 +448,22 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
     const err = validateStep1();
     if (err) { setError(err); return; }
     setError('');
+    setOverflowChoice('');
+    setOverflowBookingId('');
+    setOverdueBookings(null);
     prefillAllocations(parsedAmount);
     setStep(2);
+  };
+
+  const handleAllocationChange = (key, value) => {
+    setAllocations((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Puts the most this row can take: min(due, what is still unallocated, ignoring the row's own current value).
+  const fillRow = (key, due) => {
+    const others = allocatedTotal - (parseFloat(allocations[key]) || 0);
+    const take = Math.max(Math.min(due, r2(parsedAmount - others)), 0);
+    handleAllocationChange(key, take > 0 ? String(take) : '');
   };
 
   // Removing (or restoring) a charge changes what's due, so the payment is spread again over what's left.
@@ -439,6 +472,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
       ? removedItemIds.filter((id) => id !== lineItemId)
       : [...removedItemIds, lineItemId];
     setRemovedItemIds(next);
+    setOverflowChoice('');
+    setOverflowBookingId('');
     prefillAllocations(parsedAmount, buildBuckets(next));
   };
 
@@ -454,6 +489,13 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
     if (unallocated < -0.01) return 'Allocated amount exceeds the payment amount';
     if (unallocated > 0.01) {
       if (!bucketsMaxed) return `${money(unallocated)} is still unallocated`;
+      if (!overflowChoice) return `This payment exceeds what's due by ${money(unallocated)}. Choose what to do with the extra`;
+      if (overflowChoice === 'BOOKING_PAYOFF') {
+        if (!overflowBookingId) return 'Select a booking to pay off with the extra amount';
+        if (chosenOverdueBooking && unallocated > chosenOverdueBooking.overdue_amount + 0.01) {
+          return `The extra (${money(unallocated)}) exceeds that booking's overdue amount (${money(chosenOverdueBooking.overdue_amount)})`;
+        }
+      }
     }
     return '';
   };
@@ -519,7 +561,9 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
         },
         removed_line_item_ids: removedItemIds.length > 0 ? removedItemIds : undefined,
         overflow: unallocated > 0.01
-          ? { type: 'WALLET', clear_debt: true }
+          ? (overflowChoice === 'BOOKING_PAYOFF'
+            ? { type: 'BOOKING_PAYOFF', booking_id: overflowBookingId }
+            : { type: 'WALLET' })
           : undefined,
         payment_method: paymentMethod,
         payment_date: paymentDate || null,
@@ -553,8 +597,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
   const leftMsg = fullyAllocated
     ? 'Fully allocated'
     : unallocated < -0.01 ? 'Allocated more than the payment amount.'
-      : isOver ? 'More than what is due. See below where the extra goes.'
-        : 'Not fully allocated.';
+      : isOver ? 'More than what is due. Choose where the extra goes below.'
+        : 'Allocate the rest across the charges below.';
   const anyVendorPayNow = vendorItems.length > 0;
 
   return (
@@ -579,7 +623,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
           <div className="flex items-center gap-2.5 border-b border-slate-100 bg-slate-50 px-[22px] py-3">
             <StepPip index={1} label="Amount & method" active={step === 1} done={step > 1} />
             <div className={`h-px flex-1 ${step > 1 ? 'bg-blue-400' : 'bg-slate-300'}`} />
-            <StepPip index={2} label="Check" active={step === 2} done={false} />
+            <StepPip index={2} label="Allocate" active={step === 2} done={false} />
           </div>
         )}
 
@@ -634,7 +678,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                       <button type="button" className={btnCls('ghost', 'sm')} disabled={combinedRemaining <= 0.01} onClick={() => setAmountReceived(combinedRemaining.toFixed(2))}>Use full balance</button>
                     </div>
                     {parsedAmount > combinedRemaining + 0.01 && (
-                      <p className="mt-1.5 text-xs text-amber-700">This is more than the balance. The next step shows where the extra goes.</p>
+                      <p className="mt-1.5 text-xs text-amber-700">This is more than the balance. You will choose where the extra goes in the next step.</p>
                     )}
                   </div>
 
@@ -708,7 +752,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                     <div className={`${capCls} mb-2`}>Apply payment to</div>
                     <div className="overflow-hidden rounded-xl border border-slate-200">
                       <div className="grid grid-cols-[minmax(0,1fr)_110px_190px] items-center gap-x-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                        <div>Bucket</div><div className="text-right">Due</div><div className="text-right">Paid now</div>
+                        <div>Bucket</div><div className="text-right">Due</div><div className="text-right">Allocate</div>
                       </div>
 
                       {regFeeInfo && (
@@ -717,6 +761,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                           due={regFeeRemaining}
                           settled={regFeeRemaining <= 0.01}
                           value={allocations.reg_fee}
+                          onChange={(v) => handleAllocationChange('reg_fee', v)}
+                          onFill={() => fillRow('reg_fee', regFeeRemaining)}
                         />
                       )}
                       {/* Every custom charge is listed (settled ones too) so any of them can be removed. */}
@@ -743,6 +789,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                             settled={settled}
                             locked={!settled && !regFeeGateOpen}
                             value={allocations[key] ?? ''}
+                            onChange={(v) => handleAllocationChange(key, v)}
+                            onFill={() => fillRow(key, c.remaining)}
                             onRemove={() => toggleRemoveCustomItem(c.line_item_id)}
                           />
                         );
@@ -753,6 +801,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                           due={serviceDue}
                           locked={!regFeeGateOpen}
                           value={allocations.service}
+                          onChange={(v) => handleAllocationChange('service', v)}
+                          onFill={() => fillRow('service', serviceDue)}
                         />
                       )}
                       {productsRemaining > 0 && (
@@ -761,6 +811,8 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                           due={productsRemaining}
                           locked={!regFeeGateOpen}
                           value={allocations.products}
+                          onChange={(v) => handleAllocationChange('products', v)}
+                          onFill={() => fillRow('products', productsRemaining)}
                         />
                       )}
                       {buckets.length === 0 && customItems.length === 0 && !regFeeInfo && (
@@ -768,7 +820,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                       )}
                     </div>
                     {!regFeeGateOpen && (
-                      <p className="mt-2 text-xs text-amber-700">This amount does not cover the whole registration fee, which is always paid first.</p>
+                      <p className="mt-2 text-xs text-amber-700">The registration fee must be fully allocated before the other charges unlock.</p>
                     )}
                     {removedItems.length > 0 && (
                       <p className="mt-2 text-xs text-slate-500">
@@ -778,11 +830,48 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                     )}
                   </div>
 
-                  {/* Overpayment: the system decides where it goes */}
+                  {/* Overpayment */}
                   {showOverflow && (
                     <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5">
                       <p className="text-[13px] font-bold text-blue-900">This payment is {money(unallocated)} more than what&apos;s due</p>
-                      <p className="mt-0.5 text-xs text-blue-700">The extra pays what a running booking still owes, and the rest is kept in the client&apos;s wallet.</p>
+                      <p className="mt-0.5 text-xs text-blue-700">Choose what to do with the extra.</p>
+                      <div className="mt-2.5 flex flex-col gap-2">
+                        <OptionCard
+                          on={overflowChoice === 'WALLET'}
+                          onClick={() => setOverflowChoice('WALLET')}
+                          icon={Wallet}
+                          title="Add to the client's wallet"
+                          sub="Credited as wallet balance for future charges."
+                        />
+                        <OptionCard
+                          on={overflowChoice === 'BOOKING_PAYOFF'}
+                          disabled={overdueBookingsLoading || noOverdueBookings}
+                          onClick={() => setOverflowChoice('BOOKING_PAYOFF')}
+                          title="Pay off an overdue booking"
+                          sub={overdueBookingsLoading ? 'Checking for overdue bookings…' : noOverdueBookings ? 'This client has no overdue bookings.' : 'Applies the extra toward a booking\'s outstanding balance.'}
+                        />
+                        {overflowChoice === 'BOOKING_PAYOFF' && overdueBookings && overdueBookings.length > 0 && (
+                          <div className="flex flex-col gap-1.5 pl-3.5">
+                            {overdueBookings.map((b) => {
+                              const tooMuch = unallocated > b.overdue_amount + 0.01;
+                              return (
+                                <button
+                                  key={b.booking_id}
+                                  type="button"
+                                  onClick={() => setOverflowBookingId(b.booking_id)}
+                                  className={`flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-left text-[13px] transition-colors ${overflowBookingId === b.booking_id ? 'border-blue-400 bg-white' : 'border-slate-300 bg-white hover:bg-slate-50'}`}
+                                >
+                                  <span className="font-semibold text-slate-900">{b.booking_code}</span>
+                                  <span className="tabular-nums text-amber-700">Overdue {money(b.overdue_amount)}{tooMuch && <span className="ml-1.5 text-xs text-red-600">(less than the extra)</span>}</span>
+                                </button>
+                              );
+                            })}
+                            {chosenOverdueBooking && unallocated > chosenOverdueBooking.overdue_amount + 0.01 && (
+                              <p className="text-xs text-red-700">The extra can&apos;t be more than that booking&apos;s overdue amount ({money(chosenOverdueBooking.overdue_amount)}).</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -906,7 +995,7 @@ const PaymentAllocationModal = ({ quoteId, onClose, onRecorded }) => {
                 <>
                   <button type="button" className={btnCls('default')} onClick={onClose}>Cancel</button>
                   {/* The keys keep these two buttons apart. Sharing one, a click on Next would also submit the payment. */}
-                  <button key="next" type="button" className={btnCls('primary')} onClick={goToStep2}>Next: check where it goes <ArrowRight className="h-4 w-4" /></button>
+                  <button key="next" type="button" className={btnCls('primary')} onClick={goToStep2}>Next: allocate payment <ArrowRight className="h-4 w-4" /></button>
                 </>
               ) : (
                 <>
@@ -967,7 +1056,7 @@ const StepPip = ({ index, label, active, done }) => (
   </div>
 );
 
-const BucketRow = ({ meta, due, settled = false, locked = false, value, onRemove }) => (
+const BucketRow = ({ meta, due, settled = false, locked = false, value, onChange, onFill, onRemove }) => (
   <div className={`grid grid-cols-[minmax(0,1fr)_110px_190px] items-center gap-x-3 border-b border-slate-100 px-3.5 py-2.5 last:border-b-0 ${locked ? 'bg-slate-50' : 'bg-white'}`}>
     <div className="min-w-0">
       <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-900">
@@ -987,7 +1076,22 @@ const BucketRow = ({ meta, due, settled = false, locked = false, value, onRemove
       {settled ? (
         <Pill small tone="ok"><CheckCircle2 className="mr-1 h-3 w-3" /> Settled</Pill>
       ) : (
-        <span className="text-[13px] font-semibold tabular-nums text-slate-900">{money(value || 0)}</span>
+        <>
+          <button type="button" className={`${btnCls('ghost', 'sm')} !px-2`} disabled={locked} onClick={onFill}>Fill</button>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            max={due}
+            value={value}
+            disabled={locked}
+            aria-label={`Allocate to ${meta.label}`}
+            onChange={(e) => onChange(e.target.value)}
+            onWheel={(e) => e.target.blur()}
+            placeholder="0.00"
+            className={`${inputCls} !h-[34px] !w-24 text-right tabular-nums`}
+          />
+        </>
       )}
     </div>
   </div>

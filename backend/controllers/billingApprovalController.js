@@ -2,7 +2,6 @@
 // The "Charges to approve" list (services/billingApprovals.js).
 const db = require('../config/db');
 const approvals = require('../services/billingApprovals');
-const reviews = require('../services/paymentReviews');
 const { logActivity } = require('../utils/activityLogger');
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,37 +26,8 @@ exports.list = async (req, res) => {
 exports.count = async (req, res) => {
   try {
     await approvals.sweep();
-    res.json({ status: 'success', data: { pending: await approvals.countPending(db) + await reviews.countPending(db) } });
+    res.json({ status: 'success', data: { pending: await approvals.countPending(db) } });
   } catch (error) { fail(res, error, 'count the charges to approve'); }
-};
-
-// GET /api/billing-approvals/payments: payments the system could not match (services/paymentReviews.js).
-exports.listPayments = async (req, res) => {
-  try {
-    res.json({ status: 'success', data: await reviews.list(db) });
-  } catch (error) { fail(res, error, 'load the payments to check'); }
-};
-
-// POST /api/billing-approvals/payments/:id { booking_id? }: puts the money on a booking, or leaves it in the wallet.
-exports.resolvePayment = async (req, res) => {
-  const bookingId = req.body?.booking_id || null;
-  if (!uuidRegex.test(req.params.id) || (bookingId && !uuidRegex.test(bookingId))) return res.status(400).json({ message: 'Invalid id' });
-  let client;
-  try {
-    client = await db.pool.connect();
-    await client.query('BEGIN');
-    const out = await reviews.resolve(client, req.params.id, { bookingId, userId: req.user.user_id, isSuperAdmin: isSuperAdmin(req.user) });
-    await client.query('COMMIT');
-    logActivity({
-      actorUserId: req.user.user_id, actorRole: req.user.role, actionType: 'PAYMENT_REVIEWED', entityType: 'client_payment_record', entityId: String(req.params.id), details: out,
-    }).catch((err) => console.error('Activity log failed:', err));
-    return res.json({ status: 'success', data: out });
-  } catch (error) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
-    return fail(res, error, 'update the payment');
-  } finally {
-    client?.release();
-  }
 };
 
 const decide = (action, actionType, what) => async (req, res) => {

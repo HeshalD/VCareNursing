@@ -12,43 +12,13 @@ const { computeRegFeeSplit, settleRegistrationFee } = require('../services/regis
 const { recordRegFeeInvoiceDebit } = require('../services/registrationFeeService');
 const { resolveBankAccountId } = require('../utils/pettyCash');
 const { parsePaymentDate } = require('../utils/paymentDate');
-const { creditClientWallet, settleBookingOutstandingFromWallet, settleQuoteBookingFromWallet, getOpenRegFee, settleRegFeeIfCovered } = require('../services/walletService');
+const { creditClientWallet, settleQuoteBookingFromWallet, getOpenRegFee, settleRegFeeIfCovered } = require('../services/walletService');
 const { reconcileBookingDays } = require('../services/dayAllocation');
 const { releaseClosedBookingSurplus } = require('../services/bookingSurplus');
 const { payFromWallet } = require('../services/walletPayments');
 const bookingQuotes = require('../services/bookingQuotes');
 const { pendingAmount: pendingApprovalAmount } = require('../services/billingApprovals');
-const { bookingOfQuote, quoteDue, splitQuotePayment, loadBookings, OPEN: OPEN_BOOKINGS } = require('../services/paymentRouting');
-
-// Automatic split (see services/paymentRouting.js), inside the payment's own transaction: the
-// quotation's products are invoiced, then the amount is spread over what is due. If the products
-// can't be invoiced (e.g. a rental with no free unit) the payment is still recorded, and their share
-// is kept in the wallet.
-async function prepareAutoSplit(client, quoteId, amount, actorUserId) {
-  const { acceptProductQuoteCore, unbilledLineIds } = require('./quoteController');
-  const productQuoteId = (await quoteDue(client, quoteId)).product_quote_id;
-  if (productQuoteId && (await unbilledLineIds(client, productQuoteId)).length > 0) {
-    await client.query('SAVEPOINT bill_products');
-    try {
-      await acceptProductQuoteCore(client, productQuoteId, { actorUserId });
-      await client.query('RELEASE SAVEPOINT bill_products');
-    } catch (err) {
-      await client.query('ROLLBACK TO SAVEPOINT bill_products');
-      console.error('Products not invoiced with the payment:', err.message);
-    }
-  }
-  const due = await quoteDue(client, quoteId);
-  // Only what has an invoice can be paid.
-  return splitQuotePayment({ ...due, products: due.invoiced }, amount);
-}
-
-// Debt comes first: money this quotation did not need (or a quotation that isn't booked yet) clears
-// what a running booking still owes. Only when exactly one owes, and never from money kept for others.
-async function clearRunningDebt(client, { client_id, verified_by }) {
-  const owing = (await loadBookings(client, client_id)).filter((b) => OPEN_BOOKINGS.includes(b.status) && b.owed > 0.005);
-  if (owing.length !== 1) return;
-  await settleBookingOutstandingFromWallet(client, { booking_id: owing[0].booking_id, client_id, verified_by });
-}
+const { bookingOfQuote } = require('../services/quoteRouting');
 
 // Who a quotation payment is for. A booking quotation already knows its client; one raised from a
 // service request may need the client account created first.
@@ -707,16 +677,7 @@ const recordAllocatedPayment = async (req, res) => {
     const ledgerTimestamp = parsedDate.ledgerTimestamp;
 
     let parsedAllocations;
-    let autoOverflow = null;
-    if (req.autoSplit) {
-      if (!(parseFloat(amount_received) > 0) || !uuidRegex.test(quote_id || '')) {
-        return res.status(400).json({ status: 'error', message: 'A quotation and an amount are required' });
-      }
-      await client.query('BEGIN');
-      const split = await prepareAutoSplit(client, quote_id, parseFloat(amount_received), req.user?.user_id || null);
-      parsedAllocations = split.allocations;
-      autoOverflow = { type: 'WALLET' };
-    } else try {
+    try {
       parsedAllocations = typeof allocations === 'string' ? JSON.parse(allocations) : (allocations || {});
     } catch {
       return res.status(400).json({ status: 'error', message: 'allocations must be valid JSON' });
@@ -737,8 +698,7 @@ const recordAllocatedPayment = async (req, res) => {
     // `overflow` handling near the end of this function): credited to the
     // client's wallet, or applied to an overdue booking's balance.
     let overflow;
-    if (autoOverflow) overflow = autoOverflow;
-    else try {
+    try {
       overflow = req.body.overflow
         ? (typeof req.body.overflow === 'string' ? JSON.parse(req.body.overflow) : req.body.overflow)
         : null;
@@ -747,8 +707,7 @@ const recordAllocatedPayment = async (req, res) => {
     }
 
     let removedLineItemIds;
-    if (req.autoSplit) removedLineItemIds = [];
-    else try {
+    try {
       removedLineItemIds = typeof req.body.removed_line_item_ids === 'string'
         ? JSON.parse(req.body.removed_line_item_ids)
         : (req.body.removed_line_item_ids || []);
@@ -756,7 +715,7 @@ const recordAllocatedPayment = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'removed_line_item_ids must be valid JSON' });
     }
 
-    if (!req.autoSplit) await client.query('BEGIN');
+    await client.query('BEGIN');
 
     if (!quote_id || !uuidRegex.test(quote_id)) {
       await client.query('ROLLBACK');
@@ -961,7 +920,7 @@ const recordAllocatedPayment = async (req, res) => {
     // Overflow is only for money beyond EVERYTHING this quotation still asks for. If any
     // charge is still due after the admin's allocations, the extra must go to it — it may
     // not be parked in the wallet while the registration fee / services are left unpaid.
-    if (overflowAmount > 0.01 && !req.autoSplit) {
+    if (overflowAmount > 0.01) {
       const stillDue =
         Math.max(regFeeRemaining - regFeeAlloc, 0) +
         Math.max(careRemaining - serviceAlloc, 0) +
@@ -1262,7 +1221,6 @@ const recordAllocatedPayment = async (req, res) => {
     }
 
     if (overflowResult?.booking_id) await reconcileBookingDays(client, overflowResult.booking_id);
-    if (req.autoSplit || (overflowResult?.type === 'WALLET' && overflow.clear_debt)) await clearRunningDebt(client, { client_id, verified_by });
 
     await client.query('COMMIT');
 
@@ -2456,7 +2414,6 @@ const getClientOverdueBookings = async (req, res) => {
 };
 
 module.exports = {
-  getCustomChargeStatus,
   recordPayment,
   recordAllocatedPayment,
   recordBookingPayment,

@@ -27,14 +27,6 @@ router.post(
   clientPaymentController.recordClientPayment
 );
 
-// GET /api/client-payments/:client_id/plan
-router.get(
-  '/:client_id/plan',
-  protect,
-  requirePermission('CLIENT_RECORD_PAYMENT'),
-  clientPaymentController.getPaymentPlan
-);
-
 // GET /api/client-payments/:client_id
 router.get(
   '/:client_id',

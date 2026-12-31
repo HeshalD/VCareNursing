@@ -4,7 +4,6 @@ import { Check, X, CheckCircle2, Loader2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import Popup from '../../../components/common/Popup';
 import apiClient from '../../../api/api';
-import PaymentsToCheck from './PaymentsToCheck';
 import { money, day } from './format';
 
 // Transport charges the system will not put on a client's account by itself
@@ -49,7 +48,7 @@ export default function BillingApprovalsPage() {
   const load = useCallback(async () => {
     const mine = ++request.current;
     try {
-      const res = tab === 'PAYMENTS' ? await apiClient.getPaymentsToCheck() : await apiClient.getBillingApprovals(tab);
+      const res = await apiClient.getBillingApprovals(tab);
       if (mine === request.current) setRows(res.data || []);
     } catch (err) {
       if (mine === request.current) setError(err.message || 'Failed to load the list');
@@ -83,32 +82,12 @@ export default function BillingApprovalsPage() {
     }
   };
 
-  const resolvePayment = async (row, bookingId) => {
-    setBusyId(row.record_id);
-    setError('');
-    setNotice('');
-    try {
-      const res = await apiClient.resolvePaymentToCheck(row.record_id, bookingId);
-      const code = row.bookings.find((b) => b.booking_id === bookingId)?.booking_code;
-      const settled = Number(res.data?.settled) || 0;
-      setNotice(bookingId
-        ? `${money(row.amount)} from ${row.client_name} is now on ${code}.${settled > 0 ? ` ${money(settled)} of it paid what was owed.` : ''}`
-        : `${money(row.amount)} stays in ${row.client_name}'s wallet.`);
-      window.dispatchEvent(new Event('billing-approvals:changed'));
-    } catch (err) {
-      setError(err.message || 'Something went wrong');
-    } finally {
-      setBusyId('');
-      load();
-    }
-  };
-
   const approving = confirm?.action === 'approve';
 
   return (
-    <AdminLayout title="Charges to Approve" subtitle="Transport charges and payments the system would not decide by itself.">
+    <AdminLayout title="Charges to Approve" subtitle="Transport charges the system would not bill by itself.">
       <div className="mb-4 flex gap-1 border-b border-slate-200">
-        {[['PENDING', 'Charges'], ['PAYMENTS', 'Payments to check'], ['DECIDED', 'Decided charges']].map(([id, label]) => (
+        {[['PENDING', 'Charges'], ['DECIDED', 'Decided charges']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => openTab(id)}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === id ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
             {label}
@@ -121,8 +100,6 @@ export default function BillingApprovalsPage() {
 
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>
-      ) : tab === 'PAYMENTS' ? (
-        <PaymentsToCheck rows={rows} busyId={busyId} onResolve={resolvePayment} />
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white py-14 text-center">
           <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" />

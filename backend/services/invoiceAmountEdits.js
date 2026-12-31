@@ -282,7 +282,7 @@ const editQuoteLineAmounts = async (client, { quote_id, items, reason, actorUser
   } else if (quote.booking_id) {
     await client.query(`UPDATE bookings SET amount_quotated = $2 WHERE booking_id = $1`, [quote.booking_id, newTotal]);
   } else {
-    await client.query(`UPDATE bookings SET amount_quotated = $2 WHERE booking_id = $1`, [await require('./paymentRouting').bookingOfQuote(client, quote_id), newTotal]);
+    await client.query(`UPDATE bookings SET amount_quotated = $2 WHERE booking_id = $1`, [await require('./quoteRouting').bookingOfQuote(client, quote_id), newTotal]);
   }
 
   return {
