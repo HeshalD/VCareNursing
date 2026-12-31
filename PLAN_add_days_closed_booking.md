@@ -4,7 +4,7 @@ Status: built 2026-12-29 (all of section 11, live-in and shift-based). Uncommitt
 
 > **Changed on 2026-12-29:** the Add days window was rebuilt. Where this note and sections 2, 4, 5 and 6 differ, the note is right.
 >
-> 1. **Pick the days:** a calendar. Days can be scattered, before, after or empty days inside the booking. At most 31 per save.
+> 1. **Pick the days:** a calendar. Days can be scattered, before, after or empty days inside the booking, weekly days off included (with a warning). At most 31 per save.
 > 2. **Staff and money:** defaults for every day at the top, one row per day (or shift) below. Several staff and shifts in one save. Live-in days can have two staff (handover) with one client invoice. In and out times are stored but never change an amount.
 > 3. **Check and save:** money, days, new booking dates, days without care, reason. It saves everything or nothing.
 >

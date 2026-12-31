@@ -288,10 +288,10 @@ const CareTimeline = ({
 
   // ── Service calendar (pauses + weekly repeat days) — see careTimelineMath.js ──
   const cal = useMemo(
-    () => buildServiceCalendar({ start, pauses, serviceModel, repeatDays, shiftSlots, reschedules }),
-    [start, pauses, serviceModel, repeatDays, shiftSlots, reschedules]
+    () => buildServiceCalendar({ start, pauses, serviceModel, repeatDays, shiftSlots, reschedules, attendance: attendanceRecords, invoices: dailyInvoiceRecords }),
+    [start, pauses, serviceModel, repeatDays, shiftSlots, reschedules, attendanceRecords, dailyInvoiceRecords]
   );
-  const { pauseWindows, hasRepeatDays, serviceCalendar, slotRunsOn, resolvePauseDay, effectiveCountToRawDay } = cal;
+  const { pauseWindows, hasRepeatDays, serviceCalendar, slotRepeatsOn, resolvePauseDay, effectiveCountToRawDay } = cal;
 
   // ── Day counts ────────────────────────────────────────────────────────────
 
@@ -885,7 +885,8 @@ const CareTimeline = ({
         const id   = a.staff_profile_id || a.staffId || a.id;
         const slot = shiftSlots.find((s) => s.shift_slot_id === a.shift_slot_id);
         // Matches bookingController.getShiftSchedule: no occurrence on the shift's off weekdays.
-        if (slot && !slotRunsOn(slot, dayDate)) continue;
+        // Except when they worked it anyway: then only the person with a record that day is shown.
+        if (slot && !slotRepeatsOn(slot, dayDate) && !attendanceFor(a.assignment_id || a.id, dateISO)) continue;
         const shiftLabel = slot?.label || (slot?.shift_number ? `Shift ${slot.shift_number}` : 'Shift');
 
         // This shift's origin occurrence was moved to a different date —

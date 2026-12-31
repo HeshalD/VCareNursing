@@ -6,8 +6,17 @@ import { isRepeatDay } from '../../../utils/repeatDays';
 export const shiftDays = (base, n) => { const d = new Date(base); d.setDate(d.getDate() + n); return d; };
 export const toLocalISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export function buildServiceCalendar({ start, pauses = [], serviceModel, repeatDays = null, shiftSlots = [], reschedules = [] }) {
+// `attendance` and `invoices` are the daily records: a weekly day off that was paid, invoiced or
+// revoked (added later through "Add days") was worked, so it counts as a service day.
+export function buildServiceCalendar({ start, pauses = [], serviceModel, repeatDays = null, shiftSlots = [], reschedules = [], attendance = [], invoices = [] }) {
   const isShiftBased = serviceModel === 'SHIFT_BASED';
+  const workedOn = new Map(); // dateISO -> Set of shift_slot_id (null for a whole day)
+  [...attendance.map((r) => [r, r.salary_status]), ...invoices.map((r) => [r, r.status])].forEach(([r, status]) => {
+    if (r.reschedule_id || !['PAID', 'INVOICED', 'REVOKED'].includes(status)) return;
+    const key = r.service_date?.slice(0, 10);
+    if (!workedOn.has(key)) workedOn.set(key, new Set());
+    workedOn.get(key).add(r.shift_slot_id || null);
+  });
   // ── Pause windows ─────────────────────────────────────────────────────────
   // A pause blanks out the calendar days between when it started and when it (or its
   // target resume date) ends — those days look locked/greyed, don't count as service,
@@ -86,8 +95,10 @@ export function buildServiceCalendar({ start, pauses = [], serviceModel, repeatD
     return false;
   })();
 
-  const slotRunsOn = (slot, date) =>
+  const slotRepeatsOn = (slot, date) =>
     isRepeatDay(Array.isArray(slot?.repeat_days) ? slot.repeat_days.map(Number) : null, date);
+  const slotRunsOn = (slot, date) =>
+    slotRepeatsOn(slot, date) || Boolean(slot && workedOn.get(toLocalISO(date))?.has(slot.shift_slot_id));
 
   // Lazily-extended day index: how many off days precede a raw day, and which raw day
   // is the Nth service day. Pause gaps are excluded here (they're already compressed by
@@ -108,11 +119,11 @@ export function buildServiceCalendar({ start, pauses = [], serviceModel, repeatD
       if (!start) return 0;
       const date = dateOf(raw);
       const natural = shiftSlots.filter((s) => slotRunsOn(s, date)).length;
-      return natural > 0 ? natural : (makeupCount.get(toLocalISO(date)) || 0);
+      return natural > 0 ? natural : (makeupCount.get(toLocalISO(date)) || workedOn.get(toLocalISO(date))?.size || 0);
     };
     const isOff = (raw) => {
       if (!hasRepeatDays || !start) return false;
-      if (serviceModel === 'LIVE_IN') return !isRepeatDay(liveInDays, dateOf(raw));
+      if (serviceModel === 'LIVE_IN') return !isRepeatDay(liveInDays, dateOf(raw)) && !workedOn.has(toLocalISO(dateOf(raw)));
       if (isShiftBased) return shiftSlots.length > 0 && shiftsOn(raw) === 0;
       return false;
     };
@@ -159,7 +170,7 @@ export function buildServiceCalendar({ start, pauses = [], serviceModel, repeatD
   const effectiveCountToRawDay = (target) =>
     hasRepeatDays ? serviceCalendar.nthRaw(target) : pauseCountToRawDay(target);
 
-  return { pauseWindows, hasRepeatDays, serviceCalendar, slotRunsOn, resolvePauseDay, effectiveCountToRawDay };
+  return { pauseWindows, hasRepeatDays, serviceCalendar, slotRepeatsOn, slotRunsOn, resolvePauseDay, effectiveCountToRawDay };
 }
 
 // Service days elapsed as of `today` (pause- and day-off-compressed). VISITING is a

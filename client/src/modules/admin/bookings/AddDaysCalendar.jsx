@@ -10,7 +10,6 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const LOCKED = {
   BOOKED: { label: 'Already on the booking', cell: 'border-slate-200 bg-slate-200 text-slate-600' },
   MISSED: { label: 'On the booking, not paid or invoiced', cell: 'border-amber-300 bg-amber-100 text-amber-900' },
-  OFF: { label: 'Weekly day off', cell: 'border-dashed border-slate-300 bg-slate-50 text-slate-500' },
   DECIDED: { label: 'Has an old record', cell: 'border-slate-300 bg-slate-100 text-slate-500 line-through' },
 };
 const monthName = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -40,6 +39,7 @@ export default function AddDaysCalendar({ options, selected, onChange }) {
     if (on) next.add(iso); else next.delete(iso);
     return next;
   });
+  const offDays = new Set(options.off_days);
   const used = Object.keys(LOCKED).filter((k) => Object.values(locked).includes(k));
 
   const cell = (iso, i) => {
@@ -53,15 +53,16 @@ export default function AddDaysCalendar({ options, selected, onChange }) {
     }
     const on = selected.has(iso);
     const inside = isShiftBased(options) && iso >= options.first_day && iso <= options.last_day;
+    const off = offDays.has(iso);
     return (
-      <button key={iso} type="button" aria-label={fmtDay(iso)} aria-pressed={on}
+      <button key={iso} type="button" aria-label={`${fmtDay(iso)}${off ? ': normally a day off' : ''}`} title={off ? 'Normally a day off' : undefined} aria-pressed={on}
         onPointerDown={(e) => { if (e.pointerType !== 'mouse' || e.button !== 0) return; drag.current = !on; byMouse.current = true; setAsked(null); set(iso, !on); }}
         onPointerEnter={(e) => { if (e.pointerType === 'mouse' && drag.current !== null) set(iso, drag.current); }}
         // Touch and the keyboard.
         onClick={() => { if (byMouse.current) return; setAsked(null); set(iso, !on); }}
-        className={`flex h-10 select-none flex-col items-center justify-center rounded-md border text-[13px] font-semibold leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-blue-500 hover:bg-blue-50'}`}>
+        className={`flex h-10 select-none flex-col items-center justify-center rounded-md border text-[13px] font-semibold leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${on ? 'border-blue-600 bg-blue-600 text-white' : `${off ? 'border-dashed border-slate-400' : 'border-slate-300'} bg-white text-slate-800 hover:border-blue-500 hover:bg-blue-50`}`}>
         {day}
-        {inside && <span className={`text-[10px] font-medium ${on ? 'text-blue-100' : 'text-slate-500'}`}>{plural(freeSlotIds(options, iso).length, 'free shift')}</span>}
+        {inside && !off && <span className={`text-[10px] font-medium ${on ? 'text-blue-100' : 'text-slate-500'}`}>{plural(freeSlotIds(options, iso).length, 'free shift')}</span>}
       </button>
     );
   };
@@ -86,13 +87,13 @@ export default function AddDaysCalendar({ options, selected, onChange }) {
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-blue-600" />Days to add</span>
         {used.map((k) => <span key={k} className="flex items-center gap-1.5"><span className={`h-3 w-3 rounded-sm border ${LOCKED[k].cell}`} />{LOCKED[k].label}</span>)}
+        {offDays.size > 0 && <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-dashed border-slate-400 bg-white" />Normally a day off, can be added</span>}
       </div>
       {asked && (
         <p role="status" className="rounded-md bg-slate-100 px-3 py-2 text-[13px] text-slate-700">
           {fmtDay(asked)}{': '}
           {locked[asked] === 'MISSED' && <>this day is already on the booking, but its pay or invoice was never decided. <Link to={`/admin/missed-days?search=${encodeURIComponent(options.booking_code)}`} target="_blank" className="font-semibold text-blue-700 underline">Decide it in Missed days</Link></>}
           {locked[asked] === 'BOOKED' && 'this day is already on the booking.'}
-          {locked[asked] === 'OFF' && 'this is a weekly day off inside the booking, so it can’t be added here.'}
           {locked[asked] === 'DECIDED' && 'this day already has a pay or invoice record. If it was revoked, use Undo revoke on the booking instead.'}
         </p>
       )}

@@ -977,7 +977,8 @@ const BookingDetailPageV2 = () => {
   const bookingCal = useMemo(() => buildServiceCalendar({
     start: careStart, pauses: bookingPauses, serviceModel: bookingSummary.service_model,
     repeatDays: bookingSummary.repeat_days || null, shiftSlots, reschedules: shiftReschedules,
-  }), [careStart, bookingPauses, bookingSummary.service_model, bookingSummary.repeat_days, shiftSlots, shiftReschedules]);
+    attendance: attendanceRecords, invoices: dailyInvoiceRecords,
+  }), [careStart, bookingPauses, bookingSummary.service_model, bookingSummary.repeat_days, shiftSlots, shiftReschedules, attendanceRecords, dailyInvoiceRecords]);
   const capToBookingEnd = (base) => {
     const d = new Date(base);
     d.setHours(0, 0, 0, 0);
@@ -1486,7 +1487,8 @@ const BookingDetailPageV2 = () => {
       // day isn't silently missing) but flag it so the modal greys it out, like the calendar does.
       if (!a.shift_slot_id || a.reschedule_id) return a;
       const slot = shiftSlots.find(s => s.shift_slot_id === a.shift_slot_id);
-      const runs = !slot || isRepeatDay(Array.isArray(slot.repeat_days) ? slot.repeat_days.map(Number) : null, day);
+      const runs = !slot || isRepeatDay(Array.isArray(slot.repeat_days) ? slot.repeat_days.map(Number) : null, day)
+        || attendanceRecords.some(r => r.assignment_id === a.assignment_id && !r.reschedule_id && r.service_date?.slice(0, 10) === dateISO);
       return runs ? a : { ...a, _notScheduled: true };
     });
   };

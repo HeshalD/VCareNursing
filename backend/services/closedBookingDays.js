@@ -9,7 +9,8 @@
 // Rules (enforced in preview AND again inside the apply transaction):
 //   - COMPLETED or TERMINATED; live-in or shift-based; never a day in the future.
 //   - Any day or shift with no staff member on it: before the start, after the end, or an empty
-//     one in between. The days can be scattered.
+//     one in between. Also a weekly day off inside the booking, unless it already has a record.
+//     The days can be scattered.
 //   - Live-in: up to two staff on a day (a handover), and still one client invoice.
 //   - Days left empty outside the booking are recorded as finished pauses, so the timeline skips
 //     them. A pause that a chosen day falls in is split around that day.
@@ -111,6 +112,8 @@ const touches = (ctx, rowSlot, slotId) => ctx.booking.service_model !== 'SHIFT_B
 const isCovered = (ctx, d, slotId) => ctx.assignments.some((a) => a.s <= d && (a.e || ctx.endAnchor || d) >= d && touches(ctx, a.shift_slot_id, slotId));
 const recordOn = (ctx, d, slotId) => ctx.recorded.find((r) => r.d === d && touches(ctx, r.shift_slot_id, slotId)) || null;
 const worksOn = (ctx, d, slot) => isServiceDay(slot ? slot.repeat_days : ctx.booking.repeat_days, d);
+// A weekly day off is not taken by the assignment that runs across it.
+const isTaken = (ctx, d, slot) => isCovered(ctx, d, slot?.shift_slot_id) && worksOn(ctx, d, slot);
 
 /** What the Add days screen needs: the calendar, the shifts, and who worked when (for the defaults). */
 async function getAddDaysOptions(client, booking_id) {
@@ -120,19 +123,27 @@ async function getAddDaysOptions(client, booking_id) {
     const today = await businessToday(client);
     const slim = (s) => ({ shift_slot_id: s.shift_slot_id, shift_number: s.shift_number, label: s.label, start_time: s.start_time, duration_hours: Number(s.duration_hours || 0), repeat_days: s.repeat_days });
 
-    // locked[date]: BOOKED | MISSED (on the booking, never decided) | OFF (weekly day off) | DECIDED (empty, but has a record).
+    // locked[date]: BOOKED | MISSED (on the booking, never decided) | DECIDED (empty, but has a record).
+    // off_days: dates inside the booking that can be added but are normally a day off.
     // free_shifts[date]: the shifts nobody is on, for the dates inside the booking.
     const locked = {};
+    const offDays = [];
     const freeShifts = {};
     if (firstDay && lastDay) {
         const missed = new Set((await findUndecidedDays(client, { booking_id, through: today })).map((d) => d.service_date));
         const outside = ctx.recorded.map((r) => r.d).filter((d) => d < firstDay || d > lastDay);
         for (const d of [...range(firstDay, lastDay), ...new Set(outside)]) {
             const units = isShift ? slotsOn(ctx, d) : [null];
-            const free = units.filter((s) => !isCovered(ctx, d, s?.shift_slot_id) && !recordOn(ctx, d, s?.shift_slot_id));
-            if (free.length) { if (isShift) freeShifts[d] = free.map((s) => s.shift_slot_id); continue; }
+            const free = units.filter((s) => !isTaken(ctx, d, s) && !recordOn(ctx, d, s?.shift_slot_id));
+            const onlyOff = free.length > 0 && free.every((s) => !worksOn(ctx, d, s));
+            // A missed day is decided first, before a shift that was off that day can be added to it.
+            if (free.length && !(onlyOff && missed.has(d))) {
+                if (isShift) freeShifts[d] = free.map((s) => s.shift_slot_id);
+                if (onlyOff && free.length === units.length) offDays.push(d);
+                continue;
+            }
             const covered = units.some((s) => isCovered(ctx, d, s?.shift_slot_id));
-            locked[d] = missed.has(d) ? 'MISSED' : !covered ? 'DECIDED' : units.every((s) => !worksOn(ctx, d, s)) ? 'OFF' : 'BOOKED';
+            locked[d] = missed.has(d) ? 'MISSED' : !covered ? 'DECIDED' : 'BOOKED';
         }
     }
     const staff = new Map();
@@ -146,7 +157,7 @@ async function getAddDaysOptions(client, booking_id) {
             staff_profile_id: a.staff_profile_id, daily_rate: Number(a.daily_rate || 0), start: a.s, end: a.e,
             shift_number: slots.find((s) => s.shift_slot_id === a.shift_slot_id)?.shift_number || null,
         })),
-        locked, free_shifts: freeShifts, shifts: slots.map(slim),
+        locked, off_days: offDays, free_shifts: freeShifts, shifts: slots.map(slim),
         shifts_before: firstDay ? slotsOn(ctx, shift(firstDay, -1)).map((s) => s.shift_slot_id) : [],
         shifts_after: lastDay ? slotsOn(ctx, shift(lastDay, 1)).map((s) => s.shift_slot_id) : [],
     };
@@ -256,7 +267,8 @@ function planAssignments(ctx, units) {
     for (const run of runs) {
         const mine = ctx.assignments.filter((a) => a.staff_profile_id === run.staff_profile_id);
         const next = mine.filter((a) => (a.shift_slot_id || null) === (run.slot?.shift_slot_id || null))
-            .find((a) => (a.e && joined(a.e, run.from, run.slot)) || joined(run.to, a.s, run.slot));
+            // Already running across these days (weekly days off), or right next to them.
+            .find((a) => (a.s <= run.to && (a.e || ctx.endAnchor) >= run.from) || (a.e && joined(a.e, run.from, run.slot)) || joined(run.to, a.s, run.slot));
         run.extend = next?.assignment_id || null;
         // Their usual rate when it was paid on any of these days, otherwise the most common amount.
         const usual = Number(mine[mine.length - 1]?.daily_rate || 0);
@@ -296,7 +308,8 @@ async function checkStaff(client, ctx, { person, units, booking_id, issue, notic
         else if (touching.length && !person.can_dual_book) handover.set(names(touching), [...(handover.get(names(touching)) || []), dmy(d)]);
         const leave = leaves.find((l) => l.s <= d && l.e >= d);
         if (leave) say(`${person.full_name} was on approved leave (${dmy(leave.s)} to ${dmy(leave.e)}).`);
-        const twice = dates.filter((x) => x === d).length > 1 || ctx.assignments.some((a) => a.staff_profile_id === person.staff_profile_id && a.s <= d && (a.e || d) >= d);
+        const twice = dates.filter((x) => x === d).length > 1 || ctx.assignments.some((a) => a.staff_profile_id === person.staff_profile_id && a.s <= d && (a.e || d) >= d
+            && worksOn(ctx, d, ctx.slots.find((s) => s.shift_slot_id === a.shift_slot_id)));
         if (twice && u.shift_slot_id && !person.can_dual_book) say(`${person.full_name} is already on another shift of this booking that day.`);
     }
     for (const [codes, days] of handover) notices.push(`${person.full_name} was also on ${codes} on ${days.join(', ')}. Check they are not paid twice for it.`);
@@ -346,7 +359,7 @@ async function previewAddDays(client, { booking_id, days, lock = false }) {
         u.slot = isShift ? slotsOn(ctx, u.service_date).find((s) => s.shift_slot_id === u.shift_slot_id) || null : null;
         if (isShift && !u.slot) { issue(u, 'Choose which shift was worked.'); u.staff = []; u.invoice = false; u.invoice_amount = 0; continue; }
         const record = recordOn(ctx, u.service_date, u.shift_slot_id);
-        if (isCovered(ctx, u.service_date, u.shift_slot_id)) issue(u, `This ${isShift ? 'shift' : 'day'} is already on the booking.`);
+        if (isTaken(ctx, u.service_date, u.slot)) issue(u, `This ${isShift ? 'shift' : 'day'} is already on the booking.`);
         else if (record) issue(u, record.kind === 'invoice' ? 'A client invoice was already decided here. If it was revoked, use Undo revoke instead.' : 'Staff attendance is already recorded here.');
         if (!worksOn(ctx, u.service_date, u.slot)) offDays.push(u.service_date);
 
@@ -420,9 +433,9 @@ async function applyAddDays(client, { booking_id, days, reason, expected, user_i
         if (run.extend) {
             await client.query(
                 `UPDATE booking_staff_assignments
-                 SET service_start_date = LEAST(service_start_date, $2::date), service_end_date = GREATEST(service_end_date, $3::date), updated_at = NOW()
+                 SET service_start_date = LEAST(service_start_date, $2::date), service_end_date = GREATEST(COALESCE(service_end_date, $4::date), $3::date), updated_at = NOW()
                  WHERE assignment_id = $1`,
-                [run.extend, run.from, run.to]
+                [run.extend, run.from, run.to, ctx.endAnchor]
             );
             run.assignment_id = run.extend;
         } else {

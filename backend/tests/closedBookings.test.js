@@ -277,7 +277,15 @@ test('weekly days off do not break a stretch or make a pause', async () => {
   assert.deepEqual([preview.gaps, await pausesOf(w)], [[], []]);
   assert.deepEqual((await staffOn(w)).map((a) => [a.s, a.e]), [['2026-12-01', '2026-12-08']]);
   const options = (await call(closed.getAddDaysOptions, w)).body.data;
-  assert.equal(options.locked['2026-12-05'], 'OFF');
+  assert.deepEqual([options.locked['2026-12-05'], options.off_days], [undefined, ['2026-12-05', '2026-12-06']]);
+  // Worked on the Saturday off after all, by the same person; on the Sunday by someone else.
+  const more = await add(w, [unit('2026-12-05', w.nurse), unit('2026-12-06', w.nurse2)]);
+  assert.equal(more.result.code, 200, JSON.stringify(more.result.body));
+  assert.match(more.preview.notices.join(), /normally a day off/);
+  assert.deepEqual((await staffOn(w)).map((a) => [a.id, a.s, a.e]), [[w.nurse, '2026-12-01', '2026-12-08'], [w.nurse2, '2026-12-06', '2026-12-06']]);
+  const after = (await call(closed.getAddDaysOptions, w)).body.data;
+  assert.deepEqual([after.locked['2026-12-05'], after.locked['2026-12-06'], after.off_days], ['BOOKED', 'BOOKED', []]);
+  assert.equal((await call(closed.previewAddDays, w, { body: { days: [unit('2026-12-05', w.nurse)] } })).body.data.ok, false);
   assert.match((await call(closed.previewAddDays, w, { body: { days: [unit('2026-12-12', w.nurse)] } })).body.data.notices.join(), /normally a day off/);
 });
 test('money already left on the booking pays for the added days before the wallet', async () => {
@@ -314,6 +322,23 @@ test('shift-based: a shift before the start and two shifts on the same added day
   assert.equal((await all(`SELECT 1 FROM booking_pauses WHERE booking_id = $1`, [w.booking_id])).length, 1);
   assert.equal((await one(`SELECT effective_from_date::text AS d FROM booking_shift_patterns WHERE pattern_id = $1`, [w.pattern_id])).d, '2026-11-30');
   assert.equal((await booking(w)).actual_end_time, '2026-12-09 14:30:00');
+});
+
+test('a Wednesday-only shift: the other days inside the booking can be added', async () => {
+  const w = await world({ model: 'SHIFT_BASED', start: '2026-12-23', end: '2026-12-26' });
+  await t.getClient().query(`DELETE FROM booking_shift_slots WHERE shift_slot_id = $1`, [w.slots[1]]);
+  await t.getClient().query(`UPDATE booking_shift_slots SET repeat_days = '{3}', duration_hours = 24, start_time = '08:00' WHERE shift_slot_id = $1`, [w.slots[0]]);
+  const options = (await call(closed.getAddDaysOptions, w)).body.data;
+  assert.deepEqual([options.locked, options.off_days], [{ '2026-12-23': 'MISSED' }, ['2026-12-24', '2026-12-25', '2026-12-26']]);
+  const { preview, result } = await add(w, [
+    ...unitsOf(['2026-12-24', '2026-12-26'], w.nurse, { slot: w.slots[0], in_time: '08:00', out_time: '08:00' }), unit('2026-12-25', w.nurse2, { slot: w.slots[0] }), unit('2026-12-27', w.nurse, { slot: w.slots[0] })]);
+  assert.equal(result.code, 200, JSON.stringify(result.body));
+  assert.deepEqual(preview.gaps, []);
+  assert.equal(await earned(w.nurse), 7500);
+  assert.equal(await earned(w.nurse2), 2500);
+  assert.equal(await owes(w.booking_id), 16000);
+  assert.deepEqual((await staffOn(w)).map((a) => [a.id, a.s, a.e]), [[w.nurse, '2026-12-23', '2026-12-27'], [w.nurse2, '2026-12-25', '2026-12-25']]);
+  assert.equal((await all(`SELECT 1 FROM booking_pauses WHERE booking_id = $1`, [w.booking_id])).length, 0);
 });
 
 // ── 4. reopen ────────────────────────────────────────────────────────────────
